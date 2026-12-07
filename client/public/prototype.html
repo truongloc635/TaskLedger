@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskLedger bản mẫu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: phần mềm nội bộ nghiêm túc, gọn, như sản phẩm đã đưa vào dùng
+   IDEA: bìa hồ sơ mật — nhãn cấp mật đóng dấu, sổ cái ghi từng giao dịch
+   PICTURE: chính giao diện đang chạy với dữ liệu mẫu
+   COLOUR and TYPE: nền đá, chữ đen, đỏ gạch cho cảnh báo và Tuyệt mật, panel trắng; Schibsted Grotesk
+   LAYOUT: thanh trên đen, menu trái, bảng; chi tiết nhiệm vụ chia nội dung và chat */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#efeae3);--muted:light-dark(#615b53,#aaa196);--line:light-dark(#d6d0c7,#3a352f);--soft:light-dark(#f3f1ed,#2a2622);--brick:#c8371e;--brick-ink:light-dark(#a82c15,#ff8a6b);--brick-soft:light-dark(#f8e1db,#3d1d15);--ok:light-dark(#1d7048,#63d39c);--ok-soft:light-dark(#dff1e7,#15301f);--warn:light-dark(#8f5600,#f2b85b);--warn-soft:light-dark(#fbecd3,#3a2a12);--blue:light-dark(#1f4f99,#8fb6f5);--blue-soft:light-dark(#e3ebf8,#1a2638)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:30px;line-height:1.08;margin:0;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:19px;margin:0 0 10px;font-weight:700}
+h3{font-size:15px;margin:0 0 8px;font-weight:700}
+p{margin:0 0 10px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
+.muted{color:var(--muted)}.small{font-size:13px}
+.err{color:var(--brick-ink);font-size:13px;margin-top:4px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* thanh trên */
+.top{background:#141210;color:#f1ece4;display:flex;align-items:center;gap:14px;padding:10px clamp(14px,3vw,28px);flex-wrap:wrap}
+.brand{font-weight:800;font-size:19px;letter-spacing:-.01em}.brand span{color:#ff6a4d}
+.top .who{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.top .sample{font-size:12px;color:#b9b1a6}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #3d3832;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.mode{font-weight:700;font-size:12px;padding:4px 10px;border-radius:99px;white-space:nowrap;color:#fff}
+.mode.SECURE{background:#1d7048}.mode.VULNERABLE{background:var(--brick)}
+/* khung */
+.layout{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:calc(100vh - 54px)}
+.nav{border-right:1px solid var(--line);padding:18px 10px;display:flex;flex-direction:column;gap:4px}
+.nav button{font:inherit;font-weight:600;text-align:left;border:0;background:none;color:var(--ink);padding:10px 12px;border-radius:8px;cursor:pointer;min-height:42px;white-space:nowrap}
+.nav button[aria-current=page]{background:var(--ink);color:var(--panel)}
+.nav button:hover:not([aria-current=page]){background:var(--soft)}
+.main{padding:24px clamp(14px,3vw,32px) 60px;max-width:1260px;width:100%}
+.head{display:flex;gap:12px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{font:inherit;font-weight:600;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{border-color:var(--ink)}
+.btn.danger{background:var(--brick);border-color:var(--brick);color:#fff}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.sm{min-height:34px;padding:0 12px;font-size:13px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+:is(.btn,button,input,select,textarea,a):focus-visible{outline:2px solid var(--brick);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+textarea{min-height:110px;resize:vertical}
+input[type=checkbox]{width:18px;height:18px;padding:0;accent-color:var(--brick)}
+label.f{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+.req{color:var(--brick-ink)}
+table{width:100%;border-collapse:collapse;background:var(--panel)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:500;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.tablebox{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.stamp{display:inline-block;font-weight:800;font-size:12px;padding:1px 7px;border:2px solid;border-radius:4px;white-space:nowrap;transform:rotate(-1.5deg)}
+.c1{color:var(--ink);border-color:var(--ink)}.c2{color:var(--warn);border-color:var(--warn)}.c3{color:#fff;background:var(--brick);border-color:var(--brick)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);white-space:nowrap}
+.pill.ASSIGNED{background:var(--blue-soft);color:var(--blue)}.pill.IN_PROGRESS{background:var(--warn-soft);color:var(--warn)}.pill.SUBMITTED{background:var(--brick-soft);color:var(--brick-ink)}.pill.COMPLETED{background:var(--ok-soft);color:var(--ok)}.pill.CANCELLED{background:var(--soft);color:var(--muted)}
+.flag{display:inline-block;font-size:12px;font-weight:600;color:var(--brick-ink);margin-right:8px;white-space:nowrap}
+.flag.n{color:var(--muted)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filters button{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:6px 12px;cursor:pointer;min-height:34px}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.note{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted)}
+.note.lock{background:var(--ok-soft);color:var(--ok)}
+.note.bad{background:var(--brick-soft);color:var(--brick-ink)}
+.note.warn{background:var(--warn-soft);color:var(--warn)}
+/* hộp thoại, thông báo */
+.overlay{position:fixed;inset:0;background:rgba(10,8,6,.55);display:grid;place-items:center;padding:16px;z-index:50}
+.modal{background:var(--panel);border-radius:12px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:22px}
+.modal .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.mm{max-width:400px;padding:0;overflow:hidden}
+.mm .mmh{background:#f6851b;color:#1b1206;padding:12px 18px;font-weight:800;display:flex;justify-content:space-between}
+.mm .mmb{padding:16px 18px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0}
+.toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:min(380px,calc(100vw - 32px))}
+.toast{background:var(--ink);color:var(--panel);padding:10px 14px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);animation:in .2s ease-out}
+.toast.bad{background:var(--brick);color:#fff}
+@keyframes in{from{transform:translateY(8px);opacity:0}}
+/* chi tiết + chat */
+.detail{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-4px 0 14px;overflow-x:auto}
+.tabs button{font:inherit;font-weight:600;border:0;background:none;color:var(--muted);padding:10px 12px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--brick)}
+.chat{display:flex;flex-direction:column;height:600px;padding:0}
+.chat .ch{padding:12px 16px;border-bottom:1px solid var(--line)}
+.msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.msg{max-width:86%;padding:8px 12px;border-radius:10px;background:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .by{font-size:12px;font-weight:700;margin-bottom:2px}.msg .at{font-size:11.5px;opacity:.7;margin-top:2px}
+.msg.me{align-self:flex-end;background:var(--ink);color:var(--panel)}
+.msg.sys{align-self:center;background:var(--warn-soft);color:var(--warn);max-width:100%}
+.msg .xss{margin-top:6px;font-size:12px;font-weight:600;padding:6px 8px;border-radius:6px;background:var(--brick-soft);color:var(--brick-ink);white-space:normal}
+.msg .xss.run{background:var(--brick);color:#fff}
+.compose{border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px;align-items:flex-end}
+.compose textarea{min-height:44px;height:44px}
+.member{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ver{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.ok-t{color:var(--ok);font-weight:700}.bad-t{color:var(--brick-ink);font-weight:700}
+/* đăng nhập */
+.login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.login .art{background:#141210;color:#f1ece4;padding:clamp(28px,5vw,64px);display:flex;flex-direction:column;justify-content:space-between;gap:30px;position:relative;overflow:hidden}
+.login .art h1{font-size:clamp(34px,5vw,52px);color:#f1ece4}
+.folder{position:relative;width:min(380px,90%);aspect-ratio:4/3;margin:10px 0}
+.folder .back{position:absolute;inset:8% 0 0 0;background:#8a6a3f;border-radius:6px 6px 10px 10px}
+.folder .tab{position:absolute;top:0;left:0;width:38%;height:14%;background:#8a6a3f;border-radius:6px 6px 0 0}
+.folder .paper{position:absolute;inset:4% 7% 10% 9%;background:#f4efe6;border-radius:4px;transform:rotate(-3deg);box-shadow:0 2px 0 rgba(0,0,0,.1)}
+.folder .paper i{display:block;height:7px;background:#d7cfc2;margin:14px 18px;border-radius:3px}
+.folder .front{position:absolute;inset:22% 0 0 0;background:#b08a55;border-radius:6px 6px 10px 10px;box-shadow:inset 0 2px 0 rgba(255,255,255,.18)}
+.folder .seal{position:absolute;right:9%;bottom:16%;color:#c8371e;border:3px solid #c8371e;font-weight:800;font-size:clamp(16px,2.4vw,24px);padding:4px 12px;border-radius:6px;transform:rotate(-8deg);background:rgba(244,239,230,.15)}
+.login .form{padding:clamp(24px,5vw,64px);display:flex;flex-direction:column;justify-content:center;max-width:520px;width:100%;margin:0 auto}
+.acc{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.acc button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:5px 10px;cursor:pointer}
+.otp{font-size:28px;letter-spacing:.4em;text-align:center;font-weight:700}
+/* giám sát */
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.stat b{display:block;font-size:clamp(26px,3.4vw,38px);line-height:1.1;font-variant-numeric:tabular-nums}
+.spark{width:100%;height:130px;display:block}
+.scen{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.scen .card{display:flex;flex-direction:column;gap:8px;padding:14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:inherit;font-weight:700;border:0;padding:10px 16px;background:var(--panel);color:var(--ink);cursor:pointer;min-height:44px}
+.seg button[aria-pressed=true].s{background:#1d7048;color:#fff}.seg button[aria-pressed=true].v{background:var(--brick);color:#fff}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px}.detail,.two{grid-template-columns:1fr}.login{grid-template-columns:1fr}.login .art{min-height:auto}}
+@media(max-width:600px){.stats{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:calc(8em + 12px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div id="root"><p style="padding:40px;font-size:18px">Đang tải bản mẫu giao diện TaskLedger…</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script type="text/babel" data-presets="react">
+const {useState, useEffect, useRef} = React;
+
+/* =====================================================================
+   HẰNG SỐ VÀ HÀM TIỆN ÍCH
+   ===================================================================== */
+const MIN = 60e3, H = 60 * MIN, D = 24 * H, NOW = Date.now();
+const PASSWORD = 'Matkhau@123', OTP = '123456';           // dữ liệu mẫu: mọi tài khoản dùng chung
+const CLS = {1: 'Mật', 2: 'Tối mật', 3: 'Tuyệt mật'};
+const ST = {ASSIGNED: 'Đã giao', IN_PROGRESS: 'Đang thực hiện', SUBMITTED: 'Đã nộp', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy'};
+const ROLE = {ADMIN: 'Quản trị viên', LEADER: 'Lãnh đạo', STAFF: 'Nhân viên'};
+const ACT = {Create: 'Giao nhiệm vụ', Accept: 'Nhận nhiệm vụ', Feedback: 'Báo không thực hiện được', Submit: 'Nộp kết quả', Rework: 'Yêu cầu làm lại', Complete: 'Ghi nhận hoàn thành', Cancel: 'Hủy nhiệm vụ'};
+const FN = {Create: 'createTask', Accept: 'accept', Feedback: 'reportCannotDo', Submit: 'submit', Rework: 'requestRework', Complete: 'complete', Cancel: 'cancel'};
+const EVT = {LOGIN_SUCCESS: 'Đăng nhập thành công', LOGIN_FAIL: 'Đăng nhập sai', TOTP_FAIL: 'Sai mã 2FA', ACCOUNT_LOCKED: 'Khóa tạm 15 phút', ACCOUNT_PERM_LOCKED: 'Khóa hẳn', LOGOUT: 'Đăng xuất', PASSWORD_CHANGED: 'Đổi mật khẩu', WALLET_LINKED: 'Liên kết ví', TASK_OPENED: 'Mở nhiệm vụ', SUBMISSION_OPENED: 'Mở bài nộp', ADMIN_USER_CHANGED: 'Quản trị: sửa tài khoản', ADMIN_UNLOCK: 'Quản trị: mở khóa', DEMO_MODE_CHANGED: 'Đổi chế độ demo'};
+const ZERO = '0x' + '0'.repeat(64);
+const CONTRACT = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
+const FILE_EXT = ['pdf', 'docx', 'xlsx', 'png', 'jpg', 'zip'];
+const XSS = /<\s*script|on[a-z]+\s*=|javascript:/i;
+
+let seed = 20261206;
+const srnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+const hexOf = (n, r) => Array.from({length: n}, () => '0123456789abcdef'[Math.floor(r() * 16)]).join('');
+const sh = n => '0x' + hexOf(n, srnd);          // hex cố định cho dữ liệu mẫu
+const rh = n => '0x' + hexOf(n, Math.random);   // hex ngẫu nhiên lúc chạy
+const closed = t => t.status === 'COMPLETED' || t.status === 'CANCELLED';
+const overdue = t => !closed(t) && t.deadline < Date.now();
+const fmt = ts => new Date(ts).toLocaleString('vi-VN', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+const cut = (s, a = 6, b = 4) => s ? s.slice(0, a) + '…' + s.slice(-b) : '—';
+const toLocalInput = ts => new Date(ts - new Date(ts).getTimezoneOffset() * MIN).toISOString().slice(0, 16);
+const canSee = (me, t) => me.role === 'LEADER' ? t.leader === me.id : me.role === 'STAFF' ? t.members.includes(me.id) && me.clearance >= t.cls : false;
+const IP = {admin: '192.168.1.10', 'duc.tm': '192.168.1.21', 'ha.lt': '192.168.1.22', 'an.nv': '192.168.1.31', 'chi.pq': '192.168.1.32', 'long.dh': '192.168.1.33', 'linh.vk': '192.168.1.34'};
+const ipOf = u => IP[u] || '198.51.100.' + (17 + (u || '').length * 7 % 200);
+
+/* =====================================================================
+   DỮ LIỆU MẪU (MOCK DATA)
+   ===================================================================== */
+const U = (id, username, name, role, clearance, wallet, extra = {}) => ({
+  id, username, name, role, clearance, wallet, status: 'ACTIVE', failed: 0, lockCount: 0, lockUntil: 0,
+  lastLogin: NOW - D, fp: hexOf(32, srnd).toUpperCase().match(/.{4}/g).join(' '), ...extra});
+
+const USERS0 = [
+  U('u1', 'admin', 'Quản trị hệ thống', 'ADMIN', null, null, {lastLogin: NOW - 2 * H}),
+  U('u2', 'duc.tm', 'Trần Minh Đức', 'LEADER', 3, '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'),
+  U('u3', 'ha.lt', 'Lê Thu Hà', 'LEADER', 2, '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'),
+  U('u4', 'an.nv', 'Nguyễn Văn An', 'STAFF', 3, '0x90f79bf6eb2c4f870365e785982e1f101e93b906'),
+  U('u5', 'chi.pq', 'Phạm Quỳnh Chi', 'STAFF', 2, '0x15d34aaf54267db7d7c367839aaf71a00a2c6a65'),
+  U('u6', 'long.dh', 'Đỗ Hoàng Long', 'STAFF', 1, '0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc'),
+  U('u7', 'linh.vk', 'Vũ Khánh Linh', 'STAFF', 2, null, {status: 'LOCKED', lockCount: 3, lastLogin: NOW - 9 * D}),
+];
+
+const ev = (action, actor, at, hash) => ({action, actor, at, tx: sh(64), hash: hash || (action === 'Accept' ? ZERO : sh(64))});
+const m = (from, at, text, sys) => ({id: 'm' + Math.round(at) + from, from, at, text, sys: !!sys});
+const h2a = sh(64), h2b = sh(64), h5 = sh(64);
+
+const TASKS0 = [
+  {id: 't1', chainId: 11, leader: 'u2', cls: 2, title: 'Khảo sát điểm hẹn số 7', created: NOW - 2 * D, deadline: NOW + 3 * D,
+   desc: 'Xác minh độ an toàn của điểm hẹn số 7 trước ngày 15/12.\nGhi nhận lối ra vào, vị trí camera xung quanh và khung giờ đông người.\nKhông chụp ảnh bằng điện thoại cá nhân.',
+   files: ['so-do-khu-vuc.pdf'], members: ['u4', 'u5'], submitter: 'u4', status: 'IN_PROGRESS', rework: 0, feedbacks: [], submissions: [],
+   events: [ev('Create', 'u2', NOW - 2 * D), ev('Accept', 'u4', NOW - 2 * D + 3 * H)],
+   chat: [m('u2', NOW - 2 * D + H, 'Chào hai bạn. Ưu tiên ghi nhận khung giờ 18h–20h, đó là lúc đông người nhất.'),
+          m('u4', NOW - 2 * D + 4 * H, 'Đã nhận. Em sẽ khảo sát vào tối thứ Năm và thứ Sáu.'),
+          m('u5', NOW - D, 'Em phụ trách đếm camera ở phía cổng sau.'),
+          m('u2', NOW - 5 * H, 'Nhớ không dùng điện thoại cá nhân để chụp ảnh.')]},
+  {id: 't2', chainId: 9, leader: 'u2', cls: 3, title: 'Thu thập tài liệu đối tác Alpha', created: NOW - 6 * D, deadline: NOW + D,
+   desc: 'Thu thập toàn bộ tài liệu theo danh mục đính kèm, quét màu 300 dpi.\nĐối chiếu số trang với danh mục trước khi nộp.',
+   files: ['danh-muc-tai-lieu.xlsx'], members: ['u4'], submitter: 'u4', status: 'SUBMITTED', rework: 1, feedbacks: [],
+   submissions: [
+     {v: 1, by: 'u4', at: NOW - 3 * D, text: 'Đã thu thập 12 tài liệu theo danh mục. Bản quét nằm trong tệp nén đính kèm.', note: '', files: ['tai-lieu-alpha-v1.zip'], hash: h2a},
+     {v: 2, by: 'u4', at: NOW - 8 * H, text: 'Bổ sung biên bản ký ngày 28/11 và phụ lục B, C còn thiếu. Tổng cộng 14 tài liệu, đã đối chiếu số trang với danh mục.', note: 'Phụ lục B bản gốc bị mờ, đã chụp lại.', files: ['tai-lieu-alpha-v2.zip', 'bien-ban-28-11.pdf'], hash: h2b}],
+   events: [ev('Create', 'u2', NOW - 6 * D), ev('Accept', 'u4', NOW - 6 * D + 2 * H), ev('Submit', 'u4', NOW - 3 * D, h2a), ev('Rework', 'u2', NOW - 2 * D + 2 * H), ev('Submit', 'u4', NOW - 8 * H, h2b)],
+   chat: [m('u2', NOW - 5 * D, 'Danh mục tài liệu nằm trong file đính kèm của form giao.'),
+          m('u2', NOW - 2 * D + 2 * H, 'Yêu cầu làm lại: Thiếu biên bản ký ngày 28/11 và phụ lục B, C.', true),
+          m('u4', NOW - 2 * D + 3 * H, 'Em đã rõ, sẽ bổ sung trong hôm nay.')]},
+  {id: 't3', chainId: 12, leader: 'u2', cls: 1, title: 'Kiểm tra kênh liên lạc dự phòng', created: NOW - D, deadline: NOW + 5 * D,
+   desc: 'Thử kết nối kênh liên lạc dự phòng vào 3 khung giờ khác nhau và ghi lại độ trễ.',
+   files: [], members: ['u6', 'u5'], submitter: 'u6', status: 'ASSIGNED', rework: 0, submissions: [],
+   feedbacks: [{from: 'u5', at: NOW - 6 * H, reason: 'Em đang được điều động sang nhiệm vụ khác đến 20/12 nên không tham gia được.'}],
+   events: [ev('Create', 'u2', NOW - D), ev('Feedback', 'u5', NOW - 6 * H)], chat: []},
+  {id: 't4', chainId: 13, leader: 'u3', cls: 2, title: 'Đánh giá an ninh kho B', created: NOW - 10 * H, deadline: NOW + 4 * D,
+   desc: 'Đánh giá hệ thống khóa và nhật ký ra vào của kho B trong tháng 11.',
+   files: ['mat-bang-kho-b.png'], members: ['u5'], submitter: 'u5', status: 'ASSIGNED', rework: 0, feedbacks: [], submissions: [],
+   events: [ev('Create', 'u3', NOW - 10 * H)], chat: [m('u3', NOW - 9 * H, 'Chi bắt đầu từ sổ nhật ký giấy trước nhé.')]},
+  {id: 't5', chainId: 4, leader: 'u2', cls: 3, title: 'Chuyển giao hồ sơ mật mã', created: NOW - 20 * D, deadline: NOW - 14 * D, closedAt: NOW - 12 * D,
+   desc: 'Chuyển giao 3 bộ hồ sơ mật mã cho đơn vị tiếp nhận, có biên bản bàn giao.',
+   files: ['danh-sach-ho-so.pdf'], members: ['u4'], submitter: 'u4', status: 'COMPLETED', rework: 0, feedbacks: [],
+   submissions: [{v: 1, by: 'u4', at: NOW - 13 * D, text: 'Đã bàn giao đủ 3 bộ hồ sơ, biên bản có chữ ký hai bên.', note: '', files: ['bien-ban-ban-giao.pdf'], hash: h5}],
+   events: [ev('Create', 'u2', NOW - 20 * D), ev('Accept', 'u4', NOW - 20 * D + 2 * H), ev('Submit', 'u4', NOW - 13 * D, h5), ev('Complete', 'u2', NOW - 12 * D)],
+   chat: [], chatCount: 23},
+  {id: 't6', chainId: 6, leader: 'u2', cls: 1, title: 'Rà soát danh sách liên lạc', created: NOW - 15 * D, deadline: NOW - 10 * D, closedAt: NOW - 13 * D,
+   desc: 'Rà soát danh sách liên lạc quý III, đánh dấu các số không còn hoạt động.',
+   files: [], members: ['u6'], submitter: 'u6', status: 'CANCELLED', rework: 0, submissions: [],
+   feedbacks: [{from: 'u6', at: NOW - 14 * D, reason: 'Danh sách gốc đã bị thu hồi, không còn dữ liệu để rà soát.'}],
+   cancelReason: 'Nguồn dữ liệu đã bị thu hồi, nhân viên báo không thực hiện được.',
+   events: [ev('Create', 'u2', NOW - 15 * D), ev('Feedback', 'u6', NOW - 14 * D), ev('Cancel', 'u2', NOW - 13 * D)],
+   chat: [], chatCount: 4},
+  {id: 't7', chainId: 10, leader: 'u2', cls: 1, title: 'Báo cáo tình hình tuần 48', created: NOW - 5 * D, deadline: NOW - 6 * H,
+   desc: 'Tổng hợp tình hình tuần 48 theo mẫu báo cáo tuần.',
+   files: [], members: ['u5', 'u6'], submitter: 'u5', status: 'IN_PROGRESS', rework: 0, feedbacks: [], submissions: [],
+   events: [ev('Create', 'u2', NOW - 5 * D), ev('Accept', 'u5', NOW - 5 * D + 5 * H)],
+   chat: [m('u2', NOW - 7 * H, 'Báo cáo tuần sắp quá hạn, hai bạn cập nhật giúp anh.'), m('u6', NOW - 6 * H + 20 * MIN, 'Em gửi phần số liệu cho Chi rồi ạ.')]},
+];
+TASKS0.forEach(t => { t.formHash = t.events[0].hash; t.hasFeedback = t.feedbacks.length > 0; if (closed(t)) t.chatDigest = sh(64); });
+let BLOCK0 = 4210;
+TASKS0.flatMap(t => t.events).sort((a, b) => a.at - b.at).forEach(e => { e.block = ++BLOCK0; });
+
+const L = (username, event, at, target) => ({id: 'l' + at + username, username, event, at, target: target || '', ip: ipOf(username)});
+const LOGS0 = [
+  L('duc.tm', 'LOGIN_SUCCESS', NOW - 50 * MIN), L('an.nv', 'TASK_OPENED', NOW - 3 * H, 'Khảo sát điểm hẹn số 7'),
+  L('duc.tm', 'SUBMISSION_OPENED', NOW - 7 * H, 'Thu thập tài liệu đối tác Alpha'), L('linh.vk', 'ACCOUNT_PERM_LOCKED', NOW - 9 * H),
+  L('linh.vk', 'LOGIN_FAIL', NOW - 9 * H - MIN), L('linh.vk', 'ACCOUNT_LOCKED', NOW - 9 * H - 20 * MIN), L('khach01', 'LOGIN_FAIL', NOW - 11 * H),
+  L('admin', 'DEMO_MODE_CHANGED', NOW - D, 'SECURE'), L('admin', 'ADMIN_USER_CHANGED', NOW - 2 * D, 'chi.pq'), L('chi.pq', 'WALLET_LINKED', NOW - 3 * D),
+];
+const S = (type, sev, mode, ip, user, action, at) => ({id: 's' + at + type, type, sev, mode, ip, user, action, at});
+const SEC0 = [
+  S('BAD_ORIGIN', 'MEDIUM', 'SECURE', '203.0.113.9', '—', 'DROPPED', NOW - 4 * H),
+  S('SCHEMA_INVALID', 'MEDIUM', 'SECURE', '192.168.1.33', 'long.dh', 'DROPPED', NOW - 26 * H),
+];
+
+const SCEN = [
+  {code: 'A1', name: 'XSS qua tin nhắn', type: 'CLIENT_XSS_REPORT', sev: 'HIGH', act: 'LOGGED', ins: true,
+   v: 'Script chạy trên máy mọi thành viên đang mở chat: tiêu đề trang bị đổi và một tin giả được gửi thay nạn nhân.',
+   s: 'Tin hiển thị dạng văn bản thuần, CSP chặn script, trình duyệt gắn nhãn cảnh báo và báo Quản trị viên.'},
+  {code: 'A2', name: 'Chèn loại tin trái phép', type: 'TYPE_NOT_ALLOWED', sev: 'HIGH', act: 'CLOSED', ins: true,
+   v: 'Server phát thông báo admin.broadcast giả tới mọi kết nối; giao diện hiện sai trạng thái “Hoàn thành”.',
+   s: 'Frame bị loại vì type không nằm trong danh sách cho phép; kết nối bị đóng với mã 1008.'},
+  {code: 'A3', name: 'Giả mạo người gửi', type: 'SPOOF_FIELD', sev: 'HIGH', act: 'CLOSED', ins: true,
+   v: 'Tin nhắn hiện như do Lãnh đạo Trần Minh Đức gửi.',
+   s: 'Frame có trường senderId bị loại. Nếu lọt lớp này, AAD vẫn khiến giải mã thất bại ở người nhận.'},
+  {code: 'A4', name: 'SQL Injection', type: 'SQLI_PATTERN', sev: 'HIGH', act: 'CLOSED', ins: true,
+   v: "chat.history với taskId = ' OR '1'='1: server ghép chuỗi SQL nên trả về tin nhắn của mọi nhiệm vụ (lộ ai chat với ai, lúc nào).",
+   s: 'taskId phải là UUID và truy vấn luôn tham số hóa; frame bị loại, kết nối bị đóng.'},
+  {code: 'A5', name: 'Phát lại (replay)', type: 'REPLAY', sev: 'MEDIUM', act: 'DROPPED', ins: true,
+   v: '50 tin trùng nhau xuất hiện trong phòng chat.', s: 'Chỉ bản đầu được nhận; 49 bản sau bị loại vì nonce đã dùng.'},
+  {code: 'A6', name: 'Vào phòng trái phép', type: 'ROOM_FORBIDDEN', sev: 'HIGH', act: 'DROPPED', ins: true,
+   v: 'Nhân viên không thuộc nhiệm vụ nhận được mọi tin mới của phòng.', s: 'room.join bị từ chối, chỉ trả lỗi chung.'},
+  {code: 'A7', name: 'Chiếm phiên từ trang lạ (CSWSH)', type: 'BAD_ORIGIN', sev: 'MEDIUM', act: 'DROPPED', ins: false,
+   v: 'evil.localhost mở kết nối bằng cookie của nạn nhân, đọc thông báo và gửi tin thay.', s: 'Origin không hợp lệ và không có vé: từ chối 403.'},
+  {code: 'D1', name: 'Ngập tin nhắn', type: 'RATE_LIMIT', sev: 'LOW', act: 'BANNED', ins: true,
+   v: '1000 tin mỗi giây trong 30 giây: CPU tăng vọt, người dùng thật bị trễ vài giây.', s: 'Frame vượt 5 tin/giây bị bỏ; vi phạm lặp lại thì đóng kết nối và chặn IP 10 phút.'},
+  {code: 'D2', name: 'Gói tin khổng lồ', type: 'OVERSIZE', sev: 'HIGH', act: 'CLOSED', ins: false,
+   v: 'Một frame 50 MB làm RAM server tăng mạnh, có thể sập.', s: 'Vượt maxPayload 16 KB: đóng ngay với mã 1009.'},
+  {code: 'D3', name: 'Ngập kết nối', type: 'CONN_LIMIT', sev: 'MEDIUM', act: 'DROPPED', ins: false,
+   v: '3000 kết nối từ một IP làm cạn tài nguyên, người dùng thật không vào được.', s: 'Chỉ 20 kết nối được nhận, phần còn lại bị từ chối 429.'},
+  {code: 'D4', name: 'Kết nối treo', type: 'IDLE_TIMEOUT', sev: 'LOW', act: 'CLOSED', ins: false,
+   v: '500 kết nối im lặng bị giữ mãi.', s: 'Không trả lời ping: đóng sau tối đa 40 giây.'},
+  {code: 'D5', name: 'Bom nén', type: 'OVERSIZE', sev: 'HIGH', act: 'DROPPED', ins: false,
+   v: 'Frame nén 100 KB giải nén ra 100 MB làm bùng RAM.', s: 'Server không bật nén nên không giải nén gì cả.'},
+];
+
+/* =====================================================================
+   THÀNH PHẦN NHỎ
+   ===================================================================== */
+const Stamp = ({cls}) => <span className={'stamp c' + cls}>{CLS[cls]}</span>;
+const Pill = ({s}) => <span className={'pill ' + s}>{ST[s]}</span>;
+const nameOf = (users, id) => (users.find(u => u.id === id) || {}).name || id;
+
+function Modal({title, onClose, children, wide}) {
+  useEffect(() => { const k = e => e.key === 'Escape' && onClose && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose && onClose()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={wide ? {maxWidth: 760} : null}>
+      <h2>{title}</h2>{children}
+    </div></div>;
+}
+
+function TxModal({req, me, onCancel, onDone}) {
+  const [busy, setBusy] = useState(false);
+  const go = () => { setBusy(true); setTimeout(onDone, 800); };
+  return <div className="overlay"><div className="modal mm" role="dialog" aria-modal="true" aria-label="MetaMask">
+    <div className="mmh"><span>MetaMask (mô phỏng)</span><span className="small">Hardhat · 31337</span></div>
+    <div className="mmb">
+      <p className="small muted">Tài khoản <span className="mono">{cut(me.wallet || req.wallet, 8, 6)}</span></p>
+      {req.kind === 'sign' ? <>
+        <h3>Yêu cầu ký thông điệp</h3>
+        <div className="note mono" style={{marginBottom: 10}}>{req.message}</div>
+        <p className="small muted">Ký thông điệp không tốn phí và không tạo giao dịch.</p>
+      </> : <>
+        <h3>Gọi hợp đồng TaskLedger</h3>
+        <dl className="kv"><dt>Hợp đồng</dt><dd className="mono">{cut(CONTRACT, 8, 6)}</dd><dt>Hàm</dt><dd className="mono">{req.fn}</dd>
+          {req.params.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></React.Fragment>)}
+          <dt>Phí gas</dt><dd>0 ETH (mạng thử nghiệm)</dd></dl>
+      </>}
+      <div className="acts" style={{marginTop: 16}}>
+        <button className="btn ghost" onClick={onCancel} disabled={busy}>Từ chối</button>
+        <button className="btn" onClick={go} disabled={busy}>{busy ? (req.kind === 'sign' ? 'Đang ký…' : 'Chờ xác nhận block…') : (req.kind === 'sign' ? 'Ký' : 'Xác nhận')}</button>
+      </div>
+    </div></div></div>;
+}
+
+function ReasonModal({title, intro, label, okText, danger, onClose, onOk}) {
+  const [v, setV] = useState(''); const [err, setErr] = useState('');
+  const ok = () => { const n = v.trim().length; if (n < 10 || n > 1000) return setErr('Cần từ 10 đến 1000 ký tự (hiện có ' + n + ').'); onOk(v.trim()); };
+  return <Modal title={title} onClose={onClose}>
+    {intro && <p className="muted">{intro}</p>}
+    <label className="f" htmlFor="reason">{label} <span className="req">*</span></label>
+    <textarea id="reason" value={v} onChange={e => { setV(e.target.value); setErr(''); }} autoFocus />
+    <div className="row" style={{justifyContent: 'space-between'}}><span className="err">{err}</span><span className="small muted">{v.trim().length}/1000</span></div>
+    <div className="note lock" style={{marginTop: 10}}>Lý do được mã hóa bằng khóa nhiệm vụ; chỉ hash của bản mã được ghi lên blockchain.</div>
+    <div className="acts"><button className="btn ghost" onClick={onClose}>Quay lại</button><button className={'btn ' + (danger ? 'danger' : '')} onClick={ok}>{okText}</button></div>
+  </Modal>;
+}
+
+function FilePick({files, setFiles, err}) {
+  return <>
+    <input type="file" multiple onChange={e => setFiles(Array.from(e.target.files).map(f => ({name: f.name, size: f.size})))} />
+    <div className="small muted" style={{marginTop: 4}}>Tối đa 5 file, 10 MB mỗi file: {FILE_EXT.join(', ')}. File được mã hóa trên trình duyệt trước khi tải lên.</div>
+    {files.length > 0 && <div className="small" style={{marginTop: 4}}>{files.map(f => f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)').join(' · ')}</div>}
+    {err && <div className="err">{err}</div>}
+  </>;
+}
+const fileErr = files => {
+  if (files.length > 5) return 'Tối đa 5 file.';
+  const big = files.find(f => f.size > 10 * 1048576); if (big) return big.name + ' vượt 10 MB.';
+  const bad = files.find(f => !FILE_EXT.includes(f.name.split('.').pop().toLowerCase())); if (bad) return bad.name + ': định dạng không được phép.';
+  return '';
+};
+
+/* =====================================================================
+   ĐĂNG NHẬP (SC01, SC02, SC04)
+   ===================================================================== */
+function Login({sess, me, users, api}) {
+  const stage = sess ? sess.stage : 'login';
+  const [u, setU] = useState(''); const [p, setP] = useState(''); const [code, setCode] = useState(''); const [kp, setKp] = useState('');
+  const [msg, setMsg] = useState('');
+  const submit = e => { e.preventDefault(); setMsg(''); if (!u.trim() || !p) return setMsg('Nhập tên đăng nhập và mật khẩu.'); const r = api.login(u.trim(), p); if (r.err) setMsg(r.err); };
+  const submitOtp = e => { e.preventDefault(); setMsg(''); if (!/^\d{6}$/.test(code)) return setMsg('Mã gồm đúng 6 chữ số.'); const r = api.otp(code); setCode(''); if (r.err) setMsg(r.err); };
+  const submitKey = e => { e.preventDefault(); if (!kp) return setMsg('Nhập mật khẩu khóa để giải mã dữ liệu.'); api.unlockKey(); };
+  return <div className="login">
+    <div className="art">
+      <div className="brand" style={{fontSize: 22}}>Task<span>Ledger</span></div>
+      <div>
+        <div className="folder" aria-hidden="true"><div className="tab"/><div className="back"/><div className="paper"><i/><i style={{width: '60%'}}/><i/><i style={{width: '75%'}}/></div><div className="front"/><div className="seal">Tuyệt mật</div></div>
+        <h1>Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung</h1>
+        <p style={{color: '#c9c1b5', maxWidth: 520, marginTop: 12}}>Nội dung được mã hóa trên trình duyệt. Mọi lần giao, nộp, duyệt đều ghi lên blockchain và không ai sửa được.</p>
+      </div>
+      <p className="small" style={{color: '#9d958a', margin: 0}}>Bản mẫu giao diện · dữ liệu mẫu, không kết nối server thật</p>
+    </div>
+    <div className="form">
+      {stage === 'login' && <form onSubmit={submit} noValidate>
+        <h1 style={{fontSize: 30}}>Đăng nhập</h1>
+        <label className="f" htmlFor="un">Tên đăng nhập</label>
+        <input id="un" value={u} onChange={e => setU(e.target.value)} autoComplete="username" />
+        <label className="f" htmlFor="pw">Mật khẩu</label>
+        <input id="pw" type="password" value={p} onChange={e => setP(e.target.value)} autoComplete="current-password" />
+        {msg && <div className="note bad" style={{marginTop: 12}}>{msg}</div>}
+        <button className="btn" style={{width: '100%', marginTop: 16}}>Tiếp tục</button>
+        <div className="card" style={{marginTop: 22}}>
+          <div className="small"><b>Tài khoản mẫu</b> · mật khẩu <span className="mono">{PASSWORD}</span> · mã 2FA <span className="mono">{OTP}</span></div>
+          <div className="acc">{users.map(x => <button type="button" key={x.id} onClick={() => { setU(x.username); setP(PASSWORD); setMsg(''); }}>{x.username} · {ROLE[x.role]}{x.clearance ? ' · ' + CLS[x.clearance] : ''}</button>)}</div>
+          <div className="small muted" style={{marginTop: 8}}>Thử nhập sai mật khẩu 5 lần để thấy cơ chế khóa tài khoản. linh.vk đang bị khóa hẳn.</div>
+        </div>
+      </form>}
+      {stage === 'otp' && <form onSubmit={submitOtp} noValidate>
+        <h1 style={{fontSize: 30}}>Xác thực 2 lớp</h1>
+        <p className="muted" style={{marginTop: 8}}>Nhập mã 6 số trong ứng dụng Google Authenticator của <b>{me.username}</b>.</p>
+        <input className="otp" inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} autoFocus aria-label="Mã 2FA" />
+        <div className="small muted" style={{marginTop: 6}}>Còn {5 - me.failed} lần thử trước khi tài khoản bị khóa 15 phút.</div>
+        {msg && <div className="note bad" style={{marginTop: 12}}>{msg}</div>}
+        <div className="row" style={{marginTop: 16}}><button type="button" className="btn ghost" onClick={api.logout}>Quay lại</button><button className="btn" style={{flex: 1}}>Xác nhận</button></div>
+      </form>}
+      {stage === 'key' && <form onSubmit={submitKey} noValidate>
+        <h1 style={{fontSize: 30}}>Mở khóa mã hóa</h1>
+        <p className="muted" style={{marginTop: 8}}>Nhập mật khẩu khóa để giải mã khóa bí mật ECDH ngay trên trình duyệt. Khóa chỉ nằm trong bộ nhớ của tab này.</p>
+        <label className="f" htmlFor="kp">Mật khẩu khóa</label>
+        <input id="kp" type="password" value={kp} onChange={e => setKp(e.target.value)} autoFocus />
+        <div className="small muted" style={{marginTop: 4}}>Bản mẫu: nhập bất kỳ.</div>
+        {msg && <div className="note bad" style={{marginTop: 12}}>{msg}</div>}
+        <button className="btn" style={{width: '100%', marginTop: 16}}>Mở khóa</button>
+      </form>}
+    </div>
+  </div>;
+}
+
+/* =====================================================================
+   DANH SÁCH NHIỆM VỤ (SC06)
+   ===================================================================== */
+function TaskList({me, users, tasks, api}) {
+  const [f, setF] = useState('ALL');
+  const mine = tasks.filter(t => canSee(me, t));
+  const open = mine.filter(t => !closed(t));
+  const ended = mine.filter(closed);
+  const filters = [['ALL', 'Tất cả'], ['ASSIGNED', 'Đã giao'], ['IN_PROGRESS', 'Đang thực hiện'], ['SUBMITTED', 'Đã nộp'], ['FEEDBACK', 'Có phản hồi'], ['OVERDUE', 'Quá hạn']];
+  const rows = open.filter(t => f === 'ALL' || t.status === f || (f === 'FEEDBACK' && t.hasFeedback) || (f === 'OVERDUE' && overdue(t))).sort((a, b) => a.deadline - b.deadline);
+  return <>
+    <div className="head">
+      <div><h1>Nhiệm vụ</h1><div className="muted">{me.role === 'LEADER' ? 'Chỉ hiện nhiệm vụ do bạn tạo.' : 'Chỉ hiện nhiệm vụ bạn được giao và đủ cấp mật (' + CLS[me.clearance] + ').'}</div></div>
+      {me.role === 'LEADER' && <button className="btn danger" onClick={() => api.go('new')} disabled={!me.wallet}>Giao nhiệm vụ</button>}
+    </div>
+    {!me.wallet && <div className="note warn" style={{marginBottom: 12}}>Bạn chưa liên kết ví MetaMask nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.</div>}
+    <div className="filters" role="group" aria-label="Lọc">{filters.filter(x => me.role === 'LEADER' || x[0] !== 'FEEDBACK').map(([k, l]) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{l} ({k === 'ALL' ? open.length : open.filter(t => t.status === k || (k === 'FEEDBACK' && t.hasFeedback) || (k === 'OVERDUE' && overdue(t))).length})</button>)}</div>
+    <div className="tablebox"><table className="stack">
+      <thead><tr><th>Nhiệm vụ</th><th>Cấp mật</th><th>Trạng thái</th><th>Hạn chót</th><th>Ghi chú</th></tr></thead>
+      <tbody>{rows.map(t => <tr key={t.id} className="click" onClick={() => api.open(t.id)}>
+        <td><button className="btn ghost sm" style={{border: 0, padding: 0, minHeight: 0, fontSize: 15, whiteSpace: 'normal', textAlign: 'left'}} onClick={e => { e.stopPropagation(); api.open(t.id); }}>{t.title}</button>
+          <div className="small muted">{me.role === 'LEADER' ? t.members.length + ' thành viên · người nộp: ' + nameOf(users, t.submitter) : 'Giao bởi ' + nameOf(users, t.leader)}</div></td>
+        <td><Stamp cls={t.cls} /></td><td><Pill s={t.status} /></td>
+        <td style={{whiteSpace: 'nowrap'}}>{fmt(t.deadline)}{overdue(t) && <div><span className="flag">Quá hạn</span></div>}</td>
+        <td>{t.hasFeedback && me.role === 'LEADER' && <span className="flag">Có phản hồi</span>}{t.rework > 0 && <span className="flag n">Làm lại ×{t.rework}</span>}{me.id === t.submitter && <span className="flag n">Bạn là người nộp</span>}{t.chat.length > 0 && <span className="flag n">{t.chat.length} tin</span>}</td>
+      </tr>)}
+      {rows.length === 0 && <tr><td colSpan="5" className="muted" style={{padding: 24}}>Không có nhiệm vụ nào ở bộ lọc này.</td></tr>}</tbody>
+    </table></div>
+    {me.role === 'STAFF' && ended.length > 0 && <>
+      <h2 style={{marginTop: 28}}>Đã kết thúc</h2>
+      <p className="muted small">Nội dung đã chuyển vào kho của Lãnh đạo. Bạn chỉ còn thấy tiêu đề, trạng thái và ngày kết thúc.</p>
+      <div className="tablebox"><table className="stack"><thead><tr><th>Nhiệm vụ</th><th>Trạng thái</th><th>Kết thúc</th></tr></thead>
+        <tbody>{ended.map(t => <tr key={t.id}><td>{t.title}</td><td><Pill s={t.status} /></td><td>{fmt(t.closedAt)}</td></tr>)}</tbody></table></div>
+    </>}
+  </>;
+}
+
+/* =====================================================================
+   FORM GIAO NHIỆM VỤ (SC07)
+   ===================================================================== */
+function AssignForm({me, users, api}) {
+  const [v, setV] = useState({title: '', desc: '', cls: 1, members: [], submitter: '', deadline: toLocalInput(Date.now() + 2 * D)});
+  const [files, setFiles] = useState([]); const [err, setErr] = useState({});
+  const set = (k, x) => { setV(o => ({...o, [k]: x})); setErr(e => ({...e, [k]: ''})); };
+  const staff = users.filter(u => u.role === 'STAFF');
+  const eligible = u => u.status === 'ACTIVE' && u.wallet && u.clearance >= v.cls;
+  const why = u => u.status !== 'ACTIVE' ? 'tài khoản bị khóa' : !u.wallet ? 'chưa liên kết ví' : u.clearance < v.cls ? 'cấp ' + CLS[u.clearance] + ', không đủ' : '';
+  const setCls = c => setV(o => { const ms = o.members.filter(id => users.find(u => u.id === id).clearance >= c); return {...o, cls: c, members: ms, submitter: ms.includes(o.submitter) ? o.submitter : ''}; });
+  const toggle = id => setV(o => { const ms = o.members.includes(id) ? o.members.filter(x => x !== id) : [...o.members, id]; return {...o, members: ms, submitter: ms.includes(o.submitter) ? o.submitter : (ms.length === 1 ? ms[0] : '')}; });
+  const submit = e => {
+    e.preventDefault(); const er = {}; const tl = v.title.trim().length, dl = v.desc.trim().length;
+    if (tl < 5 || tl > 150) er.title = 'Tiêu đề cần 5 đến 150 ký tự.';
+    if (dl < 10 || dl > 5000) er.desc = 'Mô tả cần 10 đến 5000 ký tự.';
+    if (v.members.length < 1 || v.members.length > 10) er.members = 'Chọn từ 1 đến 10 nhân viên.';
+    if (!v.submitter) er.submitter = 'Chọn người nộp trong số thành viên.';
+    const dt = new Date(v.deadline).getTime(); if (!dt || dt < Date.now() + H) er.deadline = 'Hạn chót phải sau thời điểm hiện tại ít nhất 1 giờ.';
+    const fe = fileErr(files); if (fe) er.files = fe;
+    setErr(er); if (Object.keys(er).length) return;
+    api.assign({...v, title: v.title.trim(), desc: v.desc.trim(), deadline: dt, files: files.map(f => f.name)});
+  };
+  return <form onSubmit={submit} noValidate style={{maxWidth: 760}}>
+    <div className="head"><div><h1>Giao nhiệm vụ</h1><div className="muted">Form dùng chung toàn hệ thống (mục 5.2).</div></div></div>
+    <div className="card">
+      <label className="f" htmlFor="ti">Tiêu đề <span className="req">*</span></label>
+      <input id="ti" value={v.title} onChange={e => set('title', e.target.value)} maxLength={150} />
+      <div className="row" style={{justifyContent: 'space-between'}}><span className="err">{err.title}</span><span className="small muted">{v.title.trim().length}/150</span></div>
+      <label className="f" htmlFor="de">Mô tả <span className="req">*</span></label>
+      <textarea id="de" value={v.desc} onChange={e => set('desc', e.target.value)} style={{minHeight: 150}} />
+      <div className="row" style={{justifyContent: 'space-between'}}><span className="err">{err.desc}</span><span className="small muted">{v.desc.trim().length}/5000</span></div>
+      <div className="two">
+        <div><label className="f" htmlFor="cl">Cấp mật <span className="req">*</span></label>
+          <select id="cl" value={v.cls} onChange={e => setCls(+e.target.value)}>{[1, 2, 3].filter(c => c <= me.clearance).map(c => <option key={c} value={c}>{CLS[c]}</option>)}</select>
+          <div className="small muted" style={{marginTop: 4}}>Tối đa bằng cấp của bạn: {CLS[me.clearance]}.</div></div>
+        <div><label className="f" htmlFor="dl">Hạn chót <span className="req">*</span></label>
+          <input id="dl" type="datetime-local" value={v.deadline} onChange={e => set('deadline', e.target.value)} /><div className="err">{err.deadline}</div></div>
+      </div>
+      <label className="f">Thành viên <span className="req">*</span> <span className="muted small">({v.members.length}/10)</span></label>
+      <div className="tablebox"><table><tbody>{staff.map(u => <tr key={u.id}>
+        <td style={{width: 40}}><input type="checkbox" checked={v.members.includes(u.id)} disabled={!eligible(u)} onChange={() => toggle(u.id)} aria-label={u.name} /></td>
+        <td>{u.name}<div className="small muted">{u.username}</div></td><td><Stamp cls={u.clearance} /></td>
+        <td className="small muted">{eligible(u) ? <span className="mono">{cut(u.wallet)}</span> : 'Không chọn được: ' + why(u)}</td></tr>)}</tbody></table></div>
+      <div className="err">{err.members}</div>
+      <label className="f" htmlFor="sb">Người nộp <span className="req">*</span></label>
+      <select id="sb" value={v.submitter} onChange={e => set('submitter', e.target.value)}><option value="">Chọn trong số thành viên…</option>{v.members.map(id => <option key={id} value={id}>{nameOf(users, id)}</option>)}</select>
+      <div className="small muted" style={{marginTop: 4}}>Chỉ người này được nhận nhiệm vụ và nộp kết quả.</div><div className="err">{err.submitter}</div>
+      <label className="f">File đính kèm</label><FilePick files={files} setFiles={x => { setFiles(x); setErr(e => ({...e, files: ''})); }} err={err.files} />
+      <div className="note lock" style={{marginTop: 16}}>Khi bấm Giao: trình duyệt sinh khóa nhiệm vụ AES-256, mã hóa tiêu đề, mô tả và file, bọc khóa cho {v.members.length + 1} người (bạn và {v.members.length} thành viên), rồi mở MetaMask để ký createTask.</div>
+      <div className="row" style={{justifyContent: 'flex-end', marginTop: 16}}><button type="button" className="btn ghost" onClick={() => api.go('tasks')}>Hủy bỏ</button><button className="btn danger">Giao nhiệm vụ</button></div>
+    </div>
+  </form>;
+}
+
+/* =====================================================================
+   CHI TIẾT NHIỆM VỤ + CHAT (SC08, SC09, SC10, SC11)
+   ===================================================================== */
+function TaskDetail({me, users, t, mode, api}) {
+  const isLeader = t.leader === me.id, isSub = t.submitter === me.id, isMember = t.members.includes(me.id);
+  const [tab, setTab] = useState('content'); const [modal, setModal] = useState(null); const [ver, setVer] = useState({});
+  useEffect(() => { api.log('TASK_OPENED', t.title); }, [t.id]);
+  useEffect(() => { if (tab === 'subs') api.log('SUBMISSION_OPENED', t.title); }, [tab]);
+  if (!isLeader && closed(t)) return <><button className="btn ghost sm" onClick={() => api.go('tasks')}>← Danh sách</button>
+    <div className="card" style={{marginTop: 14}}><h1 style={{fontSize: 24}}>{t.title}</h1><p style={{marginTop: 8}}><Pill s={t.status} /> · kết thúc {fmt(t.closedAt)}</p><p className="muted">Nội dung đã chuyển vào kho của Lãnh đạo.</p></div></>;
+  const noW = !me.wallet;
+  const verify = key => setVer(o => ({...o, [key]: t.tampered ? 'bad' : 'ok'}));
+  const V = ({k}) => ver[k] ? (ver[k] === 'ok' ? <span className="ok-t small">Toàn vẹn: hash khớp với blockchain</span> : <span className="bad-t small">Đã bị thay đổi: hash không khớp với blockchain</span>) : null;
+  const acts = [];
+  if (!closed(t)) {
+    if (isSub && t.status === 'ASSIGNED') acts.push(<button key="a" className="btn" disabled={noW} onClick={() => api.accept(t)}>Nhận nhiệm vụ</button>);
+    if (isSub && t.status === 'IN_PROGRESS') acts.push(<button key="s" className="btn danger" disabled={noW} onClick={() => setModal('submit')}>Nộp kết quả</button>);
+    if (isMember && (t.status === 'ASSIGNED' || t.status === 'IN_PROGRESS')) acts.push(<button key="f" className="btn ghost" disabled={noW} onClick={() => setModal('feedback')}>Báo không thực hiện được</button>);
+    if (isLeader && t.status === 'SUBMITTED') { acts.push(<button key="v" className="btn ghost" onClick={() => setTab('subs')}>Xem bài nộp</button>); acts.push(<button key="r" className="btn ghost" onClick={() => setModal('rework')}>Yêu cầu làm lại</button>); acts.push(<button key="d" className="btn ok" onClick={() => setModal('done')}>Ghi nhận hoàn thành</button>); }
+    if (isLeader) acts.push(<button key="c" className="btn ghost" style={{color: 'var(--brick-ink)'}} onClick={() => setModal('cancel')}>Hủy nhiệm vụ</button>);
+  }
+  const tabs = [['content', 'Nội dung'], ...(isLeader ? [['subs', 'Bài nộp (' + t.submissions.length + ')']] : []), ['chain', 'Lịch sử blockchain (' + t.events.length + ')']];
+  const lastSub = t.submissions[t.submissions.length - 1];
+  return <>
+    <button className="btn ghost sm" onClick={() => api.go(closed(t) ? 'archive' : 'tasks')}>← {closed(t) ? 'Kho lưu trữ' : 'Danh sách'}</button>
+    <div className="head" style={{marginTop: 14}}>
+      <div><div className="row" style={{marginBottom: 6}}><Stamp cls={t.cls} /><Pill s={t.status} />{overdue(t) && <span className="flag">Quá hạn</span>}<span className="small muted">#{t.chainId} trên chain</span></div>
+        <h1>{t.title}</h1>
+        <div className="muted small" style={{marginTop: 4}}>Giao bởi {nameOf(users, t.leader)} · {fmt(t.created)} · hạn chót {fmt(t.deadline)}{t.rework > 0 ? ' · đã yêu cầu làm lại ' + t.rework + ' lần' : ''}</div></div>
+      <div className="row">{acts}</div>
+    </div>
+    {noW && !closed(t) && <div className="note warn" style={{marginBottom: 12}}>Cần liên kết ví MetaMask (trong Hồ sơ) trước khi thao tác.</div>}
+    {isSub && !isLeader && lastSub && !closed(t) && <div className="note lock" style={{marginBottom: 12}}>Bạn đã nộp phiên bản v{lastSub.v} lúc {fmt(lastSub.at)}. Nội dung được mã hóa bằng khóa công khai của Lãnh đạo nên chỉ Lãnh đạo đọc được, kể cả bạn cũng không xem lại được.</div>}
+    {t.status === 'CANCELLED' && t.cancelReason && <div className="note bad" style={{marginBottom: 12}}>Lý do hủy: {t.cancelReason}</div>}
+    <div className="detail">
+      <div className="card">
+        <div className="tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'content' && <>
+          <div className="note lock" style={{marginBottom: 12}}>Đã giải mã trên trình duyệt bằng khóa nhiệm vụ. Server chỉ lưu bản mã.</div>
+          <h3>Mô tả</h3><p style={{whiteSpace: 'pre-wrap'}}>{t.desc}</p>
+          <h3 style={{marginTop: 14}}>File đính kèm</h3>
+          {t.files.length ? t.files.map(f => <div key={f} className="row" style={{justifyContent: 'space-between', padding: '6px 0'}}><span>{f}</span><button className="btn ghost sm" onClick={() => api.toast('Bản mẫu: không có file thật. Bản thật sẽ tải bản mã rồi giải mã trên trình duyệt.')}>Tải và giải mã</button></div>) : <p className="muted small">Không có file.</p>}
+          <h3 style={{marginTop: 14}}>Thành viên ({t.members.length})</h3>
+          {t.members.map(id => { const u = users.find(x => x.id === id); return <div className="member" key={id}><span>{u.name}{id === t.submitter && <span className="flag" style={{marginLeft: 8}}>Người nộp</span>}</span><span className="row small"><Stamp cls={u.clearance} /><span className="mono muted">{cut(u.wallet)}</span></span></div>; })}
+          {t.feedbacks.length > 0 && <><h3 style={{marginTop: 16}}>Phản hồi “không thực hiện được”</h3>{t.feedbacks.map((fb, i) => <div key={i} className="note warn" style={{marginBottom: 8}}><b>{nameOf(users, fb.from)}</b> · {fmt(fb.at)}<br />{fb.reason}</div>)}
+            {isLeader && !closed(t) && <p className="small muted">Phản hồi không tự hủy nhiệm vụ. Bạn quyết định hủy hoặc trả lời qua chat để nhóm làm tiếp.</p>}</>}
+          <div className="row" style={{marginTop: 16, justifyContent: 'space-between'}}>
+            <span className="small">Hash form giao <span className="mono muted">{cut(t.formHash, 10, 8)}</span></span>
+            <button className="btn ghost sm" onClick={() => verify('form')}>Xác minh toàn vẹn</button></div><V k="form" />
+          {isLeader && <label className="row small muted" style={{marginTop: 14}}><input type="checkbox" checked={!!t.tampered} onChange={() => { api.patch(t.id, {tampered: !t.tampered}); setVer({}); }} />Mô phỏng demo: sửa tay 1 byte bản mã trong MySQL</label>}
+        </>}
+        {tab === 'subs' && <>
+          {t.submissions.length === 0 && <p className="muted">Chưa có bài nộp.</p>}
+          {[...t.submissions].reverse().map(s => <div className="ver" key={s.v}>
+            <div className="row" style={{justifyContent: 'space-between'}}><b>Phiên bản v{s.v}{s.v === t.submissions.length ? ' (mới nhất)' : ''}</b><span className="small muted">{nameOf(users, s.by)} · {fmt(s.at)}</span></div>
+            <p style={{marginTop: 8, whiteSpace: 'pre-wrap'}}>{s.text}</p>
+            {s.note && <p className="small muted">Ghi chú: {s.note}</p>}
+            {s.files.length > 0 && <p className="small">File: {s.files.join(' · ')}</p>}
+            <div className="row" style={{justifyContent: 'space-between'}}><span className="small">Hash <span className="mono muted">{cut(s.hash, 10, 8)}</span></span><button className="btn ghost sm" onClick={() => verify('s' + s.v)}>Xác minh toàn vẹn</button></div><V k={'s' + s.v} />
+          </div>)}
+          <div className="note lock">Bài nộp được mã hóa bằng khóa công khai của bạn (ECIES) nên chỉ bạn giải mã được.</div>
+        </>}
+        {tab === 'chain' && <>
+          <p className="small muted">Đọc trực tiếp sự kiện TaskEvent từ node Hardhat qua ethers, không qua server.</p>
+          <div className="tablebox scroll"><table className="stack"><thead><tr><th>Hành động</th><th>Người thực hiện</th><th>Thời gian</th><th>Block</th><th>Giao dịch</th><th>dataHash</th></tr></thead>
+            <tbody>{[...t.events].reverse().map((e, i) => { const u = users.find(x => x.id === e.actor); return <tr key={i}><td><b>{ACT[e.action]}</b><div className="small muted mono">{FN[e.action]}()</div></td><td>{u.name}<div className="small muted mono">{cut(u.wallet)}</div></td><td style={{whiteSpace: 'nowrap'}}>{fmt(e.at)}</td><td className="mono">{e.block}</td><td className="mono">{cut(e.tx)}</td><td className="mono">{e.hash === ZERO ? '0x0' : cut(e.hash)}</td></tr>; })}</tbody></table></div>
+        </>}
+      </div>
+      <Chat me={me} users={users} t={t} mode={mode} api={api} />
+    </div>
+    {modal === 'feedback' && <ReasonModal title="Báo không thực hiện được" intro="Lãnh đạo sẽ thấy cờ “Có phản hồi” và quyết định hủy hoặc cho làm tiếp." label="Lý do" okText="Gửi và ký giao dịch" onClose={() => setModal(null)} onOk={r => { setModal(null); api.feedback(t, r); }} />}
+    {modal === 'rework' && <ReasonModal title="Yêu cầu làm lại" intro="Lý do sẽ tự đăng vào chat. Nhiệm vụ trở về trạng thái Đang thực hiện." label="Cần sửa gì" okText="Gửi và ký giao dịch" onClose={() => setModal(null)} onOk={r => { setModal(null); api.rework(t, r); }} />}
+    {modal === 'cancel' && <ReasonModal title="Hủy nhiệm vụ" danger intro="Toàn bộ chat sẽ bị xóa vĩnh viễn. Form giao và các bài nộp được giữ lại trong kho của bạn. Không mở lại được." label="Lý do hủy" okText="Hủy nhiệm vụ" onClose={() => setModal(null)} onOk={r => { setModal(null); api.close(t, 'Cancel', r); }} />}
+    {modal === 'done' && <Modal title="Ghi nhận hoàn thành" onClose={() => setModal(null)}>
+      <p>Ghi nhận phiên bản v{lastSub && lastSub.v} là kết quả cuối cùng của “{t.title}”.</p>
+      <div className="note bad">{t.chat.length} tin nhắn sẽ bị xóa vĩnh viễn khỏi database. Chỉ còn dấu vân tay chatDigest trên blockchain. Không mở lại được.</div>
+      <div className="acts"><button className="btn ghost" onClick={() => setModal(null)}>Quay lại</button><button className="btn ok" onClick={() => { setModal(null); api.close(t, 'Complete'); }}>Ghi nhận và ký giao dịch</button></div></Modal>}
+    {modal === 'submit' && <SubmitModal leader={nameOf(users, t.leader)} onClose={() => setModal(null)} onOk={d => { setModal(null); api.submit(t, d); }} />}
+  </>;
+}
+
+function SubmitModal({leader, onClose, onOk}) {
+  const [text, setText] = useState(''); const [note, setNote] = useState(''); const [files, setFiles] = useState([]); const [err, setErr] = useState({});
+  const ok = () => { const er = {}; const n = text.trim().length; if (n < 10 || n > 10000) er.text = 'Nội dung cần 10 đến 10000 ký tự.'; if (note.length > 300) er.note = 'Ghi chú tối đa 300 ký tự.'; const fe = fileErr(files); if (fe) er.files = fe; setErr(er); if (!Object.keys(er).length) onOk({text: text.trim(), note: note.trim(), files: files.map(f => f.name)}); };
+  return <Modal title="Nộp kết quả" onClose={onClose} wide>
+    <p className="muted small">Form nộp dùng chung toàn hệ thống (mục 5.3).</p>
+    <label className="f" htmlFor="ct">Nội dung báo cáo <span className="req">*</span></label>
+    <textarea id="ct" value={text} onChange={e => setText(e.target.value)} style={{minHeight: 170}} autoFocus />
+    <div className="row" style={{justifyContent: 'space-between'}}><span className="err">{err.text}</span><span className="small muted">{text.trim().length}/10000</span></div>
+    <label className="f">File đính kèm</label><FilePick files={files} setFiles={setFiles} err={err.files} />
+    <label className="f" htmlFor="nt">Ghi chú</label><input id="nt" value={note} onChange={e => setNote(e.target.value)} maxLength={300} /><div className="err">{err.note}</div>
+    <div className="note warn" style={{marginTop: 14}}>Bài nộp được mã hóa bằng khóa công khai của {leader}. Sau khi nộp, bạn sẽ không xem lại được nội dung.</div>
+    <div className="acts"><button className="btn ghost" onClick={onClose}>Quay lại</button><button className="btn danger" onClick={ok}>Nộp và ký giao dịch</button></div>
+  </Modal>;
+}
+
+function Chat({me, users, t, mode, api}) {
+  const [txt, setTxt] = useState(''); const box = useRef(null);
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [t.chat.length, t.id]);
+  if (closed(t)) return <div className="card"><h3>Chat nhiệm vụ</h3>
+    <div className="note bad">Cuộc chat đã bị xóa vĩnh viễn khi nhiệm vụ kết thúc ({t.chatCount || 0} tin nhắn).</div>
+    <p className="small" style={{marginTop: 10}}>Dấu vân tay chatDigest trên blockchain:<br /><span className="mono muted">{t.chatDigest}</span></p></div>;
+  const can = t.leader === me.id || t.members.includes(me.id);
+  const send = () => { const s = txt.trim(); if (!s || s.length > 2000) return; api.send(t, s); setTxt(''); };
+  return <div className="card chat">
+    <div className="ch"><div className="row" style={{justifyContent: 'space-between'}}><h3 style={{margin: 0}}>Chat nhiệm vụ</h3><span className="pill" style={{background: 'var(--ok-soft)', color: 'var(--ok)'}}>Mã hóa đầu-cuối</span></div>
+      <div className="small muted">{[t.leader, ...t.members].map(id => nameOf(users, id)).join(', ')}</div></div>
+    <div className="msgs" ref={box} aria-live="polite">
+      {t.chat.length === 0 && <p className="muted small">Chưa có tin nhắn.</p>}
+      {t.chat.map(x => x.sys ? <div key={x.id} className="msg sys"><b>{nameOf(users, x.from)}</b> · {x.text}<div className="at">{fmt(x.at)}</div></div> :
+        <div key={x.id} className={'msg' + (x.from === me.id ? ' me' : '')}>
+          {x.from !== me.id && <div className="by">{nameOf(users, x.from)}{x.from === t.leader ? ' · Lãnh đạo' : ''}</div>}
+          {x.text}
+          {x.xss && (x.mode === 'VULNERABLE' ? <div className="xss run">Mô phỏng chế độ dễ bị tấn công: đoạn script trong tin này đã chạy trên trình duyệt của mọi người đang mở chat.</div> : <div className="xss">Phát hiện mẫu nguy hiểm. Đã hiển thị dạng văn bản thuần và báo Quản trị viên.</div>)}
+          <div className="at">{fmt(x.at)}</div></div>)}
+    </div>
+    {can ? <div className="compose">
+      <textarea value={txt} onChange={e => setTxt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Nhập tin nhắn…" aria-label="Tin nhắn" />
+      <button className="btn" onClick={send} disabled={!txt.trim() || txt.length > 2000}>Gửi</button></div> : null}
+    <div className="small muted" style={{padding: '0 12px 8px'}}>{txt.length > 1800 ? txt.length + '/2000 ký tự' : 'Enter để gửi. Thử dán <img src=x onerror=alert(1)> để xem cơ chế chống XSS.'}</div>
+  </div>;
+}
+
+/* =====================================================================
+   KHO LƯU TRỮ (SC12)
+   ===================================================================== */
+function Archive({me, users, tasks, api}) {
+  const [st, setSt] = useState('ALL');
+  const all = tasks.filter(t => t.leader === me.id && closed(t)).sort((a, b) => b.closedAt - a.closedAt);
+  const rows = all.filter(t => st === 'ALL' || t.status === st);
+  return <>
+    <div className="head"><div><h1>Kho lưu trữ</h1><div className="muted">Form giao và mọi phiên bản form nộp của nhiệm vụ đã kết thúc, chỉ đọc.</div></div></div>
+    <div className="filters">{[['ALL', 'Tất cả'], ['COMPLETED', 'Hoàn thành'], ['CANCELLED', 'Đã hủy']].map(([k, l]) => <button key={k} aria-pressed={st === k} onClick={() => setSt(k)}>{l}</button>)}</div>
+    <div className="tablebox"><table className="stack"><thead><tr><th>Nhiệm vụ</th><th>Cấp mật</th><th>Trạng thái</th><th>Kết thúc</th><th>Bài nộp</th><th>Chat đã xóa</th></tr></thead>
+      <tbody>{rows.map(t => <tr key={t.id} className="click" onClick={() => api.open(t.id)}><td><b>{t.title}</b><div className="small muted">{t.members.map(id => nameOf(users, id)).join(', ')}</div></td><td><Stamp cls={t.cls} /></td><td><Pill s={t.status} /></td><td>{fmt(t.closedAt)}</td><td>{t.submissions.length} phiên bản</td><td>{t.chatCount || 0} tin</td></tr>)}
+      {rows.length === 0 && <tr><td colSpan="6" className="muted" style={{padding: 24}}>Chưa có nhiệm vụ nào.</td></tr>}</tbody></table></div>
+  </>;
+}
+
+/* =====================================================================
+   HỒ SƠ (SC05)
+   ===================================================================== */
+function Profile({me, api}) {
+  const [f, setF] = useState({old: '', nw: '', code: ''}); const [err, setErr] = useState('');
+  const pwRule = p => p.length >= 10 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p) && !p.toLowerCase().includes(me.username.toLowerCase());
+  const change = e => { e.preventDefault(); if (f.old !== PASSWORD) return setErr('Mật khẩu cũ không đúng.'); if (!pwRule(f.nw)) return setErr('Mật khẩu mới cần ít nhất 10 ký tự, có chữ hoa, chữ thường, số, ký tự đặc biệt và không chứa tên đăng nhập.'); if (f.code !== OTP) return setErr('Mã 2FA không đúng.'); setErr(''); setF({old: '', nw: '', code: ''}); api.pwChanged(); };
+  return <>
+    <div className="head"><div><h1>Hồ sơ</h1><div className="muted">{me.name} · {me.username}</div></div></div>
+    <div className="two">
+      <div className="card"><h2>Tài khoản</h2>
+        <dl className="kv" style={{fontSize: 15, gap: '8px 16px'}}><dt>Vai trò</dt><dd>{ROLE[me.role]}</dd><dt>Cấp mật</dt><dd>{me.clearance ? <Stamp cls={me.clearance} /> : '—'}</dd><dt>2FA</dt><dd className="ok-t">Đã bật</dd><dt>Đăng nhập cuối</dt><dd>{fmt(me.lastLogin)}</dd></dl>
+        {me.role !== 'ADMIN' && <>
+          <h3 style={{marginTop: 18}}>Dấu vân tay khóa công khai</h3>
+          <div className="note mono">{me.fp}</div>
+          <p className="small muted" style={{marginTop: 6}}>So dãy này trực tiếp với đồng nghiệp để chắc server không tráo khóa.</p>
+          <h3 style={{marginTop: 18}}>Ví MetaMask</h3>
+          {me.wallet ? <p className="mono">{me.wallet}</p> : <><p className="muted small">Chưa liên kết. Bạn cần ký một thông điệp chứa nonce do server cấp.</p><button className="btn" onClick={api.linkWallet}>Liên kết ví</button></>}
+        </>}
+      </div>
+      <form className="card" onSubmit={change} noValidate><h2>Đổi mật khẩu</h2>
+        <label className="f" htmlFor="o">Mật khẩu cũ</label><input id="o" type="password" value={f.old} onChange={e => setF({...f, old: e.target.value})} />
+        <label className="f" htmlFor="n">Mật khẩu mới</label><input id="n" type="password" value={f.nw} onChange={e => setF({...f, nw: e.target.value})} />
+        <div className="small muted" style={{marginTop: 4}}>Ít nhất 10 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt.</div>
+        <label className="f" htmlFor="c">Mã 2FA</label><input id="c" inputMode="numeric" maxLength={6} value={f.code} onChange={e => setF({...f, code: e.target.value.replace(/\D/g, '')})} />
+        {err && <div className="note bad" style={{marginTop: 12}}>{err}</div>}
+        <p className="small muted" style={{marginTop: 10}}>Đổi xong, mọi phiên đăng nhập khác bị thu hồi.</p>
+        <button className="btn">Đổi mật khẩu</button></form>
+    </div>
+  </>;
+}
+
+/* =====================================================================
+   QUẢN TRỊ: TÀI KHOẢN (SC13)
+   ===================================================================== */
+function AdminUsers({users, tasks, api}) {
+  const [nu, setNu] = useState(null); const [temp, setTemp] = useState(null); const [msg, setMsg] = useState('');
+  const setClr = (u, c) => {
+    const block = tasks.filter(t => !closed(t) && (t.members.includes(u.id) || t.leader === u.id) && t.cls > c);
+    if (block.length) return setMsg('Không hạ được cấp mật của ' + u.name + ' xuống ' + CLS[c] + ' vì đang tham gia: ' + block.map(t => '“' + t.title + '” (' + CLS[t.cls] + ')').join(', ') + '.');
+    setMsg(''); api.patchUser(u.id, {clearance: c}, 'Đổi cấp mật ' + u.username + ' thành ' + CLS[c]);
+  };
+  const create = e => { e.preventDefault(); if (!/^[a-z0-9_.]{4,32}$/.test(nu.username)) return setNu({...nu, err: 'Tên đăng nhập 4–32 ký tự a-z, 0-9, _ hoặc dấu chấm.'}); if (users.some(u => u.username === nu.username)) return setNu({...nu, err: 'Tên đăng nhập đã tồn tại.'}); if (nu.name.trim().length < 2) return setNu({...nu, err: 'Nhập họ tên.'});
+    const pw = 'Tmp-' + rh(10).slice(2) + '!'; api.createUser(nu); setNu(null); setTemp({u: nu.username, pw}); };
+  return <>
+    <div className="head"><div><h1>Tài khoản</h1><div className="muted">Quản trị viên không đọc được nội dung nhiệm vụ, form hay chat.</div></div><button className="btn" onClick={() => setNu({username: '', name: '', role: 'STAFF', clearance: 1, err: ''})}>Tạo tài khoản</button></div>
+    {msg && <div className="note bad" style={{marginBottom: 12}}>{msg}</div>}
+    <div className="tablebox scroll"><table className="stack"><thead><tr><th>Người dùng</th><th>Vai trò</th><th>Cấp mật</th><th>Trạng thái</th><th>Ví</th><th>Đăng nhập cuối</th><th>Thao tác</th></tr></thead>
+      <tbody>{users.map(u => { const tempLock = u.lockUntil > Date.now(); return <tr key={u.id}>
+        <td><b>{u.name}</b><div className="small muted">{u.username}</div></td><td>{ROLE[u.role]}</td>
+        <td>{u.role === 'ADMIN' ? '—' : <select value={u.clearance} onChange={e => setClr(u, +e.target.value)} style={{width: 'auto', minWidth: 110}} aria-label={'Cấp mật ' + u.name}>{[1, 2, 3].map(c => <option key={c} value={c}>{CLS[c]}</option>)}</select>}</td>
+        <td>{u.status === 'LOCKED' ? <span className="flag">Khóa hẳn</span> : u.status === 'DISABLED' ? <span className="flag n">Vô hiệu hóa</span> : tempLock ? <span className="flag">Khóa tới {new Date(u.lockUntil).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}</span> : <span className="ok-t small">Hoạt động</span>}{u.failed > 0 && <div className="small muted">Sai {u.failed} lần</div>}</td>
+        <td className="mono" style={{whiteSpace: 'nowrap'}}>{u.wallet ? cut(u.wallet) : '—'}</td><td style={{whiteSpace: 'nowrap'}}>{fmt(u.lastLogin)}</td>
+        <td><div className="row">{(u.status === 'LOCKED' || tempLock) && <button className="btn sm" onClick={() => api.unlock(u)}>Mở khóa</button>}
+          {u.role !== 'ADMIN' && <button className="btn ghost sm" onClick={() => api.patchUser(u.id, {status: u.status === 'DISABLED' ? 'ACTIVE' : 'DISABLED'}, (u.status === 'DISABLED' ? 'Kích hoạt ' : 'Vô hiệu hóa ') + u.username)}>{u.status === 'DISABLED' ? 'Kích hoạt' : 'Vô hiệu hóa'}</button>}
+          <button className="btn ghost sm" onClick={() => setTemp({u: u.username, pw: 'Tmp-' + rh(10).slice(2) + '!'})}>Đặt lại mật khẩu</button></div></td></tr>; })}</tbody></table></div>
+    {nu && <Modal title="Tạo tài khoản" onClose={() => setNu(null)}><form onSubmit={create} noValidate>
+      <label className="f" htmlFor="nu1">Tên đăng nhập</label><input id="nu1" value={nu.username} onChange={e => setNu({...nu, username: e.target.value.toLowerCase(), err: ''})} />
+      <label className="f" htmlFor="nu2">Họ tên</label><input id="nu2" value={nu.name} onChange={e => setNu({...nu, name: e.target.value, err: ''})} />
+      <div className="two"><div><label className="f" htmlFor="nu3">Vai trò</label><select id="nu3" value={nu.role} onChange={e => setNu({...nu, role: e.target.value})}><option value="STAFF">Nhân viên</option><option value="LEADER">Lãnh đạo</option><option value="ADMIN">Quản trị viên</option></select></div>
+        {nu.role !== 'ADMIN' && <div><label className="f" htmlFor="nu4">Cấp mật</label><select id="nu4" value={nu.clearance} onChange={e => setNu({...nu, clearance: +e.target.value})}>{[1, 2, 3].map(c => <option key={c} value={c}>{CLS[c]}</option>)}</select></div>}</div>
+      {nu.err && <div className="err">{nu.err}</div>}
+      <div className="acts"><button type="button" className="btn ghost" onClick={() => setNu(null)}>Quay lại</button><button className="btn">Tạo</button></div></form></Modal>}
+    {temp && <Modal title="Mật khẩu tạm" onClose={() => setTemp(null)}><p>Mật khẩu tạm cho <b>{temp.u}</b>. Chỉ hiện một lần; người dùng bắt buộc đổi ở lần đăng nhập đầu.</p><div className="note mono" style={{fontSize: 18}}>{temp.pw}</div><p className="small muted" style={{marginTop: 8}}>Đặt lại mật khẩu không đụng tới khóa mã hóa của người dùng.</p><div className="acts"><button className="btn" onClick={() => setTemp(null)}>Đã ghi lại</button></div></Modal>}
+  </>;
+}
+
+/* =====================================================================
+   QUẢN TRỊ: NHẬT KÝ TRUY CẬP (SC14)
+   ===================================================================== */
+function AdminLogs({logs}) {
+  const [q, setQ] = useState(''); const [e, setE] = useState('');
+  const rows = logs.filter(l => (!q || l.username.includes(q.toLowerCase())) && (!e || l.event === e)).slice(0, 50);
+  return <>
+    <div className="head"><div><h1>Nhật ký truy cập</h1><div className="muted">Chỉ đọc, không có API sửa hay xóa. Tự xóa sau 90 ngày.</div></div></div>
+    <div className="two" style={{marginBottom: 12, maxWidth: 640}}><input placeholder="Lọc theo tên đăng nhập" value={q} onChange={x => setQ(x.target.value)} aria-label="Lọc người dùng" />
+      <select value={e} onChange={x => setE(x.target.value)} aria-label="Lọc sự kiện"><option value="">Mọi sự kiện</option>{Object.entries(EVT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+    <div className="tablebox"><table className="stack"><thead><tr><th>Thời gian</th><th>Người dùng</th><th>Sự kiện</th><th>Đối tượng</th><th>IP</th></tr></thead>
+      <tbody>{rows.map(l => <tr key={l.id}><td style={{whiteSpace: 'nowrap'}}>{fmt(l.at)}</td><td>{l.username}</td><td className={/FAIL|LOCK/.test(l.event) ? 'bad-t' : ''}>{EVT[l.event]}</td><td>{l.target}</td><td className="mono">{l.ip}</td></tr>)}
+      {rows.length === 0 && <tr><td colSpan="5" className="muted" style={{padding: 24}}>Không có bản ghi.</td></tr>}</tbody></table></div>
+    <p className="small muted" style={{marginTop: 8}}>Hiện {rows.length} bản ghi gần nhất (tối đa 50 mỗi trang).</p>
+  </>;
+}
+
+/* =====================================================================
+   QUẢN TRỊ: GIÁM SÁT AN NINH + ĐIỀU KHIỂN DEMO (SC15, SC16)
+   ===================================================================== */
+function Security({mode, sec, bans, api}) {
+  const [series, setSeries] = useState(() => Array.from({length: 60}, () => 3 + Math.random() * 6));
+  const [stat, setStat] = useState({conn: 24, msg: 6, rss: 182});
+  const [res, setRes] = useState({}); const atk = useRef(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const a = atk.current && atk.current.until > Date.now() ? atk.current : null;
+      let conn = 22 + Math.round(Math.random() * 4), msg = 3 + Math.random() * 6, rss = 180 + Math.random() * 6;
+      if (a) { const v = a.mode === 'VULNERABLE', k = a.code;
+        if (k === 'D1') { msg = v ? 900 + Math.random() * 120 : 5 + Math.random() * 2; rss += v ? 260 : 3; }
+        else if (k === 'D2' || k === 'D5') rss += v ? 880 : 3;
+        else if (k === 'D3') conn += v ? 2980 : 20;
+        else if (k === 'D4') conn += v ? 500 : 20;
+        else msg += v ? 45 : 3; }
+      setStat({conn, msg: Math.round(msg), rss: Math.round(rss)}); setSeries(s => [...s.slice(1), msg]);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+  const run = s => { atk.current = {code: s.code, mode, until: Date.now() + 8000}; setRes(r => ({...r, [s.code]: mode})); api.attack(s); };
+  const mx = Math.max(20, ...series); const pts = series.map((v, i) => (i * 600 / 59).toFixed(1) + ',' + (125 - v / mx * 115).toFixed(1)).join(' ');
+  return <>
+    <div className="head"><div><h1>Giám sát an ninh WebSocket</h1><div className="muted">Đề bài 20 · số liệu mô phỏng, cập nhật mỗi giây.</div></div>
+      <div><div className="small muted" style={{marginBottom: 4}}>Chế độ server (DEMO_MODE=true)</div>
+        <div className="seg" role="group" aria-label="Chế độ"><button className="s" aria-pressed={mode === 'SECURE'} onClick={() => api.setMode('SECURE')}>An toàn</button><button className="v" aria-pressed={mode === 'VULNERABLE'} onClick={() => api.setMode('VULNERABLE')}>Dễ bị tấn công</button></div></div></div>
+    <div className="stats">
+      <div className="card stat"><span className="small muted">Kết nối đang mở</span><b>{stat.conn.toLocaleString('vi-VN')}</b></div>
+      <div className="card stat"><span className="small muted">Tin nhắn mỗi giây</span><b>{stat.msg.toLocaleString('vi-VN')}</b></div>
+      <div className="card stat"><span className="small muted">RAM server (RSS)</span><b>{stat.rss.toLocaleString('vi-VN')} MB</b></div>
+    </div>
+    <div className="card" style={{marginBottom: 16}}><div className="row" style={{justifyContent: 'space-between'}}><h3 style={{margin: 0}}>Tin nhắn mỗi giây, 60 giây gần nhất</h3><span className="small muted">đỉnh {Math.round(mx)}</span></div>
+      <svg className="spark" viewBox="0 0 600 130" preserveAspectRatio="none" role="img" aria-label="Biểu đồ tin nhắn mỗi giây">
+        <line x1="0" y1="125" x2="600" y2="125" stroke="var(--line)" /><polyline points={pts} fill="none" stroke={mode === 'SECURE' ? '#1d7048' : '#c8371e'} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg></div>
+    <h2>Kịch bản tấn công</h2>
+    <p className="muted small">Bản thật chạy bằng lệnh npm run attack -- A1. Ở đây mỗi nút mô phỏng kết quả theo chế độ đang bật.</p>
+    <div className="scen">{SCEN.map(s => <div className="card" key={s.code}>
+      <div style={{display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'start'}}><b>{s.code} · {s.name}</b><button className="btn sm" onClick={() => run(s)}>Chạy</button></div>
+      <div className="small muted">Sự kiện: <span className="mono">{s.type}</span></div>
+      {res[s.code] && <div className={'note ' + (res[s.code] === 'SECURE' ? 'lock' : 'bad')}><b>{res[s.code] === 'SECURE' ? 'Bị chặn: ' : 'Tấn công thành công: '}</b>{res[s.code] === 'SECURE' ? s.s : s.v}</div>}
+    </div>)}</div>
+    <div style={{marginTop: 18}}>
+      <div><h2>Cảnh báo realtime</h2><div className="tablebox scroll"><table className="stack"><thead><tr><th>Thời gian</th><th>Sự kiện</th><th>Mức</th><th>Chế độ</th><th>IP / người</th><th>Phản ứng</th></tr></thead>
+        <tbody>{sec.slice(0, 30).map(e => <tr key={e.id}><td style={{whiteSpace: 'nowrap'}}>{new Date(e.at).toLocaleTimeString('vi-VN')}</td><td className="mono" style={{whiteSpace: 'nowrap'}}>{e.type}</td><td className={e.sev === 'HIGH' ? 'bad-t' : ''}>{e.sev}</td><td style={{whiteSpace: 'nowrap'}}>{e.mode === 'SECURE' ? 'An toàn' : 'Dễ bị tấn công'}</td><td className="mono" style={{whiteSpace: 'nowrap'}}>{e.ip}<div className="small muted">{e.user}</div></td><td>{e.action}</td></tr>)}</tbody></table></div></div>
+      <div style={{marginTop: 18}}><h2>IP đang bị chặn</h2>{bans.length === 0 ? <p className="muted">Không có IP nào bị chặn.</p> :
+        <div className="tablebox"><table><tbody>{bans.map(b => <tr key={b.ip}><td className="mono">{b.ip}</td><td className="small">{b.reason}<div className="muted">tới {new Date(b.until).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}</div></td><td><button className="btn ghost sm" onClick={() => api.unban(b.ip)}>Gỡ chặn</button></td></tr>)}</tbody></table></div>}
+        <div className="note" style={{marginTop: 12}}>Mỗi IP có điểm nghi ngờ, giảm 1 điểm mỗi 10 giây. Từ 20 điểm trở lên thì chặn IP 10 phút và đóng mọi kết nối của IP đó.</div></div>
+    </div>
+  </>;
+}
+
+/* =====================================================================
+   ỨNG DỤNG CHÍNH: GIỮ TRẠNG THÁI, ĐỊNH NGHĨA HÀNH ĐỘNG
+   ===================================================================== */
+function App() {
+  const [users, setUsers] = useState(USERS0);
+  const [tasks, setTasks] = useState(TASKS0);
+  const [logs, setLogs] = useState(LOGS0);
+  const [sec, setSec] = useState(SEC0);
+  const [bans, setBans] = useState([]);
+  const [mode, setMode] = useState('SECURE');
+  const [sess, setSess] = useState(null);
+  const [view, setView] = useState('tasks');
+  const [openId, setOpenId] = useState(null);
+  const [txReq, setTxReq] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const block = useRef(BLOCK0);
+  const me = sess && users.find(u => u.id === sess.uid);
+
+  const toast = (msg, kind) => { const id = Math.random(); setToasts(t => [...t, {id, msg, kind}]); setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4200); };
+  const addLog = (username, event, target) => setLogs(l => [{id: Math.random(), username, event, target: target || '', ip: ipOf(username), at: Date.now()}, ...l]);
+  const patchUser = (id, p) => setUsers(us => us.map(u => u.id === id ? {...u, ...p} : u));
+  const patch = (id, p) => setTasks(ts => ts.map(t => t.id === id ? (typeof p === 'function' ? p(t) : {...t, ...p}) : t));
+  const mkEv = (action, hash) => ({action, actor: me.id, at: Date.now(), tx: rh(64), block: ++block.current, hash: hash || (action === 'Accept' ? ZERO : rh(64))});
+  const chain = (fn, params, onOk) => setTxReq({fn, params, onOk});
+  const secEvent = (type, sev, action, ip, user) => setSec(s => [{id: Math.random(), type, sev, mode, ip, user, action, at: Date.now()}, ...s]);
+
+  const failLogin = (u, ev) => {
+    let failed = u.failed + 1, lockCount = u.lockCount, lockUntil = u.lockUntil, status = u.status, err = 'Sai thông tin đăng nhập.';
+    addLog(u.username, ev);
+    if (failed >= 5) { failed = 0; lockCount++; lockUntil = Date.now() + 15 * MIN; addLog(u.username, 'ACCOUNT_LOCKED'); err = 'Sai 5 lần liên tiếp. Tài khoản bị khóa 15 phút.';
+      if (lockCount >= 3) { status = 'LOCKED'; addLog(u.username, 'ACCOUNT_PERM_LOCKED'); err = 'Tài khoản đã bị khóa hẳn sau 3 lần khóa tạm. Liên hệ Quản trị viên để mở.'; } }
+    patchUser(u.id, {failed, lockCount, lockUntil, status});
+    return {err, locked: failed === 0};
+  };
+
+  const api = {
+    toast, go: v => { setView(v); setOpenId(null); }, open: id => { setOpenId(id); setView('detail'); },
+    log: (event, target) => addLog(me.username, event, target), patch,
+    login: (username, pw) => {
+      const u = users.find(x => x.username === username);
+      if (!u) { addLog(username, 'LOGIN_FAIL'); return {err: 'Sai thông tin đăng nhập.'}; }
+      if (u.status === 'DISABLED') return {err: 'Tài khoản đã bị vô hiệu hóa. Liên hệ Quản trị viên.'};
+      if (u.status === 'LOCKED') return {err: 'Tài khoản đã bị khóa hẳn sau 3 lần khóa tạm. Liên hệ Quản trị viên để mở.'};
+      if (u.lockUntil > Date.now()) return {err: 'Tài khoản đang tạm khóa. Thử lại sau ' + Math.ceil((u.lockUntil - Date.now()) / MIN) + ' phút.'};
+      if (pw !== PASSWORD) return failLogin(u, 'LOGIN_FAIL');
+      setSess({uid: u.id, stage: 'otp'}); return {};
+    },
+    otp: code => {
+      if (code !== OTP) { const r = failLogin(me, 'TOTP_FAIL'); if (r.locked) setSess(null); return r; }
+      patchUser(me.id, {failed: 0, lockCount: 0, lastLogin: Date.now()}); addLog(me.username, 'LOGIN_SUCCESS');
+      setSess({uid: me.id, stage: me.role === 'ADMIN' ? 'app' : 'key'}); setView(me.role === 'ADMIN' ? 'users' : 'tasks'); return {};
+    },
+    unlockKey: () => setSess(s => ({...s, stage: 'app'})),
+    logout: () => { if (me && sess.stage === 'app') addLog(me.username, 'LOGOUT'); setSess(null); setOpenId(null); setToasts([]); setTxReq(null); },
+    assign: f => {
+      const id = 't' + Date.now(), chainId = Math.max(...tasks.map(t => t.chainId)) + 1, wal = uid => users.find(u => u.id === uid).wallet;
+      const formHash = rh(64);
+      chain('createTask', [['formHash', cut(formHash, 10, 6)], ['classification', f.cls + ' (' + CLS[f.cls] + ')'], ['members', f.members.map(x => cut(wal(x))).join(', ')], ['submitter', cut(wal(f.submitter))], ['deadline', Math.floor(f.deadline / 1000)]], () => {
+        const e0 = mkEv('Create', formHash);
+        setTasks(ts => [{id, chainId, leader: me.id, cls: f.cls, title: f.title, desc: f.desc, files: f.files, members: f.members, submitter: f.submitter, deadline: f.deadline, created: Date.now(), status: 'ASSIGNED', rework: 0, feedbacks: [], hasFeedback: false, submissions: [], chat: [], formHash, events: [e0]}, ...ts]);
+        toast('Đã giao nhiệm vụ. Giao dịch xác nhận tại block ' + e0.block + '.'); setOpenId(id); setView('detail');
+      });
+    },
+    accept: t => chain('accept', [['taskId', t.chainId]], () => { patch(t.id, x => ({...x, status: 'IN_PROGRESS', events: [...x.events, mkEv('Accept')]})); toast('Đã nhận nhiệm vụ.'); }),
+    feedback: (t, reason) => chain('reportCannotDo', [['taskId', t.chainId], ['reasonHash', cut(rh(64), 10, 6)]], () => { patch(t.id, x => ({...x, hasFeedback: true, feedbacks: [...x.feedbacks, {from: me.id, at: Date.now(), reason}], events: [...x.events, mkEv('Feedback')]})); toast('Đã gửi phản hồi tới Lãnh đạo.'); }),
+    submit: (t, d) => { const hash = rh(64); chain('submit', [['taskId', t.chainId], ['submissionHash', cut(hash, 10, 6)]], () => { patch(t.id, x => ({...x, status: 'SUBMITTED', submissions: [...x.submissions, {v: x.submissions.length + 1, by: me.id, at: Date.now(), ...d, hash}], events: [...x.events, mkEv('Submit', hash)]})); toast('Đã nộp phiên bản v' + (t.submissions.length + 1) + '.'); }); },
+    rework: (t, reason) => chain('requestRework', [['taskId', t.chainId], ['reasonHash', cut(rh(64), 10, 6)]], () => { patch(t.id, x => ({...x, status: 'IN_PROGRESS', rework: x.rework + 1, chat: [...x.chat, {id: 'm' + Date.now(), from: me.id, at: Date.now(), text: 'Yêu cầu làm lại: ' + reason, sys: true}], events: [...x.events, mkEv('Rework')]})); toast('Đã yêu cầu làm lại. Lý do đã đăng vào chat.'); }),
+    close: (t, action, reason) => { const dg = rh(64); chain(FN[action], [['taskId', t.chainId], ['chatDigest', cut(dg, 10, 6)]], () => { patch(t.id, x => ({...x, status: action === 'Complete' ? 'COMPLETED' : 'CANCELLED', closedAt: Date.now(), chatDigest: dg, chatCount: x.chat.length, chat: [], cancelReason: reason, events: [...x.events, mkEv(action, dg)]})); toast((action === 'Complete' ? 'Đã ghi nhận hoàn thành. ' : 'Đã hủy nhiệm vụ. ') + t.chat.length + ' tin nhắn đã bị xóa vĩnh viễn; form đã lưu vào kho.'); }); },
+    send: (t, text) => {
+      const x = XSS.test(text);
+      patch(t.id, o => ({...o, chat: [...o.chat, {id: 'm' + Date.now(), from: me.id, at: Date.now(), text, xss: x, mode}]}));
+      if (x) secEvent('CLIENT_XSS_REPORT', 'HIGH', 'LOGGED', ipOf(me.username), me.username);
+    },
+    linkWallet: () => { const w = rh(40); setTxReq({kind: 'sign', wallet: w, message: 'Liên kết ví với tài khoản ' + me.username + ' trên TaskLedger. Nonce: ' + rh(32).slice(2), onOk: () => { patchUser(me.id, {wallet: w}); addLog(me.username, 'WALLET_LINKED'); toast('Đã liên kết ví ' + cut(w) + '. Server đã đăng ký ví lên contract.'); }}); },
+    pwChanged: () => { addLog(me.username, 'PASSWORD_CHANGED'); toast('Đã đổi mật khẩu. Các phiên khác đã bị thu hồi.'); },
+    patchUser: (id, p, what) => { patchUser(id, p); addLog(me.username, 'ADMIN_USER_CHANGED', what); toast(what + '.'); },
+    unlock: u => { patchUser(u.id, {status: 'ACTIVE', failed: 0, lockCount: 0, lockUntil: 0}); addLog(me.username, 'ADMIN_UNLOCK', u.username); toast('Đã mở khóa ' + u.username + '.'); },
+    createUser: n => { setUsers(us => [...us, U('u' + Date.now(), n.username, n.name.trim(), n.role, n.role === 'ADMIN' ? null : n.clearance, null, {lastLogin: Date.now()})]); addLog(me.username, 'ADMIN_USER_CHANGED', 'Tạo ' + n.username); },
+    setMode: m2 => { if (m2 === mode) return; setMode(m2); addLog(me.username, 'DEMO_MODE_CHANGED', m2); toast(m2 === 'SECURE' ? 'Đã chuyển sang chế độ an toàn.' : 'Đã chuyển sang chế độ dễ bị tấn công.', m2 === 'SECURE' ? null : 'bad'); },
+    attack: s => {
+      const ip = s.ins ? ipOf('long.dh') : '10.0.0.66', user = s.ins ? 'long.dh' : '—';
+      secEvent(s.type, s.sev, mode === 'SECURE' ? s.act : 'LOGGED', ip, user);
+      if (mode === 'SECURE' && s.code === 'D1') { setBans(b => [{ip, reason: 'RATE_LIMIT lặp lại, điểm nghi ngờ 24', until: Date.now() + 10 * MIN}, ...b.filter(x => x.ip !== ip)]); secEvent('IP_BANNED', 'HIGH', 'BANNED', ip, user); }
+      toast(s.code + ': ' + (mode === 'SECURE' ? 'bị chặn và ghi nhận.' : 'tấn công thành công (chỉ ghi nhận, không chặn).'), mode === 'SECURE' ? null : 'bad');
+    },
+    unban: ip => setBans(b => b.filter(x => x.ip !== ip)),
+  };
+
+  if (!sess || sess.stage !== 'app') return <><Login sess={sess} me={me} users={users} api={api} /><Toasts toasts={toasts} /></>;
+
+  const nav = me.role === 'ADMIN' ? [['users', 'Tài khoản'], ['logs', 'Nhật ký truy cập'], ['security', 'Giám sát an ninh'], ['profile', 'Hồ sơ']]
+    : me.role === 'LEADER' ? [['tasks', 'Nhiệm vụ'], ['archive', 'Kho lưu trữ'], ['profile', 'Hồ sơ']] : [['tasks', 'Nhiệm vụ'], ['profile', 'Hồ sơ']];
+  const cur = view === 'detail' || view === 'new' ? 'tasks' : view;
+  const t = openId && tasks.find(x => x.id === openId);
+  return <>
+    <header className="top">
+      <div className="brand">Task<span>Ledger</span></div>
+      <span className="sample">Bản mẫu giao diện · dữ liệu mẫu</span>
+      <div className="who">
+        <span className={'mode ' + mode}>{mode === 'SECURE' ? 'Server: an toàn' : 'Server: dễ bị tấn công'}</span>
+        <span className="chip">{me.name} · {ROLE[me.role]}{me.clearance ? ' · ' + CLS[me.clearance] : ''}</span>
+        {me.role !== 'ADMIN' && <span className="chip mono" style={{fontSize: 12}}>{me.wallet ? cut(me.wallet) : 'Chưa có ví'}</span>}
+        <button className="btn ghost sm" style={{color: '#f1ece4', borderColor: '#3d3832'}} onClick={api.logout}>Đăng xuất</button>
+      </div>
+    </header>
+    <div className="layout">
+      <nav className="nav" aria-label="Điều hướng">{nav.map(([k, l]) => <button key={k} aria-current={cur === k ? 'page' : undefined} onClick={() => api.go(k)}>{l}</button>)}</nav>
+      <main className="main">
+        {view === 'tasks' && <TaskList me={me} users={users} tasks={tasks} api={api} />}
+        {view === 'new' && <AssignForm me={me} users={users} api={api} />}
+        {view === 'detail' && t && canSee(me, t) && <TaskDetail key={t.id} me={me} users={users} t={t} mode={mode} api={api} />}
+        {view === 'archive' && <Archive me={me} users={users} tasks={tasks} api={api} />}
+        {view === 'profile' && <Profile me={me} api={api} />}
+        {view === 'users' && <AdminUsers users={users} tasks={tasks} api={api} />}
+        {view === 'logs' && <AdminLogs logs={logs} />}
+        {view === 'security' && <Security mode={mode} sec={sec} bans={bans} api={api} />}
+      </main>
+    </div>
+    {txReq && <TxModal req={txReq} me={me} onCancel={() => { setTxReq(null); toast('Bạn đã từ chối trong MetaMask. Không có gì thay đổi.', 'bad'); }} onDone={() => { const r = txReq; setTxReq(null); r.onOk(); }} />}
+    <Toasts toasts={toasts} />
+  </>;
+}
+
+const Toasts = ({toasts}) => <div className="toasts" aria-live="polite">{toasts.map(t => <div key={t.id} className={'toast' + (t.kind === 'bad' ? ' bad' : '')}>{t.msg}</div>)}</div>;
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

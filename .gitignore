@@ -1,0 +1,28 @@
+# Phụ thuộc
+node_modules/
+
+# Bí mật: KHÔNG BAO GIỜ commit
+.env
+.env.*
+!.env.example
+certs/*
+!certs/.gitkeep
+attacks/.env.attack
+
+# Sinh ra khi chạy
+shared/contract.json
+contracts/artifacts/
+contracts/cache/
+contracts/coverage/
+contracts/coverage.json
+contracts/typechain-types/
+client/dist/
+server/uploads/
+attacks/results/*.csv
+coverage/
+*.log
+
+# Hệ điều hành, IDE
+.DS_Store
+Thumbs.db
+.idea/

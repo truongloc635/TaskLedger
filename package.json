@@ -1,0 +1,46 @@
+{
+  "name": "taskledger",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung (đồ án môn học)",
+  "type": "module",
+  "engines": {
+    "node": ">=24",
+    "npm": ">=10"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client",
+    "contracts",
+    "attacks"
+  ],
+  "scripts": {
+    "doctor": "node scripts/check-env.mjs",
+    "env:init": "node scripts/init-env.mjs",
+    "certs": "node scripts/gen-certs.mjs",
+    "db:up": "docker compose --env-file .env up -d --wait",
+    "db:down": "docker compose --env-file .env down",
+    "db:reset": "docker compose --env-file .env down -v && docker compose --env-file .env up -d --wait && node scripts/db-password.mjs",
+    "db:password": "node scripts/db-password.mjs",
+    "db:shell": "node scripts/db-shell.mjs",
+    "chain": "npm run node -w contracts",
+    "deploy": "npm run deploy -w contracts",
+    "dev": "node scripts/dev-clean.mjs && concurrently -k -n chain,deploy,server,client -c magenta,yellow,cyan,green \"npm run node -w contracts\" \"wait-on -t 60000 tcp:127.0.0.1:8545 && npm run deploy:dev -w contracts\" \"wait-on -t 90000 file:shared/contract.json && npm run dev -w server\" \"npm run dev -w client\"",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "attack": "npm run attack -w attacks --"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react": "^7.37.2",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "wait-on": "^8.0.1"
+  }
+}

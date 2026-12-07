@@ -1,0 +1,24 @@
+/* Màu và chữ lấy từ bản mẫu giao diện (docs/02). Gói M07 mở rộng thành bộ component đầy đủ. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#e7e4df, #171513);
+  --panel: light-dark(#fff, #211e1b);
+  --ink: light-dark(#141210, #efeae3);
+  --muted: light-dark(#615b53, #aaa196);
+  --line: light-dark(#d6d0c7, #3a352f);
+  --brick: #c8371e;
+  --ok: light-dark(#1d7048, #63d39c);
+  --bad: light-dark(#a82c15, #ff8a6b);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 'Schibsted Grotesk', system-ui, sans-serif; }
+main { max-width: 760px; margin: 48px auto; padding: 0 16px; }
+h1 { font-size: 40px; margin: 0 0 8px; font-weight: 800; }
+h1 span { color: var(--brick); }
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+td { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.ok { color: var(--ok); font-weight: 700; }
+.bad { color: var(--bad); font-weight: 700; }
+.muted { color: var(--muted); font-size: 14px; }
+button { font: inherit; font-weight: 600; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: var(--ink); color: var(--panel); cursor: pointer; }
+a { color: var(--brick); }

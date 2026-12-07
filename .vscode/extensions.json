@@ -1,0 +1,11 @@
+{
+  "recommendations": [
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "editorconfig.editorconfig",
+    "NomicFoundation.hardhat-solidity",
+    "ms-azuretools.vscode-docker",
+    "cweijan.vscode-mysql-client2",
+    "humao.rest-client"
+  ]
+}

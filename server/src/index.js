@@ -1,0 +1,26 @@
+// Khởi động server HTTPS (REST + WebSocket cùng cổng).
+import https from 'node:https';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { app } from './app.js';
+import { config } from './config.js';
+import { ping } from './db/pool.js';
+import { chainStatus } from './chain/provider.js';
+import { attachWebSocket } from './ws/server.js';
+
+if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
+  console.error('Chưa có chứng chỉ HTTPS. Chạy: npm run certs');
+  process.exit(1);
+}
+mkdirSync(config.uploadDir, { recursive: true });
+
+const server = https.createServer({ cert: readFileSync(config.certFile), key: readFileSync(config.keyFile) }, app);
+attachWebSocket(server);
+
+server.listen(config.port, async () => {
+  const [db, chain] = await Promise.all([ping(), chainStatus()]);
+  console.log(`Server chạy tại https://localhost:${config.port}`);
+  console.log(`  MySQL: ${db ? 'OK' : 'LỖI (npm run db:up, kiểm tra MYSQL_PASSWORD, npm run db:password)'}`);
+  console.log(`  Blockchain: ${chain.node ? 'OK, block ' + chain.block : 'LỖI (npm run chain)'}`);
+  console.log(`  Contract: ${chain.contract ? chain.address : 'chưa deploy (npm run deploy)'}`);
+  console.log(`  Chế độ demo: ${config.demoMode ? 'BẬT' : 'tắt'}`);
+});

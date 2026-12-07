@@ -1,0 +1,14 @@
+{
+  "name": "@taskledger/attacks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "attack": "node run.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@taskledger/shared": "*",
+    "ws": "^8.18.0"
+  }
+}
