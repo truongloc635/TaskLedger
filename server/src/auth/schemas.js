@@ -1,6 +1,7 @@
 // Schema zod cho body của nhóm /auth (mục 10.4: mọi body kiểm tra bằng schema strict).
 // .strict(): có trường lạ là từ chối, không âm thầm bỏ qua.
 import { z } from 'zod';
+import { PASSWORD_MAX } from '@taskledger/shared';
 
 // Khi đăng nhập không kiểm định dạng username (4-32 ký tự [a-z0-9_.]): báo "sai định dạng" sẽ
 // cho kẻ tấn công biết thêm thông tin. Chỉ chặn kiểu dữ liệu và độ dài quá mức.
@@ -13,3 +14,62 @@ export const loginSchema = z
 
 // Mã TOTP: đúng 6 chữ số
 export const totpCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();
+
+// Đổi mật khẩu (M02-R08). code bắt buộc khi đã bật 2FA (route kiểm), chưa bật thì bỏ trống:
+// bước thiết lập lần đầu (SC03) đổi mật khẩu tạm TRƯỚC khi quét QR.
+// Chính sách mật khẩu mới kiểm ở route bằng passwordProblems để trả từng lỗi cụ thể.
+export const changePasswordSchema = z
+  .object({
+    oldPassword: z.string().min(1).max(256),
+    newPassword: z
+      .string()
+      .min(1)
+      .max(PASSWORD_MAX * 4), // độ dài thật (theo ký tự) kiểm ở chính sách
+    code: z
+      .string()
+      .regex(/^\d{6}$/)
+      .optional(),
+  })
+  .strict();
+
+// ---------- Khóa mã hóa của người dùng (M02-R10, mục 9 tài liệu thiết kế) ----------
+
+const b64 = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Phải là chuỗi base64');
+const b64url = z.string().regex(/^[A-Za-z0-9_-]+$/, 'Phải là chuỗi base64url');
+/** Chuỗi base64 giải mã ra đúng (hoặc trong khoảng) số byte cho trước. */
+const b64Bytes = (min, max = min) =>
+  b64.refine(
+    s => {
+      const n = Buffer.from(s, 'base64').length;
+      return n >= min && n <= max;
+    },
+    `Phải dài ${min === max ? min : `${min}-${max}`} byte`,
+  );
+
+// Khóa công khai ECDH P-256 dạng JWK, đúng như Web Crypto exportKey('jwk') trả về.
+// .strict() đồng thời chặn gửi nhầm khóa BÍ MẬT (JWK của khóa bí mật có thêm trường "d").
+export const publicKeySchema = z
+  .object({
+    kty: z.literal('EC'),
+    crv: z.literal('P-256'),
+    x: b64url.length(43), // 32 byte
+    y: b64url.length(43),
+    ext: z.boolean().optional(),
+    key_ops: z.array(z.string().max(20)).max(4).optional(),
+  })
+  .strict();
+
+// Khóa bí mật đã bọc bằng mật khẩu khóa: AES-256-GCM, khóa lấy từ PBKDF2-SHA256(salt 16 byte,
+// 310000 vòng). Server chỉ lưu và trả lại, không bao giờ mở được.
+export const encPrivateKeySchema = z
+  .object({
+    ct: b64Bytes(32, 512), // JWK/PKCS8 của khóa P-256 đã mã hóa, kèm tag 16 byte
+    iv: b64Bytes(12),
+    salt: b64Bytes(16),
+    iterations: z.number().int().min(310_000).max(5_000_000),
+  })
+  .strict();
+
+export const putKeysSchema = z
+  .object({ publicKey: publicKeySchema, encPrivateKey: encPrivateKeySchema })
+  .strict();

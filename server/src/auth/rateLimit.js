@@ -22,3 +22,5 @@ const limiter = () =>
 // Mỗi endpoint một bộ đếm: một lần đăng nhập bình thường dùng 1 lượt login + 1 lượt verify.
 export const loginLimiter = limiter();
 export const totpVerifyLimiter = limiter();
+// Đổi mật khẩu cũng là chỗ đoán mật khẩu cũ (ví dụ kẻ cắp được phiên): giới hạn như login
+export const changePasswordLimiter = limiter();

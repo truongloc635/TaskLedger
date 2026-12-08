@@ -2,8 +2,8 @@
 //
 //   createSession(userId)  → { familyId, access, refresh }   gọi khi đăng nhập đầy đủ thành công
 //   rotateSession(refresh) → { status: 'OK', userId, access, refresh }
-//                          | { status: 'REUSED', userId }     token đã thu hồi bị dùng lại: thu hồi MỌI phiên
-//                          | { status: 'INVALID' }            không có, hết hạn
+//                          | { status: 'REUSED', userId }     token ĐÃ XOAY VÒNG bị dùng lại: thu hồi MỌI phiên
+//                          | { status: 'INVALID' }            không có, hết hạn, phiên đã đóng
 //   endSession({ sid, userId, refresh }) → đăng xuất: thu hồi phiên theo mã phiên hoặc refresh token,
 //                          trả userId nếu vừa đóng một phiên đang mở, null nếu không có gì để đóng
 //
@@ -18,6 +18,8 @@ import {
   revokeFamily,
   revokeAllForUser,
   findActiveFamily,
+  revokeOtherSessions,
+  wasRotated,
 } from '../db/sessions.js';
 import { signAccessToken, REFRESH_TTL_SEC } from './tokens.js';
 
@@ -52,8 +54,12 @@ export async function rotateSession(refresh) {
     if (!row) return { status: 'INVALID' };
 
     if (row.revoked_at) {
-      // Token đã xoay vòng/thu hồi mà còn có người gửi: một trong hai bên (người dùng hoặc kẻ cắp)
-      // đang giữ bản sao. Không biết bên nào là thật nên kết thúc mọi phiên của tài khoản.
+      // Token cuối của một phiên đã đóng (đăng xuất, đổi mật khẩu ở máy khác, bị thu hồi): thiết bị
+      // kia vẫn giữ cookie và sẽ gửi lên. Chỉ từ chối; nếu coi là dùng lại thì đổi mật khẩu xong
+      // sẽ tự đăng xuất luôn cả máy vừa đổi.
+      if (!(await wasRotated(row.family_id, row.id, conn))) return { status: 'INVALID' };
+      // Token ĐÃ XOAY VÒNG mà còn có người gửi: một trong hai bên (người dùng hoặc kẻ cắp) đang giữ
+      // bản sao. Không biết bên nào là thật nên kết thúc mọi phiên của tài khoản (M02-R05).
       await revokeAllForUser(row.user_id, conn);
       return { status: 'REUSED', userId: row.user_id };
     }
@@ -84,3 +90,4 @@ export async function endSession({ sid, userId, refresh }) {
   return affectedRows > 0 ? session.userId : null;
 }
 export const endAllSessions = userId => revokeAllForUser(userId);
+export const endOtherSessions = (userId, currentSid) => revokeOtherSessions(userId, currentSid);

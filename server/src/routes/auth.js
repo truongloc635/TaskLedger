@@ -5,6 +5,7 @@
 // GĐ5: refresh token xoay vòng, phát hiện dùng lại, đăng xuất thu hồi phiên (M02-R05).
 // GĐ6: giới hạn 10 request/phút/IP cho login và 2fa/verify (M02-R15). CSRF kiểm ở app.js.
 // GĐ7: ghi nhật ký truy cập đồng bộ trước khi trả response (M02-R14).
+// GĐ8: đổi mật khẩu theo chính sách, cần mật khẩu cũ và mã 2FA (M02-R08).
 //
 // Luồng đăng nhập:
 //   POST /login  đúng mật khẩu, ĐÃ bật 2FA  → cookie tạm tl_pre (5 phút), trả { next: 'TOTP' }
@@ -17,7 +18,8 @@
 //   POST /refresh → cặp cookie mới, token cũ bị thu hồi. Gửi lại token cũ → thu hồi MỌI phiên.
 import { Router } from 'express';
 import { requireSession, asyncHandler, httpError, logAccess } from '../auth/index.js';
-import { verifyPassword } from '../auth/password.js';
+import { verifyPassword, hashPassword } from '../auth/password.js';
+import { passwordProblems } from '@taskledger/shared';
 import { signPre2faToken, verifyPre2faToken, verifyAccessToken } from '../auth/tokens.js';
 import {
   ACCESS_COOKIE,
@@ -28,10 +30,16 @@ import {
   setSessionCookies,
   clearSessionCookies,
 } from '../auth/cookies.js';
-import { createSession, rotateSession, endSession, endAllSessions } from '../auth/session.js';
-import { loginLimiter, totpVerifyLimiter } from '../auth/rateLimit.js';
+import {
+  createSession,
+  rotateSession,
+  endSession,
+  endAllSessions,
+  endOtherSessions,
+} from '../auth/session.js';
+import { loginLimiter, totpVerifyLimiter, changePasswordLimiter } from '../auth/rateLimit.js';
 import { CSRF_COOKIE } from '../auth/csrf.js';
-import { loginSchema, totpCodeSchema } from '../auth/schemas.js';
+import { loginSchema, totpCodeSchema, changePasswordSchema } from '../auth/schemas.js';
 import { lockState, lockedError, recordFailure, resetCounters } from '../auth/lockout.js';
 import { padTo } from '../auth/timing.js';
 import { newSecret, encryptSecret, provisioning, verifyAndConsume } from '../auth/totp.js';
@@ -42,6 +50,7 @@ import {
   setupStatus,
   setPendingTotpSecret,
   enableTotp,
+  updatePassword,
 } from '../db/users.js';
 
 export const authRouter = Router();
@@ -62,6 +71,7 @@ const REASON = Object.freeze({
   LOCKED: 'ACCOUNT_LOCKED',
   LOGIN: 'LOGIN',
   ENABLE_2FA: 'ENABLE_2FA',
+  CHANGE_PASSWORD: 'CHANGE_PASSWORD',
   REFRESH_REUSE: 'REFRESH_TOKEN_REUSE',
 });
 
@@ -209,6 +219,53 @@ authRouter.post(
     }
     await enableTotp(user.id);
     res.json({ setup: setupStatus({ ...user, totp_enabled: true }) });
+  }),
+);
+
+// ---------- Đổi mật khẩu (M02-R08, US-02 bước 1) ----------
+
+// Dùng mã 400 (không phải 401) cho sai mật khẩu cũ / sai mã: phiên vẫn hợp lệ, client không được
+// hiểu nhầm thành hết phiên rồi chuyển về trang đăng nhập.
+const wrongOldPassword = () => httpError(400, 'WRONG_PASSWORD', 'Mật khẩu hiện tại không đúng.');
+const wrongCode = () => httpError(400, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.');
+
+authRouter.post(
+  '/password',
+  changePasswordLimiter,
+  requireSession, // được gọi cả khi chưa xong thiết lập: đây chính là bước đổi mật khẩu tạm
+  asyncHandler(async (req, res) => {
+    const { oldPassword, newPassword, code } = changePasswordSchema.parse(req.body);
+    const user = await findById(req.user.id);
+
+    const locked = lockState(user);
+    if (locked) await rejectLocked(req, res, user, locked);
+
+    const problems = passwordProblems(newPassword, user.username);
+    if (problems.length) {
+      throw httpError(400, 'WEAK_PASSWORD', 'Mật khẩu mới chưa đạt yêu cầu.', { problems });
+    }
+    // Đã bật 2FA thì bắt buộc có mã. Chưa bật (lần đầu, SC03 đổi mật khẩu tạm trước khi quét QR)
+    // thì không thể có mã: chỉ cần mật khẩu cũ.
+    if (user.totp_enabled && !code) {
+      throw httpError(400, 'TOTP_REQUIRED', 'Hãy nhập mã xác thực 2 bước.');
+    }
+
+    // Kẻ cắp được phiên có thể dùng endpoint này để dò mật khẩu: sai cũng tính vào bộ đếm khóa.
+    if (!(await verifyPassword(user.password_hash, oldPassword))) {
+      await failAttempt(req, res, user, 'LOGIN_FAIL', REASON.CHANGE_PASSWORD, wrongOldPassword());
+    }
+    if (user.totp_enabled && !(await verifyAndConsume(user, code))) {
+      await failAttempt(req, res, user, 'TOTP_FAIL', REASON.CHANGE_PASSWORD, wrongCode());
+    }
+    if (newPassword === oldPassword) {
+      throw httpError(400, 'PASSWORD_UNCHANGED', 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+    }
+
+    await updatePassword(user.id, await hashPassword(newPassword));
+    // Mọi thiết bị khác phải đăng nhập lại bằng mật khẩu mới; phiên đang dùng giữ nguyên.
+    await endOtherSessions(user.id, req.sessionId);
+    await logAccess('PASSWORD_CHANGED', who(user), req);
+    res.json({ setup: setupStatus({ ...user, must_change_password: false }) });
   }),
 );
 

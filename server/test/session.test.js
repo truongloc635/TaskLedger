@@ -221,11 +221,26 @@ test('đăng xuất thu hồi phiên hiện tại ngay; phiên trên thiết b�
   await me(phone.at).expect(200);
   const phoneNext = valueOf(await refresh(phone.rt).expect(200), 'tl_rt');
 
-  // Trình duyệt đã xóa tl_rt khi đăng xuất: ai còn gửi token này là đang giữ bản sao.
-  // Đặc tả M02-R05: token đã thu hồi bị dùng lại → thu hồi mọi phiên, kể cả điện thoại.
+  // Token cuối của phiên đã đóng chỉ bị từ chối, không kéo theo thu hồi phiên khác
   await refresh(laptop.rt).expect(401);
-  await refresh(phoneNext).expect(401);
+  await refresh(phoneNext).expect(200);
 });
+
+test(
+  'token ĐÃ XOAY VÒNG của một phiên đã đóng bị gửi lại: vẫn coi là dùng lại, thu hồi mọi phiên',
+  { skip },
+  async () => {
+    const u = await newUser();
+    const laptop = await login(u);
+    const phone = await login(u);
+    const laptopNext = await refresh(laptop.rt).expect(200);
+    await logout(`tl_at=${valueOf(laptopNext, 'tl_at')}; tl_rt=${valueOf(laptopNext, 'tl_rt')}`).expect(204);
+
+    await refresh(laptop.rt).expect(401); // token đã bị xoay vòng: chỉ bản sao bị đánh cắp mới còn gửi
+    await me(phone.at).expect(401);
+    await refresh(phone.rt).expect(401);
+  },
+);
 
 test('đăng xuất khi access token đã hết hạn: tìm phiên qua refresh token', { skip }, async () => {
   const u = await newUser();

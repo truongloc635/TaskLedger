@@ -25,6 +25,18 @@ export async function findByHashForUpdate(tokenHash, db) {
   return rows[0] || null;
 }
 
+/**
+ * Token đã được xoay vòng: cùng family có token sinh SAU nó. Phân biệt với token cuối cùng của
+ * một phiên đã đóng (đăng xuất, đổi mật khẩu, bị thu hồi), vốn không có token kế tiếp.
+ */
+export async function wasRotated(familyId, id, db = pool) {
+  const rows = await run(db, 'SELECT 1 FROM refresh_tokens WHERE family_id = ? AND id > ? LIMIT 1', [
+    familyId,
+    id,
+  ]);
+  return rows.length > 0;
+}
+
 export function revokeToken(id, db = pool) {
   return run(
     db,
@@ -58,6 +70,15 @@ export function revokeAllForUser(userId, db = pool) {
     db,
     'UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND revoked_at IS NULL',
     [userId],
+  );
+}
+
+/** Thu hồi mọi phiên của người dùng TRỪ phiên đang dùng (đổi mật khẩu). */
+export function revokeOtherSessions(userId, keepFamilyId, db = pool) {
+  return run(
+    db,
+    'UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND family_id <> ? AND revoked_at IS NULL',
+    [userId, keepFamilyId],
   );
 }
 
