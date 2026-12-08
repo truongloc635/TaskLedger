@@ -1,0 +1,30 @@
+# TaskLedger · MySQL 8 cho máy phát triển và máy demo
+# Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql
+# Lần đầu (volume trống), MySQL tự chạy lần lượt các file trong ./database theo thứ tự tên.
+# Muốn chạy lại từ đầu:  docker compose down -v   (XÓA TOÀN BỘ DỮ LIỆU)
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: taskledger-mysql
+    restart: unless-stopped
+    command:
+      - --event-scheduler=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Hay dat MYSQL_ROOT_PASSWORD trong file .env}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:3306:3306"   # chỉ mở cho máy local, không mở ra mạng LAN
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  mysql-data:

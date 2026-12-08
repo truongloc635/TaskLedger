@@ -269,9 +269,9 @@ const SCEN = [
   {code: 'A3', name: 'Giả mạo người gửi', type: 'SPOOF_FIELD', sev: 'HIGH', act: 'CLOSED', ins: true,
    v: 'Tin nhắn hiện như do Lãnh đạo Trần Minh Đức gửi.',
    s: 'Frame có trường senderId bị loại. Nếu lọt lớp này, AAD vẫn khiến giải mã thất bại ở người nhận.'},
-  {code: 'A4', name: 'NoSQL Injection', type: 'NOSQL_OPERATOR', sev: 'HIGH', act: 'CLOSED', ins: true,
-   v: 'chat.history với taskId = {"$ne": null} trả về tin nhắn của mọi nhiệm vụ (lộ ai chat với ai, lúc nào).',
-   s: 'taskId phải là chuỗi 24 ký tự hex; frame bị loại, kết nối bị đóng.'},
+  {code: 'A4', name: 'SQL Injection', type: 'SQLI_PATTERN', sev: 'HIGH', act: 'CLOSED', ins: true,
+   v: "chat.history với taskId = ' OR '1'='1: server ghép chuỗi SQL nên trả về tin nhắn của mọi nhiệm vụ (lộ ai chat với ai, lúc nào).",
+   s: 'taskId phải là UUID và truy vấn luôn tham số hóa; frame bị loại, kết nối bị đóng.'},
   {code: 'A5', name: 'Phát lại (replay)', type: 'REPLAY', sev: 'MEDIUM', act: 'DROPPED', ins: true,
    v: '50 tin trùng nhau xuất hiện trong phòng chat.', s: 'Chỉ bản đầu được nhận; 49 bản sau bị loại vì nonce đã dùng.'},
   {code: 'A6', name: 'Vào phòng trái phép', type: 'ROOM_FORBIDDEN', sev: 'HIGH', act: 'DROPPED', ins: true,
@@ -554,7 +554,7 @@ function TaskDetail({me, users, t, mode, api}) {
           <div className="row" style={{marginTop: 16, justifyContent: 'space-between'}}>
             <span className="small">Hash form giao <span className="mono muted">{cut(t.formHash, 10, 8)}</span></span>
             <button className="btn ghost sm" onClick={() => verify('form')}>Xác minh toàn vẹn</button></div><V k="form" />
-          {isLeader && <label className="row small muted" style={{marginTop: 14}}><input type="checkbox" checked={!!t.tampered} onChange={() => { api.patch(t.id, {tampered: !t.tampered}); setVer({}); }} />Mô phỏng demo: sửa tay 1 byte bản mã trong MongoDB</label>}
+          {isLeader && <label className="row small muted" style={{marginTop: 14}}><input type="checkbox" checked={!!t.tampered} onChange={() => { api.patch(t.id, {tampered: !t.tampered}); setVer({}); }} />Mô phỏng demo: sửa tay 1 byte bản mã trong MySQL</label>}
         </>}
         {tab === 'subs' && <>
           {t.submissions.length === 0 && <p className="muted">Chưa có bài nộp.</p>}

@@ -1,0 +1,33 @@
+-- =====================================================================
+-- 02_app_user.sql · Tài khoản MySQL riêng cho ứng dụng, quyền tối thiểu
+--
+-- TRƯỚC KHI CHẠY: đổi mật khẩu ở dòng CREATE USER và ghi cùng giá trị vào
+-- MYSQL_PASSWORD trong file .env của server.
+--
+-- Ứng dụng KHÔNG dùng tài khoản root. Hai bảng nhật ký access_logs và
+-- chain_events chỉ cho INSERT và SELECT: kể cả khi server bị chiếm quyền,
+-- kẻ tấn công không sửa hay xóa được nhật ký qua tài khoản này.
+-- =====================================================================
+SET NAMES utf8mb4;
+
+CREATE USER IF NOT EXISTS 'taskledger_app'@'%' IDENTIFIED BY 'Doi_Mat_Khau_Nay@2026';
+
+-- Bảng nghiệp vụ: đọc, thêm, sửa, xóa
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.users           TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.tasks           TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.task_members    TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.task_feedbacks  TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.submissions     TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.attachments     TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.messages        TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.refresh_tokens  TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.ws_tickets      TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.wallet_nonces   TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.ip_bans         TO 'taskledger_app'@'%';
+
+-- Bảng chỉ ghi thêm (append-only): không có UPDATE, DELETE
+GRANT SELECT, INSERT ON taskledger.access_logs     TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT ON taskledger.chain_events    TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT ON taskledger.security_events TO 'taskledger_app'@'%';
+
+FLUSH PRIVILEGES;

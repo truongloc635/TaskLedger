@@ -1,0 +1,62 @@
+# Cơ sở dữ liệu TaskLedger (MySQL 8)
+
+| File | Nội dung | Bắt buộc |
+|---|---|---|
+| 01_schema.sql | Tạo database `taskledger` và 14 bảng | Có |
+| 02_app_user.sql | Tạo tài khoản `taskledger_app` với quyền tối thiểu | Có |
+| 03_events.sql | Event tự dọn dữ liệu hết hạn (thay cho TTL) | Có |
+| 04_seed_demo.sql | 7 tài khoản mẫu, mật khẩu `Matkhau@123` | Chỉ máy demo |
+
+Trước khi chạy, mở `02_app_user.sql` đổi mật khẩu `Doi_Mat_Khau_Nay@2026`, rồi ghi cùng mật khẩu vào `MYSQL_PASSWORD` trong `.env`.
+
+## Cách 1: Docker (khuyến nghị)
+
+Cần Docker Desktop (Windows, macOS) hoặc Docker Engine (Linux).
+
+```bash
+cp .env.example .env          # rồi sửa MYSQL_ROOT_PASSWORD
+docker compose up -d
+docker compose logs -f mysql  # chờ dòng "ready for connections" lần thứ hai
+```
+
+Lần đầu khởi động, MySQL tự chạy 4 file trên theo thứ tự tên. Các lần sau không chạy lại.
+Muốn tạo lại từ đầu: `docker compose down -v` (xóa hết dữ liệu) rồi `docker compose up -d`.
+
+Vào MySQL trong container:
+
+```bash
+docker exec -it taskledger-mysql mysql -u root -p taskledger
+```
+
+## Cách 2: Chạy tay trên MySQL đã cài sẵn
+
+Cần MySQL 8.0.16 trở lên (cần CHECK constraint và kiểu JSON). XAMPP dùng MariaDB nên **không dùng được** file này.
+
+```bash
+mysql -u root -p < database/01_schema.sql
+mysql -u root -p < database/02_app_user.sql
+mysql -u root -p < database/03_events.sql
+mysql -u root -p < database/04_seed_demo.sql    # chỉ máy demo
+```
+
+Bật Event Scheduler để dọn dữ liệu tự động: thêm `event_scheduler=ON` vào mục `[mysqld]` của `my.cnf` (Windows: `my.ini`) rồi khởi động lại MySQL.
+Có thể chạy các file bằng MySQL Workbench: File, Open SQL Script, rồi bấm nút tia sét.
+
+## Kiểm tra sau khi chạy
+
+```sql
+USE taskledger;
+SHOW TABLES;                                   -- 14 bảng
+SELECT username, role, clearance FROM users;   -- 7 tài khoản nếu đã chạy seed
+SHOW EVENTS;                                   -- 6 event
+SHOW GRANTS FOR 'taskledger_app'@'%';
+```
+
+## Quy tắc khi viết code truy cập database (bắt buộc)
+
+- Dùng thư viện `mysql2/promise` với **câu truy vấn tham số hóa** (`?`). Cấm ghép chuỗi SQL bằng dữ liệu người dùng.
+  Ngoại lệ duy nhất: thư mục `server/src/ws/vulnerable/` của chế độ demo dễ bị tấn công (kịch bản A4).
+- Kết nối bằng tài khoản `taskledger_app`, không dùng `root`.
+- Đặt `timezone: 'Z'` trong cấu hình pool để thời gian luôn là UTC.
+- Mọi chuyển trạng thái nhiệm vụ chạy trong một transaction.
+- Thay đổi cấu trúc bảng: thêm file mới `05_...sql`, `06_...sql`; không sửa file đã chạy. Báo cả nhóm.
