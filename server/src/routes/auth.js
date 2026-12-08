@@ -2,6 +2,7 @@
 // GĐ2: tách lớp, validate bằng zod, chống dò username qua thời gian phản hồi, logout.
 // GĐ3: khóa tài khoản khi sai nhiều lần (mục 10.2, M02-R03).
 // GĐ4: đăng nhập 2 bước bằng TOTP, thiết lập 2FA lần đầu (M02-R04, R07).
+// GĐ5: refresh token xoay vòng, phát hiện dùng lại, đăng xuất thu hồi phiên (M02-R05).
 //
 // Luồng đăng nhập:
 //   POST /login  đúng mật khẩu, ĐÃ bật 2FA  → cookie tạm tl_pre (5 phút), trả { next: 'TOTP' }
@@ -9,17 +10,23 @@
 //   POST /login  đúng mật khẩu, CHƯA bật 2FA → cookie tl_at nhưng requireAuth chặn mọi API nghiệp vụ
 //                 (403 SETUP_REQUIRED), trả { next: 'SETUP' }
 //                 → POST /2fa/setup (lấy QR) → POST /2fa/enable { code }
+//
+// Phiên: đăng nhập đầy đủ cấp tl_at (JWT 15 phút) + tl_rt (refresh 7 ngày). Hết 15 phút client gọi
+//   POST /refresh → cặp cookie mới, token cũ bị thu hồi. Gửi lại token cũ → thu hồi MỌI phiên.
 import { Router } from 'express';
 import { requireSession, asyncHandler, httpError } from '../auth/index.js';
 import { verifyPassword } from '../auth/password.js';
-import { signAccessToken, signPre2faToken, verifyPre2faToken } from '../auth/tokens.js';
+import { signPre2faToken, verifyPre2faToken, verifyAccessToken } from '../auth/tokens.js';
 import {
+  ACCESS_COOKIE,
   PRE2FA_COOKIE,
-  setAccessCookie,
-  clearAccessCookie,
+  REFRESH_COOKIE,
   setPre2faCookie,
   clearPre2faCookie,
+  setSessionCookies,
+  clearSessionCookies,
 } from '../auth/cookies.js';
+import { createSession, rotateSession, endSession, endAllSessions } from '../auth/session.js';
 import { loginSchema, totpCodeSchema } from '../auth/schemas.js';
 import { lockState, lockedError, recordFailure, resetCounters } from '../auth/lockout.js';
 import { padTo } from '../auth/timing.js';
@@ -51,10 +58,10 @@ async function failAttempt(res, userId, error) {
   throw error;
 }
 
-/** Đăng nhập đầy đủ thành công: xóa bộ đếm sai, cấp phiên thật. */
+/** Đăng nhập đầy đủ thành công: xóa bộ đếm sai, mở phiên mới (family refresh token mới). */
 async function startSession(res, user) {
   await resetCounters(user.id);
-  setAccessCookie(res, signAccessToken(user.id));
+  setSessionCookies(res, await createSession(user.id));
   const setup = setupStatus(user);
   res.json({ user: toPublicUser(user), setup, next: setup.done ? 'DONE' : 'SETUP' });
 }
@@ -171,10 +178,41 @@ authRouter.get(
   }),
 );
 
-// Đăng xuất luôn thành công, kể cả khi đã hết phiên: chỉ xóa cookie.
-// GĐ5 thêm thu hồi refresh token, GĐ7 ghi nhật ký LOGOUT.
-authRouter.post('/logout', (_req, res) => {
-  clearAccessCookie(res);
-  clearPre2faCookie(res);
-  res.status(204).end();
-});
+const sessionExpired = () =>
+  httpError(401, 'SESSION_EXPIRED', 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+
+// Không cần access token còn hạn (thường gọi đúng lúc nó vừa hết hạn); chỉ cần refresh token.
+authRouter.post(
+  '/refresh',
+  asyncHandler(async (req, res) => {
+    const result = await rotateSession(req.cookies?.[REFRESH_COOKIE]);
+    // GĐ7 ghi nhật ký REFRESH_REUSE khi status = 'REUSED'
+    if (result.status !== 'OK') {
+      clearSessionCookies(res);
+      throw sessionExpired();
+    }
+    const user = await findById(result.userId);
+    if (!user || user.status !== 'ACTIVE') {
+      // Tài khoản bị vô hiệu hóa/khóa hẳn trong lúc còn phiên: không gia hạn nữa
+      await endAllSessions(result.userId);
+      clearSessionCookies(res);
+      throw sessionExpired();
+    }
+    setSessionCookies(res, result);
+    res.json({ user: toPublicUser(user), setup: setupStatus(user) });
+  }),
+);
+
+// Đăng xuất luôn trả 204, kể cả khi đã hết phiên. Thu hồi phiên hiện tại ở DB: access token và
+// refresh token của phiên này hết dùng được ngay. Phiên trên thiết bị khác không bị ảnh hưởng.
+// GĐ7 ghi nhật ký LOGOUT.
+authRouter.post(
+  '/logout',
+  asyncHandler(async (req, res) => {
+    // Access token có thể đã hết hạn (quá 15 phút không thao tác): khi đó tìm phiên qua refresh token.
+    const sid = verifyAccessToken(req.cookies?.[ACCESS_COOKIE])?.sid;
+    await endSession({ sid, refresh: req.cookies?.[REFRESH_COOKIE] });
+    clearSessionCookies(res);
+    res.status(204).end();
+  }),
+);

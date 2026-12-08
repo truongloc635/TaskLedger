@@ -14,20 +14,24 @@ import { ACCESS_COOKIE } from './cookies.js';
 import { verifyAccessToken } from './tokens.js';
 import { httpError, asyncHandler } from './errors.js';
 import { findById, isSetupDone } from '../db/users.js';
+import { isSessionActive } from '../db/sessions.js';
 
 export { httpError, asyncHandler } from './errors.js';
 
 /**
- * Bắt buộc có phiên hợp lệ. Đọc lại user từ DB ở mỗi request (một truy vấn theo khóa chính), nên
- * khi Quản trị viên vô hiệu hóa tài khoản hay đổi vai trò, cấp mật thì có tác dụng ngay,
- * không phải chờ access token 15 phút hết hạn.
+ * Bắt buộc có phiên hợp lệ. Đọc lại user từ DB và kiểm phiên (sid) còn sống ở mỗi request, nên
+ * khi đăng xuất, thu hồi phiên, Quản trị viên vô hiệu hóa tài khoản hay đổi vai trò, cấp mật thì
+ * có tác dụng ngay, không phải chờ access token 15 phút hết hạn.
  */
 export const requireSession = asyncHandler(async (req, _res, next) => {
-  const userId = verifyAccessToken(req.cookies?.[ACCESS_COOKIE]);
-  const user = userId && (await findById(userId));
-  if (!user || user.status !== 'ACTIVE') {
+  const claims = verifyAccessToken(req.cookies?.[ACCESS_COOKIE]);
+  const [user, alive] = claims
+    ? await Promise.all([findById(claims.userId), isSessionActive(claims.sid, claims.userId)])
+    : [];
+  if (!user || user.status !== 'ACTIVE' || !alive) {
     throw httpError(401, 'UNAUTHENTICATED', 'Bạn chưa đăng nhập hoặc phiên đã hết hạn.');
   }
+  req.sessionId = claims.sid;
   req.user = {
     id: user.id,
     username: user.username,

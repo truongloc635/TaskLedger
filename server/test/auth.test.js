@@ -13,7 +13,9 @@ import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { requireAuth, requireRole } from '../src/auth/index.js';
 import { errorHandler } from '../src/auth/errors.js';
-import { signAccessToken } from '../src/auth/tokens.js';
+import { createSession } from '../src/auth/session.js';
+// Phiên thật trong DB (GĐ5: access token phải gắn với một phiên còn sống)
+const accessFor = async id => (await createSession(id)).access;
 import { LOGIN_FAIL_MIN_MS } from '../src/auth/timing.js';
 
 const dbUp = await ping();
@@ -194,7 +196,7 @@ test('requireAuth chặn tài khoản chưa thiết lập xong: 403 SETUP_REQUIR
   // Người dùng thử mới tạo: must_change_password = TRUE (mặc định), chưa bật 2FA
   const res = await request(demo)
     .get('/leader-only')
-    .set('Cookie', `tl_at=${signAccessToken(leader.id)}`)
+    .set('Cookie', `tl_at=${await accessFor(leader.id)}`)
     .expect(403);
   assert.equal(res.body.error.code, 'SETUP_REQUIRED');
 });
@@ -207,7 +209,7 @@ test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả
   ]);
   const ok = await request(demo)
     .get('/leader-only')
-    .set('Cookie', `tl_at=${signAccessToken(leader.id)}`)
+    .set('Cookie', `tl_at=${await accessFor(leader.id)}`)
     .expect(200);
   assert.deepEqual(ok.body, {
     id: leader.id,
@@ -220,7 +222,7 @@ test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả
 
   const denied = await request(demo)
     .get('/leader-only')
-    .set('Cookie', `tl_at=${signAccessToken(staff.id)}`)
+    .set('Cookie', `tl_at=${await accessFor(staff.id)}`)
     .expect(403);
   assert.equal(denied.body.error.code, 'FORBIDDEN');
   await request(demo).get('/leader-only').expect(401);
