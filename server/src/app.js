@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { health } from './routes/health.js';
+import { authRouter } from './routes/auth.js';
 import { config } from './config.js';
 
 export const app = express();
@@ -31,7 +32,8 @@ app.use(express.json({ limit: '64kb' }));
 app.use(cookieParser());
 
 app.use('/api/v1/health', health);
-// TODO M02: app.use('/api/v1/auth', authRouter); app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/auth', authRouter);
+// TODO M02: app.use('/api/v1/admin', adminRouter);
 // TODO M04: app.use('/api/v1/wallet', walletRouter);
 // TODO M05: app.use('/api/v1/tasks', tasksRouter); app.use('/api/v1/attachments', attachmentsRouter);
 // TODO M08: app.use('/api/v1/ws-ticket', wsTicketRouter);
