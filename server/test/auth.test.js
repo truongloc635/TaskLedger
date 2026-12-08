@@ -14,6 +14,7 @@ import { hashPassword } from '../src/auth/password.js';
 import { requireAuth, requireRole } from '../src/auth/index.js';
 import { errorHandler } from '../src/auth/errors.js';
 import { signAccessToken } from '../src/auth/tokens.js';
+import { LOGIN_FAIL_MIN_MS } from '../src/auth/timing.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';
@@ -103,19 +104,34 @@ test(
   'chênh thời gian: username không tồn tại và sai mật khẩu chênh dưới 50 ms (TB 20 lần)',
   { skip },
   async () => {
-    const time = async body => {
+    // User riêng cho phép đo: sai liên tục sẽ bị khóa (GĐ3), khi đó server trả 423 ngay mà không
+    // chạy argon2 và phép đo mất ý nghĩa. Đưa bộ đếm về 0 trước mỗi lần đo để luôn đo đúng nhánh
+    // "sai mật khẩu" (gồm cả chi phí ghi bộ đếm).
+    const target = { id: randomUUID(), username: 'm02t_t' + suffix, role: 'STAFF' };
+    await createUser(target);
+    const resetCounters = () =>
+      query('UPDATE users SET failed_login_count = 0, lock_count = 0, lock_until = NULL WHERE id = ?', [
+        target.id,
+      ]);
+    const time = async (body, expectedStatus) => {
       const t = performance.now();
-      await login(body);
-      return performance.now() - t;
+      const res = await login(body);
+      const ms = performance.now() - t;
+      assert.equal(res.status, expectedStatus, 'phải đo đúng nhánh sai mật khẩu, không phải nhánh bị khóa');
+      return ms;
     };
-    await time({ username: staff.username, password: 'khoi-dong' }); // làm nóng
+    await time({ username: target.username, password: 'khoi-dong' }, 401); // làm nóng
     let existing = 0;
     let missing = 0;
     for (let i = 0; i < 20; i++) {
+      await resetCounters();
       // Xen kẽ hai loại để nhiễu của máy chia đều cho cả hai
-      existing += await time({ username: staff.username, password: 'sai-mat-khau-' + i });
-      missing += await time({ username: 'm02t_khong_co_' + i, password: 'sai-mat-khau-' + i });
+      existing += await time({ username: target.username, password: 'sai-mat-khau-' + i }, 401);
+      missing += await time({ username: 'm02t_khong_co_' + i, password: 'sai-mat-khau-' + i }, 401);
     }
+    // Cả hai nhánh đều phải chờ tới thời gian tối thiểu (GĐ3, auth/timing.js)
+    assert.ok(existing / 20 >= LOGIN_FAIL_MIN_MS - 5, `nhánh có thật chỉ ${existing / 20} ms`);
+    assert.ok(missing / 20 >= LOGIN_FAIL_MIN_MS - 5, `nhánh không tồn tại chỉ ${missing / 20} ms`);
     const diff = Math.abs(existing - missing) / 20;
     assert.ok(
       diff < 50,
