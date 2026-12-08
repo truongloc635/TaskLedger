@@ -33,14 +33,14 @@ export function revokeToken(id, db = pool) {
   );
 }
 
-/** family_id của một refresh token còn hiệu lực (chưa thu hồi, chưa hết hạn), hoặc null. */
+/** { familyId, userId } của một refresh token còn hiệu lực (chưa thu hồi, chưa hết hạn), hoặc null. */
 export async function findActiveFamily(tokenHash, db = pool) {
   const rows = await run(
     db,
-    'SELECT family_id FROM refresh_tokens WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(3)',
+    'SELECT family_id, user_id FROM refresh_tokens WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(3)',
     [tokenHash],
   );
-  return rows[0]?.family_id ?? null;
+  return rows[0] ? { familyId: rows[0].family_id, userId: rows[0].user_id } : null;
 }
 
 /** Kết thúc một phiên (đăng xuất). */

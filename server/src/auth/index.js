@@ -18,6 +18,7 @@ import { isSessionActive } from '../db/sessions.js';
 
 export { httpError, asyncHandler } from './errors.js';
 export { csrf } from './csrf.js';
+export { logAccess } from './accessLog.js';
 
 /**
  * Bắt buộc có phiên hợp lệ. Đọc lại user từ DB và kiểm phiên (sid) còn sống ở mỗi request, nên

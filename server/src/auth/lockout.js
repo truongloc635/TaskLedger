@@ -64,7 +64,10 @@ export function recordFailure(userId, now = Date.now()) {
       'UPDATE users SET failed_login_count = 0, lock_count = ?, lock_until = ?, status = ? WHERE id = ?',
       [lockCount, new Date(now + LOCK_MS), permanent ? 'LOCKED' : user.status, userId],
     );
-    return permanent ? { permanent: true } : { permanent: false, retryAfterSec: LOCK_MS / 1000 };
+    // justLocked: chính lần sai này làm khóa (để ghi nhật ký ACCOUNT_LOCKED đúng một lần)
+    return permanent
+      ? { permanent: true, justLocked: true }
+      : { permanent: false, retryAfterSec: LOCK_MS / 1000, justLocked: true };
   });
 }
 

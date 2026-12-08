@@ -4,7 +4,8 @@
 //   rotateSession(refresh) → { status: 'OK', userId, access, refresh }
 //                          | { status: 'REUSED', userId }     token đã thu hồi bị dùng lại: thu hồi MỌI phiên
 //                          | { status: 'INVALID' }            không có, hết hạn
-//   endSession({ sid, refresh }) → đăng xuất: thu hồi phiên theo mã phiên hoặc theo refresh token
+//   endSession({ sid, userId, refresh }) → đăng xuất: thu hồi phiên theo mã phiên hoặc refresh token,
+//                          trả userId nếu vừa đóng một phiên đang mở, null nếu không có gì để đóng
 //
 // Refresh token là 32 byte ngẫu nhiên; DB chỉ lưu SHA-256 của nó (lộ DB không dùng được token).
 // Không cần hash chậm như mật khẩu: token có đủ 256 bit ngẫu nhiên, không thể dò.
@@ -71,9 +72,15 @@ export async function rotateSession(refresh) {
 }
 
 /** Thu hồi phiên hiện tại. sid lấy từ access token hợp lệ; nếu access đã hết hạn thì tìm qua refresh. */
-export async function endSession({ sid, refresh }) {
-  const familyId =
-    sid || (typeof refresh === 'string' && refresh ? await findActiveFamily(hashToken(refresh)) : null);
-  if (familyId) await revokeFamily(familyId);
+export async function endSession({ sid, userId, refresh }) {
+  const session = sid
+    ? { familyId: sid, userId }
+    : typeof refresh === 'string' && refresh
+      ? await findActiveFamily(hashToken(refresh))
+      : null;
+  if (!session) return null;
+  const { affectedRows } = await revokeFamily(session.familyId);
+  // Trả chủ phiên nếu thật sự vừa đóng một phiên đang mở (để ghi nhật ký LOGOUT đúng một lần)
+  return affectedRows > 0 ? session.userId : null;
 }
 export const endAllSessions = userId => revokeAllForUser(userId);

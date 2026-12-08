@@ -4,6 +4,7 @@
 // GĐ4: đăng nhập 2 bước bằng TOTP, thiết lập 2FA lần đầu (M02-R04, R07).
 // GĐ5: refresh token xoay vòng, phát hiện dùng lại, đăng xuất thu hồi phiên (M02-R05).
 // GĐ6: giới hạn 10 request/phút/IP cho login và 2fa/verify (M02-R15). CSRF kiểm ở app.js.
+// GĐ7: ghi nhật ký truy cập đồng bộ trước khi trả response (M02-R14).
 //
 // Luồng đăng nhập:
 //   POST /login  đúng mật khẩu, ĐÃ bật 2FA  → cookie tạm tl_pre (5 phút), trả { next: 'TOTP' }
@@ -15,7 +16,7 @@
 // Phiên: đăng nhập đầy đủ cấp tl_at (JWT 15 phút) + tl_rt (refresh 7 ngày). Hết 15 phút client gọi
 //   POST /refresh → cặp cookie mới, token cũ bị thu hồi. Gửi lại token cũ → thu hồi MỌI phiên.
 import { Router } from 'express';
-import { requireSession, asyncHandler, httpError } from '../auth/index.js';
+import { requireSession, asyncHandler, httpError, logAccess } from '../auth/index.js';
 import { verifyPassword } from '../auth/password.js';
 import { signPre2faToken, verifyPre2faToken, verifyAccessToken } from '../auth/tokens.js';
 import {
@@ -53,18 +54,45 @@ function throwLocked(res, state) {
   throw lockedError(state);
 }
 
-/** Ghi nhận một lần sai (mật khẩu hoặc mã 2FA đều tính, mục 10.2) rồi ném lỗi phù hợp. */
-async function failAttempt(res, userId, error) {
-  const nowLocked = await recordFailure(userId);
+// Mã lý do ghi vào cột target của nhật ký (hằng số trong code, không bao giờ là dữ liệu người dùng gửi)
+const REASON = Object.freeze({
+  UNKNOWN_USER: 'UNKNOWN_USER',
+  BAD_PASSWORD: 'BAD_PASSWORD',
+  INACTIVE: 'ACCOUNT_INACTIVE',
+  LOCKED: 'ACCOUNT_LOCKED',
+  LOGIN: 'LOGIN',
+  ENABLE_2FA: 'ENABLE_2FA',
+  REFRESH_REUSE: 'REFRESH_TOKEN_REUSE',
+});
+
+const who = user => ({ userId: user.id, username: user.username });
+
+/** Thử đăng nhập khi tài khoản đang bị khóa: ghi lại (kẻ tấn công vẫn đang dò) rồi trả 423. */
+async function rejectLocked(req, res, user, state) {
+  await logAccess('LOGIN_FAIL', { ...who(user), targetId: REASON.LOCKED }, req);
+  throwLocked(res, state);
+}
+
+/**
+ * Ghi nhận một lần sai (mật khẩu hoặc mã 2FA đều tính, mục 10.2): ghi nhật ký, tăng bộ đếm,
+ * ghi thêm ACCOUNT_LOCKED / ACCOUNT_PERM_LOCKED nếu chính lần này làm khóa, rồi ném lỗi phù hợp.
+ */
+async function failAttempt(req, res, user, event, reason, error) {
+  await logAccess(event, { ...who(user), targetId: reason }, req);
+  const nowLocked = await recordFailure(user.id);
+  if (nowLocked?.justLocked) {
+    await logAccess(nowLocked.permanent ? 'ACCOUNT_PERM_LOCKED' : 'ACCOUNT_LOCKED', who(user), req);
+  }
   // Lần sai thứ 5 làm khóa tài khoản: báo ngay để người dùng biết vì sao không đăng nhập được.
   if (nowLocked) throwLocked(res, nowLocked);
   throw error;
 }
 
 /** Đăng nhập đầy đủ thành công: xóa bộ đếm sai, mở phiên mới (family refresh token mới). */
-async function startSession(res, user) {
+async function startSession(req, res, user) {
   await resetCounters(user.id);
   setSessionCookies(res, await createSession(user.id));
+  await logAccess('LOGIN_SUCCESS', who(user), req);
   const setup = setupStatus(user);
   res.json({ user: toPublicUser(user), setup, next: setup.done ? 'DONE' : 'SETUP' });
 }
@@ -78,7 +106,7 @@ authRouter.post(
     const { username, password } = loginSchema.parse(req.body);
     const startedAt = performance.now();
     try {
-      await passwordStep(username, password, res);
+      await passwordStep(req, res, username, password);
     } catch (err) {
       // Mọi lần thất bại về thông tin đăng nhập (401, 423) đều trả sau cùng một thời gian tối thiểu
       if (err.status === 401 || err.status === 423) await padTo(startedAt);
@@ -87,18 +115,26 @@ authRouter.post(
   }),
 );
 
-async function passwordStep(username, password, res) {
+async function passwordStep(req, res, username, password) {
   const user = await findByUsername(username);
 
   // Đang bị khóa: KHÔNG kiểm mật khẩu (để kẻ tấn công không dò tiếp được), trả thời gian còn lại.
   const locked = user && lockState(user);
-  if (locked) throwLocked(res, locked);
+  if (locked) await rejectLocked(req, res, user, locked);
 
   // Luôn chạy argon2, kể cả khi không có user (verifyPassword dùng hash giả), để thời gian
   // phản hồi không tiết lộ username có tồn tại hay không.
   const passwordOk = await verifyPassword(user?.password_hash, password);
-  if (!user || user.status !== 'ACTIVE') throw badCredentials();
-  if (!passwordOk) await failAttempt(res, user.id, badCredentials());
+  if (!user) {
+    // Ghi tên đã gõ (cột username) để Quản trị viên thấy dò tên; KHÔNG ghi mật khẩu đã gõ.
+    await logAccess('LOGIN_FAIL', { username, targetId: REASON.UNKNOWN_USER }, req);
+    throw badCredentials();
+  }
+  if (user.status !== 'ACTIVE') {
+    await logAccess('LOGIN_FAIL', { ...who(user), targetId: REASON.INACTIVE }, req);
+    throw badCredentials();
+  }
+  if (!passwordOk) await failAttempt(req, res, user, 'LOGIN_FAIL', REASON.BAD_PASSWORD, badCredentials());
 
   if (user.totp_enabled) {
     // Chưa phải đăng nhập đầy đủ: chỉ cấp phiên tạm, chưa xóa bộ đếm sai.
@@ -106,7 +142,7 @@ async function passwordStep(username, password, res) {
     return res.json({ next: 'TOTP' });
   }
   // Chưa bật 2FA (lần đăng nhập đầu): cấp phiên nhưng requireAuth chặn tới khi thiết lập xong.
-  await startSession(res, user);
+  await startSession(req, res, user);
 }
 
 // ---------- Bước 2: mã 2FA ----------
@@ -122,17 +158,20 @@ authRouter.post(
       throw httpError(401, 'PRE2FA_EXPIRED', 'Phiên đăng nhập đã hết hạn. Vui lòng nhập lại mật khẩu.');
     }
     const locked = lockState(user);
-    if (locked) throwLocked(res, locked);
+    if (locked) await rejectLocked(req, res, user, locked);
 
     if (!(await verifyAndConsume(user, code))) {
       await failAttempt(
+        req,
         res,
-        user.id,
+        user,
+        'TOTP_FAIL',
+        REASON.LOGIN,
         httpError(401, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.'),
       );
     }
     clearPre2faCookie(res);
-    await startSession(res, user);
+    await startSession(req, res, user);
   }),
 );
 
@@ -165,6 +204,7 @@ authRouter.post(
     }
     // Chỉ kích hoạt sau một mã đúng: chứng minh người dùng đã quét QR thành công (US-02).
     if (!(await verifyAndConsume(user, code))) {
+      await logAccess('TOTP_FAIL', { ...who(user), targetId: REASON.ENABLE_2FA }, req);
       throw httpError(400, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.');
     }
     await enableTotp(user.id);
@@ -191,7 +231,11 @@ authRouter.post(
   '/refresh',
   asyncHandler(async (req, res) => {
     const result = await rotateSession(req.cookies?.[REFRESH_COOKIE]);
-    // GĐ7 ghi nhật ký REFRESH_REUSE khi status = 'REUSED'
+    if (result.status === 'REUSED') {
+      // Bảng access_logs không có loại sự kiện riêng cho việc này: ghi LOGIN_FAIL kèm lý do
+      const owner = await findById(result.userId);
+      if (owner) await logAccess('LOGIN_FAIL', { ...who(owner), targetId: REASON.REFRESH_REUSE }, req);
+    }
     if (result.status !== 'OK') {
       clearSessionCookies(res);
       throw sessionExpired();
@@ -211,13 +255,15 @@ authRouter.post(
 
 // Đăng xuất luôn trả 204, kể cả khi đã hết phiên. Thu hồi phiên hiện tại ở DB: access token và
 // refresh token của phiên này hết dùng được ngay. Phiên trên thiết bị khác không bị ảnh hưởng.
-// GĐ7 ghi nhật ký LOGOUT.
 authRouter.post(
   '/logout',
   asyncHandler(async (req, res) => {
     // Access token có thể đã hết hạn (quá 15 phút không thao tác): khi đó tìm phiên qua refresh token.
-    const sid = verifyAccessToken(req.cookies?.[ACCESS_COOKIE])?.sid;
-    await endSession({ sid, refresh: req.cookies?.[REFRESH_COOKIE] });
+    const claims = verifyAccessToken(req.cookies?.[ACCESS_COOKIE]);
+    const userId = await endSession({ ...claims, refresh: req.cookies?.[REFRESH_COOKIE] });
+    // Chỉ ghi khi thật sự đóng một phiên (gọi logout lúc đã hết phiên thì không có gì để ghi)
+    const user = userId && (await findById(userId));
+    if (user) await logAccess('LOGOUT', who(user), req);
     clearSessionCookies(res);
     res.status(204).end();
   }),
