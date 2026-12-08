@@ -1,26 +1,38 @@
-// Kiểm thử gói M02: đăng nhập. Chạy trên MySQL thật, tự bỏ qua khi MySQL chưa chạy.
-// Mỗi lần chạy tạo user thử tiền tố "m02t_" và xóa ở cuối.
+// Kiểm thử gói M02: đăng nhập, requireAuth, requireRole. Chạy trên MySQL thật, tự bỏ qua khi
+// MySQL chưa chạy. Mỗi lần chạy tạo user thử tiền tố "m02t_" và xóa ở cuối.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import express from 'express';
+import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import argon2 from 'argon2';
+import jwt from 'jsonwebtoken';
 import { app } from '../src/app.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
+import { hashPassword } from '../src/auth/password.js';
+import { requireAuth, requireRole } from '../src/auth/index.js';
+import { errorHandler } from '../src/auth/errors.js';
+import { signAccessToken } from '../src/auth/tokens.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';
 const PASSWORD = 'Thu-Dang-Nhap@2026';
-const staff = { id: randomUUID(), username: 'm02t_' + Date.now().toString(36) };
+const suffix = Date.now().toString(36);
+const staff = { id: randomUUID(), username: 'm02t_s' + suffix, role: 'STAFF' };
+const leader = { id: randomUUID(), username: 'm02t_l' + suffix, role: 'LEADER' };
+
+async function createUser(u, status = 'ACTIVE') {
+  await query(
+    "INSERT INTO users (id, username, display_name, password_hash, role, clearance, status) VALUES (?, ?, 'Người thử', ?, ?, 2, ?)",
+    [u.id, u.username, await hashPassword(PASSWORD), u.role, status],
+  );
+}
 
 before(async () => {
   if (!dbUp) return;
-  const hash = await argon2.hash(PASSWORD, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
-  await query(
-    "INSERT INTO users (id, username, display_name, password_hash, role, clearance) VALUES (?, ?, 'Nhân viên thử', ?, 'STAFF', 2)",
-    [staff.id, staff.username, hash],
-  );
+  await createUser(staff);
+  await createUser(leader);
 });
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02t\\_%']);
@@ -29,32 +41,29 @@ after(async () => {
 });
 
 const login = body => request(app).post('/api/v1/auth/login').send(body);
-// Lấy giá trị cookie tl_at từ response (supertest chạy HTTP nên không tự gửi lại cookie Secure)
+// supertest chạy HTTP nên không tự gửi lại cookie Secure: lấy cookie từ response rồi gắn tay.
 const accessCookie = res => (res.headers['set-cookie'] || []).find(c => c.startsWith('tl_at='));
+const loginCookie = async u => accessCookie(await login({ username: u.username, password: PASSWORD }));
+
+// ---------- Đăng nhập ----------
 
 test('đăng nhập đúng: trả thông tin user và đặt cookie tl_at an toàn', { skip }, async () => {
   const res = await login({ username: staff.username, password: PASSWORD }).expect(200);
   assert.deepEqual(res.body.user, {
     id: staff.id,
     username: staff.username,
-    displayName: 'Nhân viên thử',
+    displayName: 'Người thử',
     role: 'STAFF',
     clearance: 2,
   });
   const cookie = accessCookie(res);
-  assert.ok(cookie, 'phải có cookie tl_at');
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /Secure/);
   assert.match(cookie, /SameSite=Strict/);
+  assert.doesNotMatch(JSON.stringify(res.body), /argon2|password|totp/i);
 });
 
-test('không bao giờ trả password_hash hay bí mật 2FA', { skip }, async () => {
-  const res = await login({ username: staff.username, password: PASSWORD });
-  const text = JSON.stringify(res.body);
-  assert.doesNotMatch(text, /argon2|password|totp/i);
-});
-
-test('sai mật khẩu và sai username trả cùng một thông báo', { skip }, async () => {
+test('sai mật khẩu và sai username trả cùng một thông báo, không đặt cookie', { skip }, async () => {
   const wrongPass = await login({ username: staff.username, password: 'sai-mat-khau' }).expect(401);
   const wrongUser = await login({ username: 'khong_ton_tai_xyz', password: PASSWORD }).expect(401);
   assert.deepEqual(wrongPass.body, wrongUser.body);
@@ -62,24 +71,122 @@ test('sai mật khẩu và sai username trả cùng một thông báo', { skip }
   assert.equal(accessCookie(wrongPass), undefined);
 });
 
-test('body thiếu hoặc sai kiểu trả 401, server không sập', { skip }, async () => {
-  await login({}).expect(401);
-  await login({ username: staff.username }).expect(401);
-  await login({ username: ['a'], password: { $ne: 1 } }).expect(401);
-  await request(app).post('/api/v1/auth/login').expect(401);
+test('body sai: thiếu trường, sai kiểu, trường lạ, JSON hỏng, quá dài đều trả 400', { skip }, async () => {
+  const bad = [
+    {},
+    { username: staff.username },
+    { username: ['a'], password: { $ne: 1 } },
+    { username: staff.username, password: PASSWORD, role: 'ADMIN' }, // trường lạ (.strict)
+    { username: staff.username, password: 'x'.repeat(257) },
+  ];
+  for (const body of bad) {
+    const res = await login(body).expect(400);
+    assert.equal(res.body.error.code, 'VALIDATION');
+  }
+  const broken = await request(app)
+    .post('/api/v1/auth/login')
+    .set('Content-Type', 'application/json')
+    .send('{"username":')
+    .expect(400);
+  assert.equal(broken.body.error.code, 'BAD_JSON');
 });
+
+test('tài khoản không ACTIVE không đăng nhập được, thông báo như sai mật khẩu', { skip }, async () => {
+  const disabled = { id: randomUUID(), username: 'm02t_d' + suffix, role: 'STAFF' };
+  await createUser(disabled, 'DISABLED');
+  const res = await login({ username: disabled.username, password: PASSWORD }).expect(401);
+  assert.equal(res.body.error.code, 'BAD_CREDENTIALS');
+});
+
+// Tiêu chí nghiệm thu 2 của M02
+test(
+  'chênh thời gian: username không tồn tại và sai mật khẩu chênh dưới 50 ms (TB 20 lần)',
+  { skip },
+  async () => {
+    const time = async body => {
+      const t = performance.now();
+      await login(body);
+      return performance.now() - t;
+    };
+    await time({ username: staff.username, password: 'khoi-dong' }); // làm nóng
+    let existing = 0;
+    let missing = 0;
+    for (let i = 0; i < 20; i++) {
+      // Xen kẽ hai loại để nhiễu của máy chia đều cho cả hai
+      existing += await time({ username: staff.username, password: 'sai-mat-khau-' + i });
+      missing += await time({ username: 'm02t_khong_co_' + i, password: 'sai-mat-khau-' + i });
+    }
+    const diff = Math.abs(existing - missing) / 20;
+    assert.ok(
+      diff < 50,
+      `chênh ${diff.toFixed(1)} ms (có thật ${existing / 20} ms, không có ${missing / 20} ms)`,
+    );
+  },
+);
+
+// ---------- /me, logout ----------
 
 test('GET /auth/me có cookie trả đúng người, không có cookie trả 401', { skip }, async () => {
-  const cookie = accessCookie(await login({ username: staff.username, password: PASSWORD }));
-  const me = await request(app).get('/api/v1/auth/me').set('Cookie', cookie).expect(200);
+  const me = await request(app)
+    .get('/api/v1/auth/me')
+    .set('Cookie', await loginCookie(staff))
+    .expect(200);
   assert.equal(me.body.user.username, staff.username);
-
-  await request(app).get('/api/v1/auth/me').expect(401);
+  const anon = await request(app).get('/api/v1/auth/me').expect(401);
+  assert.equal(anon.body.error.code, 'UNAUTHENTICATED');
 });
 
-test('GET /auth/me từ chối token giả hoặc ký bằng khóa khác', { skip }, async () => {
-  const jwt = (await import('jsonwebtoken')).default;
-  const forged = jwt.sign({ sub: staff.id }, 'khoa-cua-ke-tan-cong', { algorithm: 'HS256' });
-  await request(app).get('/api/v1/auth/me').set('Cookie', `tl_at=${forged}`).expect(401);
-  await request(app).get('/api/v1/auth/me').set('Cookie', 'tl_at=rac').expect(401);
+test('từ chối token giả, ký bằng khóa khác, alg none hoặc sai loại', { skip }, async () => {
+  const forged = jwt.sign({ sub: staff.id, typ: 'access' }, 'khoa-cua-ke-tan-cong');
+  const none = jwt.sign({ sub: staff.id, typ: 'access' }, null, { algorithm: 'none' });
+  const { jwtSecret } = (await import('../src/config.js')).config;
+  const wrongType = jwt.sign({ sub: staff.id, typ: 'pre2fa' }, jwtSecret, { algorithm: 'HS256' });
+  for (const t of [forged, none, wrongType, 'rac']) {
+    await request(app).get('/api/v1/auth/me').set('Cookie', `tl_at=${t}`).expect(401);
+  }
+});
+
+test('vô hiệu hóa tài khoản có tác dụng ngay với phiên đang mở', { skip }, async () => {
+  const u = { id: randomUUID(), username: 'm02t_v' + suffix, role: 'STAFF' };
+  await createUser(u);
+  const cookie = await loginCookie(u);
+  await request(app).get('/api/v1/auth/me').set('Cookie', cookie).expect(200);
+  await query("UPDATE users SET status = 'DISABLED' WHERE id = ?", [u.id]);
+  await request(app).get('/api/v1/auth/me').set('Cookie', cookie).expect(401);
+});
+
+test('POST /auth/logout xóa cookie tl_at', { skip }, async () => {
+  const res = await request(app).post('/api/v1/auth/logout').expect(204);
+  const cleared = accessCookie(res);
+  assert.match(cleared, /^tl_at=;/);
+  assert.match(cleared, /Expires=Thu, 01 Jan 1970/);
+});
+
+// ---------- requireAuth, requireRole dùng cho các gói khác ----------
+
+// App nhỏ mô phỏng cách gói khác (M05...) gắn middleware
+const demo = express()
+  .use(cookieParser())
+  .get('/leader-only', requireAuth, requireRole('LEADER', 'ADMIN'), (req, res) => res.json(req.user))
+  .use(errorHandler);
+
+test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả 403', { skip }, async () => {
+  const ok = await request(demo)
+    .get('/leader-only')
+    .set('Cookie', `tl_at=${signAccessToken(leader.id)}`)
+    .expect(200);
+  assert.deepEqual(ok.body, {
+    id: leader.id,
+    username: leader.username,
+    role: 'LEADER',
+    clearance: 2,
+    wallet: null,
+  });
+
+  const denied = await request(demo)
+    .get('/leader-only')
+    .set('Cookie', `tl_at=${signAccessToken(staff.id)}`)
+    .expect(403);
+  assert.equal(denied.body.error.code, 'FORBIDDEN');
+  await request(demo).get('/leader-only').expect(401);
 });

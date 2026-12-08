@@ -3,18 +3,11 @@
 // Dùng khi KHÔNG nạp database/04_seed_demo.sql (dữ liệu mẫu đã có sẵn admin).
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import argon2 from 'argon2';
 import { ROLE } from '@taskledger/shared';
 import { pool, query } from '../src/db/pool.js';
+import { hashPassword } from '../src/auth/password.js';
 
 const USERNAME = process.env.SEED_ADMIN_USERNAME || 'admin';
-// Cùng tham số với gói M02 (M02-R02): argon2id, memoryCost 19 MiB, timeCost 2.
-export const ARGON2_OPTS = Object.freeze({
-  type: argon2.argon2id,
-  memoryCost: 19456,
-  timeCost: 2,
-  parallelism: 1,
-});
 
 export async function seedAdmin(password, username = USERNAME) {
   if (!password || password.length < 12)
@@ -23,7 +16,7 @@ export async function seedAdmin(password, username = USERNAME) {
   if (existing.length) return { created: false, id: existing[0].id };
 
   const id = randomUUID();
-  const hash = await argon2.hash(password, ARGON2_OPTS);
+  const hash = await hashPassword(password); // cùng tham số Argon2id với đăng nhập (M02-R02)
   // INSERT IGNORE: hai lệnh chạy cùng lúc cũng không tạo trùng (username là UNIQUE).
   const r = await query(
     'INSERT IGNORE INTO users (id, username, display_name, password_hash, must_change_password, role, clearance) VALUES (?, ?, ?, ?, TRUE, ?, NULL)',

@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { health } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
+import { errorHandler } from './auth/errors.js';
 import { config } from './config.js';
 
 export const app = express();
@@ -43,9 +44,5 @@ app.use('/api', (_req, res) =>
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy.' } }),
 );
 
-// Lỗi không lường trước: chỉ trả mã chung, chi tiết ghi log server (mục 10.4)
-// Express nhận diện middleware xử lý lỗi nhờ đủ 4 tham số, nên giữ _next dù không dùng.
-app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Thử lại sau.' } });
-});
+// Mọi lỗi trả dạng { error: { code, message } }; lỗi không lường trước chỉ trả mã chung (mục 10.4)
+app.use(errorHandler);

@@ -1,0 +1,36 @@
+// Lỗi HTTP dùng chung cho mọi router. Mọi lỗi trả dạng { error: { code, message } } (mục 12),
+// thông báo tiếng Việt; lỗi không lường trước chỉ trả mã chung, chi tiết ghi log server (mục 10.4).
+import { ZodError } from 'zod';
+
+export class HttpError extends Error {
+  constructor(status, code, message, extra) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+export const httpError = (status, code, message, extra) => new HttpError(status, code, message, extra);
+
+/** Bọc handler async để lỗi tự chuyển cho errorHandler (Express 4 không tự bắt Promise bị reject). */
+export const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Express nhận diện middleware xử lý lỗi nhờ đủ 4 tham số, nên giữ _next dù không dùng.
+export function errorHandler(err, _req, res, _next) {
+  if (err instanceof HttpError) {
+    return res.status(err.status).json({ error: { code: err.code, message: err.message, ...err.extra } });
+  }
+  if (err instanceof ZodError) {
+    return res.status(400).json({ error: { code: 'VALIDATION', message: 'Dữ liệu gửi lên không hợp lệ.' } });
+  }
+  // Body không phải JSON hợp lệ, hoặc quá giới hạn kích thước (lỗi của express.json)
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: { code: 'BAD_JSON', message: 'Dữ liệu gửi lên không hợp lệ.' } });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: { code: 'TOO_LARGE', message: 'Dữ liệu gửi lên quá lớn.' } });
+  }
+  console.error(err);
+  res.status(500).json({ error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Thử lại sau.' } });
+}
