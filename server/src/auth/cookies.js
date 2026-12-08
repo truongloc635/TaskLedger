@@ -1,5 +1,6 @@
 // Tên và thuộc tính cookie phiên (mục 10.1). Mọi cookie phiên dùng chung bộ thuộc tính an toàn.
 import { ACCESS_TTL_SEC, PRE2FA_TTL_SEC, REFRESH_TTL_SEC } from './tokens.js';
+import { CSRF_COOKIE, newCsrfToken } from './csrf.js';
 
 export const ACCESS_COOKIE = 'tl_at';
 // Cookie phiên tạm chỉ gửi kèm request tới /api/v1/auth/..., không đi theo API nghiệp vụ.
@@ -43,10 +44,18 @@ export function clearRefreshCookie(res) {
   res.clearCookie(REFRESH_COOKIE, { ...BASE, path: REFRESH_PATH });
 }
 
-/** Đặt cặp cookie phiên mới (đăng nhập, xoay vòng). */
-export function setSessionCookies(res, { access, refresh }) {
+// Cookie csrf (GĐ6): KHÔNG HttpOnly vì JavaScript của trang phải đọc để gửi lại trong header.
+// Sống bằng refresh token để sau khi tải lại trang vẫn gọi được /auth/refresh.
+const CSRF_OPTS = Object.freeze({ ...BASE, httpOnly: false });
+
+/**
+ * Đặt cookie phiên mới (đăng nhập, xoay vòng). csrf: giữ giá trị client đang có (tránh làm hỏng
+ * request đang chạy ở tab khác) hoặc tạo mới khi mở phiên.
+ */
+export function setSessionCookies(res, { access, refresh }, csrfToken = newCsrfToken()) {
   setAccessCookie(res, access);
   setRefreshCookie(res, refresh);
+  res.cookie(CSRF_COOKIE, csrfToken, { ...CSRF_OPTS, maxAge: REFRESH_TTL_SEC * 1000 });
 }
 
 /** Xóa mọi cookie phiên. */
@@ -54,4 +63,5 @@ export function clearSessionCookies(res) {
   clearAccessCookie(res);
   clearRefreshCookie(res);
   clearPre2faCookie(res);
+  res.clearCookie(CSRF_COOKIE, CSRF_OPTS);
 }

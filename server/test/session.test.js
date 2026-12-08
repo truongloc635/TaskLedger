@@ -4,7 +4,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import request from 'supertest';
-import { app } from '../src/app.js';
+// App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
+import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';

@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { health } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { errorHandler } from './auth/errors.js';
+import { csrf } from './auth/csrf.js';
 import { config } from './config.js';
 
 export const app = express();
@@ -27,10 +28,20 @@ app.use(
       },
     },
     referrerPolicy: { policy: 'no-referrer' },
+    // HTTPS bắt buộc (mục 10.4): trình duyệt tự đổi http → https trong 1 năm. Không preload vì
+    // chỉ chạy trên localhost.
+    strictTransportSecurity: { maxAge: 31_536_000, includeSubDomains: true },
   }),
 );
+// helmet chưa có Permissions-Policy: tắt camera, micro, vị trí (mục 10.4)
+app.use((_req, res, next) => {
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(express.json({ limit: '64kb' }));
 app.use(cookieParser());
+// CSRF đặt TRƯỚC mọi router /api (đặt sau thì router đã xử lý xong, middleware không còn tác dụng)
+app.use('/api', csrf);
 
 app.use('/api/v1/health', health);
 app.use('/api/v1/auth', authRouter);

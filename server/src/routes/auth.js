@@ -3,6 +3,7 @@
 // GĐ3: khóa tài khoản khi sai nhiều lần (mục 10.2, M02-R03).
 // GĐ4: đăng nhập 2 bước bằng TOTP, thiết lập 2FA lần đầu (M02-R04, R07).
 // GĐ5: refresh token xoay vòng, phát hiện dùng lại, đăng xuất thu hồi phiên (M02-R05).
+// GĐ6: giới hạn 10 request/phút/IP cho login và 2fa/verify (M02-R15). CSRF kiểm ở app.js.
 //
 // Luồng đăng nhập:
 //   POST /login  đúng mật khẩu, ĐÃ bật 2FA  → cookie tạm tl_pre (5 phút), trả { next: 'TOTP' }
@@ -27,6 +28,8 @@ import {
   clearSessionCookies,
 } from '../auth/cookies.js';
 import { createSession, rotateSession, endSession, endAllSessions } from '../auth/session.js';
+import { loginLimiter, totpVerifyLimiter } from '../auth/rateLimit.js';
+import { CSRF_COOKIE } from '../auth/csrf.js';
 import { loginSchema, totpCodeSchema } from '../auth/schemas.js';
 import { lockState, lockedError, recordFailure, resetCounters } from '../auth/lockout.js';
 import { padTo } from '../auth/timing.js';
@@ -70,6 +73,7 @@ async function startSession(res, user) {
 
 authRouter.post(
   '/login',
+  loginLimiter,
   asyncHandler(async (req, res) => {
     const { username, password } = loginSchema.parse(req.body);
     const startedAt = performance.now();
@@ -109,6 +113,7 @@ async function passwordStep(username, password, res) {
 
 authRouter.post(
   '/2fa/verify',
+  totpVerifyLimiter,
   asyncHandler(async (req, res) => {
     const { code } = totpCodeSchema.parse(req.body);
     const userId = verifyPre2faToken(req.cookies?.[PRE2FA_COOKIE]);
@@ -198,7 +203,8 @@ authRouter.post(
       clearSessionCookies(res);
       throw sessionExpired();
     }
-    setSessionCookies(res, result);
+    // Middleware csrf đã kiểm cookie csrf khớp header: giữ nguyên giá trị, chỉ gia hạn
+    setSessionCookies(res, result, req.cookies[CSRF_COOKIE]);
     res.json({ user: toPublicUser(user), setup: setupStatus(user) });
   }),
 );
