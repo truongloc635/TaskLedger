@@ -22,7 +22,9 @@ console.log('\nKiểm tra công cụ cho TaskLedger\n');
 const major = Number(process.versions.node.split('.')[0]);
 need('Node.js', major >= 24, `v${process.versions.node} (cần 24 LTS trở lên)`, 'node');
 
-const npm = run(IS_WIN ? 'npm.cmd' : 'npm', ['--version'], { shell: IS_WIN });
+// Windows cần shell để chạy npm.cmd; truyền cả lệnh thành một chuỗi cố định (không có tham số
+// ghép vào) để không bị cảnh báo DEP0190 của Node 24.
+const npm = IS_WIN ? run('npm --version', [], { shell: true }) : run('npm', ['--version']);
 need('npm', npm.ok && Number(npm.out.split('.')[0]) >= 10, npm.ok ? 'v' + npm.out : 'không tìm thấy', 'node');
 
 const git = run('git', ['--version']);

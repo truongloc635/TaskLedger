@@ -26,7 +26,7 @@
     "db:shell": "node scripts/db-shell.mjs",
     "chain": "npm run node -w contracts",
     "deploy": "npm run deploy -w contracts",
-    "dev": "node scripts/dev-clean.mjs && concurrently -k -n chain,deploy,server,client -c magenta,yellow,cyan,green \"npm run node -w contracts\" \"wait-on -t 60000 tcp:127.0.0.1:8545 && npm run deploy:dev -w contracts\" \"wait-on -t 90000 file:shared/contract.json && npm run dev -w server\" \"npm run dev -w client\"",
+    "dev": "node scripts/dev-clean.mjs && concurrently --kill-others-on-fail -n chain,deploy,server,client -c magenta,yellow,cyan,green \"npm run node -w contracts\" \"wait-on -t 60000 tcp:127.0.0.1:8545 && npm run deploy:dev -w contracts\" \"wait-on -t 90000 file:shared/contract.json && npm run dev -w server\" \"npm run dev -w client\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

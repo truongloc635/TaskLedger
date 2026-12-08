@@ -36,6 +36,10 @@ export const config = Object.freeze({
     database: process.env.MYSQL_DATABASE,
     user: process.env.MYSQL_USER,
     password: process.env.MYSQL_PASSWORD,
+    // MySQL 8 dùng caching_sha2_password: không có TLS thì client phải xin khóa RSA của server.
+    // mysql2 3.x chặn việc này mặc định (chống MITM). Chỉ cho phép khi MySQL ở cùng máy (loopback),
+    // vì khi đó không có đường mạng nào để kẻ tấn công chen vào. Máy chủ ở xa thì phải dùng TLS.
+    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost', '::1'].includes(process.env.MYSQL_HOST),
   },
   chain: {
     rpcUrl: process.env.CHAIN_RPC_URL,

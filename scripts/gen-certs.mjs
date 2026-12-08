@@ -12,9 +12,18 @@ if (existsSync(cert) && existsSync(key) && !process.argv.includes('--force')) {
   ok('Đã có chứng chỉ trong certs/ (thêm --force để tạo lại)');
   process.exit(0);
 }
-const inst = run('mkcert', ['-install'], { stdio: 'inherit' });
+// Chỉ cài CA vào kho của hệ điều hành và Firefox (nss). Bỏ qua kho Java: dự án không dùng Java,
+// và máy có JDK thì mkcert cần quyền admin để ghi vào cacerts nên sẽ báo lỗi.
+const env = { ...process.env, TRUST_STORES: process.env.TRUST_STORES ?? 'system,nss' };
+const inst = run('mkcert', ['-install'], { stdio: 'inherit', env });
+if (inst.error?.code === 'ENOENT') {
+  bad('Không tìm thấy lệnh mkcert trong PATH.');
+  info('Mới cài mkcert? Đóng hẳn terminal (và VS Code nếu dùng terminal của VS Code) rồi mở lại.');
+  info('Chưa cài: winget install FiloSottile.mkcert');
+  process.exit(1);
+}
 if (!inst.ok) {
-  bad('mkcert -install thất bại. Kiểm tra đã cài mkcert (npm run doctor).');
+  bad('mkcert -install thất bại (có thể do bấm No ở hộp thoại tin cậy chứng chỉ). Chạy lại npm run certs.');
   process.exit(1);
 }
 const r = run('mkcert', ['-cert-file', cert, '-key-file', key, 'localhost', '127.0.0.1', '::1'], { stdio: 'inherit' });
