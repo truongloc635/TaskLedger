@@ -10,3 +10,6 @@ export const loginSchema = z
     password: z.string().min(1).max(256), // giới hạn để argon2 không phải băm chuỗi khổng lồ
   })
   .strict();
+
+// Mã TOTP: đúng 6 chữ số
+export const totpCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) }).strict();

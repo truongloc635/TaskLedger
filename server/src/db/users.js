@@ -11,6 +11,22 @@ export async function findById(id) {
   return rows[0] || null;
 }
 
+/** Lưu bí mật TOTP (đã mã hóa) chờ kích hoạt. Chỉ ghi được khi 2FA chưa bật. */
+export async function setPendingTotpSecret(id, encSecret) {
+  const r = await query(
+    'UPDATE users SET totp_secret_enc = ?, totp_last_step = NULL WHERE id = ? AND totp_enabled = FALSE',
+    [encSecret, id],
+  );
+  return r.affectedRows === 1;
+}
+
+export async function enableTotp(id) {
+  await query('UPDATE users SET totp_enabled = TRUE WHERE id = ?', [id]);
+}
+
+/** Đã xong thiết lập lần đầu (M02-R07): đã đổi mật khẩu tạm và đã bật 2FA. */
+export const isSetupDone = u => !u.must_change_password && Boolean(u.totp_enabled);
+
 /** Chỉ những trường được phép trả ra ngoài: không bao giờ có password_hash hay bí mật 2FA. */
 export const toPublicUser = u => ({
   id: u.id,
@@ -18,4 +34,11 @@ export const toPublicUser = u => ({
   displayName: u.display_name,
   role: u.role,
   clearance: u.clearance,
+});
+
+/** Việc còn phải làm ở bước thiết lập, để giao diện (M07) biết hiện màn hình nào. */
+export const setupStatus = u => ({
+  mustChangePassword: Boolean(u.must_change_password),
+  totpEnabled: Boolean(u.totp_enabled),
+  done: isSetupDone(u),
 });

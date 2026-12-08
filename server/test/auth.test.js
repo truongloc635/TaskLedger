@@ -57,11 +57,15 @@ test('đăng nhập đúng: trả thông tin user và đặt cookie tl_at an to�
     role: 'STAFF',
     clearance: 2,
   });
+  // Chưa bật 2FA, còn mật khẩu tạm: phải đi tiếp tới bước thiết lập (GĐ4)
+  assert.equal(res.body.next, 'SETUP');
+  assert.deepEqual(res.body.setup, { mustChangePassword: true, totpEnabled: false, done: false });
   const cookie = accessCookie(res);
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /Secure/);
   assert.match(cookie, /SameSite=Strict/);
-  assert.doesNotMatch(JSON.stringify(res.body), /argon2|password|totp/i);
+  // Không lộ hash mật khẩu hay bí mật 2FA (tên trường setup.mustChangePassword, totpEnabled thì được)
+  assert.doesNotMatch(JSON.stringify(res.body), /\$argon2|password_hash|totp_secret|totp_last_step/i);
 });
 
 test('sai mật khẩu và sai username trả cùng một thông báo, không đặt cookie', { skip }, async () => {
@@ -186,7 +190,21 @@ const demo = express()
   .get('/leader-only', requireAuth, requireRole('LEADER', 'ADMIN'), (req, res) => res.json(req.user))
   .use(errorHandler);
 
+test('requireAuth chặn tài khoản chưa thiết lập xong: 403 SETUP_REQUIRED (R07)', { skip }, async () => {
+  // Người dùng thử mới tạo: must_change_password = TRUE (mặc định), chưa bật 2FA
+  const res = await request(demo)
+    .get('/leader-only')
+    .set('Cookie', `tl_at=${signAccessToken(leader.id)}`)
+    .expect(403);
+  assert.equal(res.body.error.code, 'SETUP_REQUIRED');
+});
+
 test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả 403', { skip }, async () => {
+  // Đánh dấu đã thiết lập xong (bước thiết lập thật có test riêng trong totp.test.js)
+  await query('UPDATE users SET must_change_password = FALSE, totp_enabled = TRUE WHERE id IN (?, ?)', [
+    leader.id,
+    staff.id,
+  ]);
   const ok = await request(demo)
     .get('/leader-only')
     .set('Cookie', `tl_at=${signAccessToken(leader.id)}`)
@@ -197,6 +215,7 @@ test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả
     role: 'LEADER',
     clearance: 2,
     wallet: null,
+    setupDone: true,
   });
 
   const denied = await request(demo)

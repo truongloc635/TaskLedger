@@ -1,23 +1,28 @@
-// Middleware xác thực và phân quyền cho mọi gói backend (M02-R09).
+// Middleware xác thực và phân quyền cho mọi gói backend (M02-R07, M02-R09).
 //
 //   import { requireAuth, requireRole } from '../auth/index.js';
 //   router.get('/tasks', requireAuth, handler);                       // req.user có sẵn
 //   router.post('/tasks', requireAuth, requireRole(ROLE.LEADER), handler);
 //
-// req.user = { id, username, role, clearance, wallet }
+// req.user = { id, username, role, clearance, wallet, setupDone }
+//
+// requireAuth AN TOÀN THEO MẶC ĐỊNH: tài khoản chưa đổi mật khẩu tạm hoặc chưa bật 2FA bị chặn
+// (403 SETUP_REQUIRED). Các gói khác chỉ cần dùng requireAuth, không thể quên bước kiểm tra này.
+// requireSession cho phép cả tài khoản chưa thiết lập xong: CHỈ dùng cho /auth/me, /auth/2fa/*,
+// /auth/password, /auth/logout (M02-R07).
 import { ACCESS_COOKIE } from './cookies.js';
 import { verifyAccessToken } from './tokens.js';
 import { httpError, asyncHandler } from './errors.js';
-import { findById } from '../db/users.js';
+import { findById, isSetupDone } from '../db/users.js';
 
 export { httpError, asyncHandler } from './errors.js';
 
 /**
- * Bắt buộc đã đăng nhập. Đọc lại user từ DB ở mỗi request (một truy vấn theo khóa chính), nên
+ * Bắt buộc có phiên hợp lệ. Đọc lại user từ DB ở mỗi request (một truy vấn theo khóa chính), nên
  * khi Quản trị viên vô hiệu hóa tài khoản hay đổi vai trò, cấp mật thì có tác dụng ngay,
  * không phải chờ access token 15 phút hết hạn.
  */
-export const requireAuth = asyncHandler(async (req, _res, next) => {
+export const requireSession = asyncHandler(async (req, _res, next) => {
   const userId = verifyAccessToken(req.cookies?.[ACCESS_COOKIE]);
   const user = userId && (await findById(userId));
   if (!user || user.status !== 'ACTIVE') {
@@ -29,9 +34,26 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
     role: user.role,
     clearance: user.clearance,
     wallet: user.wallet_address,
+    setupDone: isSetupDone(user),
   };
   next();
 });
+
+/** Bắt buộc đã đăng nhập VÀ đã đổi mật khẩu tạm, đã bật 2FA. Dùng cho mọi API nghiệp vụ. */
+export const requireAuth = (req, res, next) =>
+  requireSession(req, res, err => {
+    if (err) return next(err);
+    if (!req.user.setupDone) {
+      return next(
+        httpError(
+          403,
+          'SETUP_REQUIRED',
+          'Bạn cần hoàn tất thiết lập tài khoản (đổi mật khẩu tạm, bật xác thực 2 bước) trước khi dùng chức năng này.',
+        ),
+      );
+    }
+    next();
+  });
 
 /** Chỉ cho các vai trò được liệt kê. Đặt sau requireAuth. */
 export const requireRole =

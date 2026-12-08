@@ -1,15 +1,37 @@
 // Router /api/v1/auth (gói M02).
 // GĐ2: tách lớp, validate bằng zod, chống dò username qua thời gian phản hồi, logout.
 // GĐ3: khóa tài khoản khi sai nhiều lần (mục 10.2, M02-R03).
+// GĐ4: đăng nhập 2 bước bằng TOTP, thiết lập 2FA lần đầu (M02-R04, R07).
+//
+// Luồng đăng nhập:
+//   POST /login  đúng mật khẩu, ĐÃ bật 2FA  → cookie tạm tl_pre (5 phút), trả { next: 'TOTP' }
+//                 → POST /2fa/verify { code } → cookie phiên thật tl_at, trả { next: 'DONE' | 'SETUP' }
+//   POST /login  đúng mật khẩu, CHƯA bật 2FA → cookie tl_at nhưng requireAuth chặn mọi API nghiệp vụ
+//                 (403 SETUP_REQUIRED), trả { next: 'SETUP' }
+//                 → POST /2fa/setup (lấy QR) → POST /2fa/enable { code }
 import { Router } from 'express';
-import { requireAuth, asyncHandler, httpError } from '../auth/index.js';
+import { requireSession, asyncHandler, httpError } from '../auth/index.js';
 import { verifyPassword } from '../auth/password.js';
-import { signAccessToken } from '../auth/tokens.js';
-import { setAccessCookie, clearAccessCookie } from '../auth/cookies.js';
-import { loginSchema } from '../auth/schemas.js';
+import { signAccessToken, signPre2faToken, verifyPre2faToken } from '../auth/tokens.js';
+import {
+  PRE2FA_COOKIE,
+  setAccessCookie,
+  clearAccessCookie,
+  setPre2faCookie,
+  clearPre2faCookie,
+} from '../auth/cookies.js';
+import { loginSchema, totpCodeSchema } from '../auth/schemas.js';
 import { lockState, lockedError, recordFailure, resetCounters } from '../auth/lockout.js';
 import { padTo } from '../auth/timing.js';
-import { findByUsername, findById, toPublicUser } from '../db/users.js';
+import { newSecret, encryptSecret, provisioning, verifyAndConsume } from '../auth/totp.js';
+import {
+  findByUsername,
+  findById,
+  toPublicUser,
+  setupStatus,
+  setPendingTotpSecret,
+  enableTotp,
+} from '../db/users.js';
 
 export const authRouter = Router();
 
@@ -21,13 +43,31 @@ function throwLocked(res, state) {
   throw lockedError(state);
 }
 
+/** Ghi nhận một lần sai (mật khẩu hoặc mã 2FA đều tính, mục 10.2) rồi ném lỗi phù hợp. */
+async function failAttempt(res, userId, error) {
+  const nowLocked = await recordFailure(userId);
+  // Lần sai thứ 5 làm khóa tài khoản: báo ngay để người dùng biết vì sao không đăng nhập được.
+  if (nowLocked) throwLocked(res, nowLocked);
+  throw error;
+}
+
+/** Đăng nhập đầy đủ thành công: xóa bộ đếm sai, cấp phiên thật. */
+async function startSession(res, user) {
+  await resetCounters(user.id);
+  setAccessCookie(res, signAccessToken(user.id));
+  const setup = setupStatus(user);
+  res.json({ user: toPublicUser(user), setup, next: setup.done ? 'DONE' : 'SETUP' });
+}
+
+// ---------- Bước 1: mật khẩu ----------
+
 authRouter.post(
   '/login',
   asyncHandler(async (req, res) => {
     const { username, password } = loginSchema.parse(req.body);
     const startedAt = performance.now();
     try {
-      await login(username, password, res);
+      await passwordStep(username, password, res);
     } catch (err) {
       // Mọi lần thất bại về thông tin đăng nhập (401, 423) đều trả sau cùng một thời gian tối thiểu
       if (err.status === 401 || err.status === 423) await padTo(startedAt);
@@ -36,7 +76,7 @@ authRouter.post(
   }),
 );
 
-async function login(username, password, res) {
+async function passwordStep(username, password, res) {
   const user = await findByUsername(username);
 
   // Đang bị khóa: KHÔNG kiểm mật khẩu (để kẻ tấn công không dò tiếp được), trả thời gian còn lại.
@@ -47,24 +87,87 @@ async function login(username, password, res) {
   // phản hồi không tiết lộ username có tồn tại hay không.
   const passwordOk = await verifyPassword(user?.password_hash, password);
   if (!user || user.status !== 'ACTIVE') throw badCredentials();
-  if (!passwordOk) {
-    const nowLocked = await recordFailure(user.id);
-    // Lần sai thứ 5 làm khóa tài khoản: báo ngay để người dùng biết vì sao không đăng nhập được.
-    if (nowLocked) throwLocked(res, nowLocked);
-    throw badCredentials();
-  }
+  if (!passwordOk) await failAttempt(res, user.id, badCredentials());
 
-  // GĐ4: khi có 2FA, chỉ reset bộ đếm sau khi qua cả bước mã TOTP.
-  await resetCounters(user.id);
-  setAccessCookie(res, signAccessToken(user.id));
-  res.json({ user: toPublicUser(user) });
+  if (user.totp_enabled) {
+    // Chưa phải đăng nhập đầy đủ: chỉ cấp phiên tạm, chưa xóa bộ đếm sai.
+    setPre2faCookie(res, signPre2faToken(user.id));
+    return res.json({ next: 'TOTP' });
+  }
+  // Chưa bật 2FA (lần đăng nhập đầu): cấp phiên nhưng requireAuth chặn tới khi thiết lập xong.
+  await startSession(res, user);
 }
+
+// ---------- Bước 2: mã 2FA ----------
+
+authRouter.post(
+  '/2fa/verify',
+  asyncHandler(async (req, res) => {
+    const { code } = totpCodeSchema.parse(req.body);
+    const userId = verifyPre2faToken(req.cookies?.[PRE2FA_COOKIE]);
+    const user = userId && (await findById(userId));
+    if (!user || user.status !== 'ACTIVE' || !user.totp_enabled) {
+      throw httpError(401, 'PRE2FA_EXPIRED', 'Phiên đăng nhập đã hết hạn. Vui lòng nhập lại mật khẩu.');
+    }
+    const locked = lockState(user);
+    if (locked) throwLocked(res, locked);
+
+    if (!(await verifyAndConsume(user, code))) {
+      await failAttempt(
+        res,
+        user.id,
+        httpError(401, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.'),
+      );
+    }
+    clearPre2faCookie(res);
+    await startSession(res, user);
+  }),
+);
+
+// ---------- Thiết lập 2FA lần đầu (US-02) ----------
+
+authRouter.post(
+  '/2fa/setup',
+  requireSession,
+  asyncHandler(async (req, res) => {
+    const secret = newSecret();
+    // Chỉ ghi được khi 2FA chưa bật: không ai thay được thiết bị 2FA của tài khoản đã kích hoạt.
+    if (!(await setPendingTotpSecret(req.user.id, encryptSecret(secret, req.user.id)))) {
+      throw httpError(409, 'TOTP_ALREADY_ENABLED', 'Xác thực 2 bước đã được bật cho tài khoản này.');
+    }
+    res.json(await provisioning(req.user.username, secret));
+  }),
+);
+
+authRouter.post(
+  '/2fa/enable',
+  requireSession,
+  asyncHandler(async (req, res) => {
+    const { code } = totpCodeSchema.parse(req.body);
+    const user = await findById(req.user.id);
+    if (user.totp_enabled) {
+      throw httpError(409, 'TOTP_ALREADY_ENABLED', 'Xác thực 2 bước đã được bật cho tài khoản này.');
+    }
+    if (!user.totp_secret_enc) {
+      throw httpError(400, 'TOTP_NOT_SETUP', 'Hãy quét mã QR trước khi kích hoạt.');
+    }
+    // Chỉ kích hoạt sau một mã đúng: chứng minh người dùng đã quét QR thành công (US-02).
+    if (!(await verifyAndConsume(user, code))) {
+      throw httpError(400, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.');
+    }
+    await enableTotp(user.id);
+    res.json({ setup: setupStatus({ ...user, totp_enabled: true }) });
+  }),
+);
+
+// ---------- Phiên ----------
 
 authRouter.get(
   '/me',
-  requireAuth,
+  requireSession,
   asyncHandler(async (req, res) => {
-    res.json({ user: toPublicUser(await findById(req.user.id)) });
+    const user = await findById(req.user.id);
+    res.json({ user: toPublicUser(user), setup: setupStatus(user) });
   }),
 );
 
@@ -72,5 +175,6 @@ authRouter.get(
 // GĐ5 thêm thu hồi refresh token, GĐ7 ghi nhật ký LOGOUT.
 authRouter.post('/logout', (_req, res) => {
   clearAccessCookie(res);
+  clearPre2faCookie(res);
   res.status(204).end();
 });
