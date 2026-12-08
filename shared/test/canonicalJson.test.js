@@ -6,7 +6,10 @@ test('sắp khóa theo bảng chữ cái, không khoảng trắng', () => {
   assert.equal(canonicalJson({ b: 1, a: 2 }), '{"a":2,"b":1}');
 });
 test('object lồng nhau cũng được sắp khóa', () => {
-  assert.equal(canonicalJson({ z: { y: 1, x: [3, { d: 1, c: 2 }] }, a: null }), '{"a":null,"z":{"x":[3,{"c":2,"d":1}],"y":1}}');
+  assert.equal(
+    canonicalJson({ z: { y: 1, x: [3, { d: 1, c: 2 }] }, a: null }),
+    '{"a":null,"z":{"x":[3,{"c":2,"d":1}],"y":1}}',
+  );
 });
 test('mảng giữ nguyên thứ tự', () => {
   assert.equal(canonicalJson([3, 1, 2]), '[3,1,2]');

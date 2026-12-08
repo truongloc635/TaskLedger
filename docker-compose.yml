@@ -16,12 +16,12 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Hay dat MYSQL_ROOT_PASSWORD trong file .env}
       TZ: UTC
     ports:
-      - "127.0.0.1:3306:3306"   # chỉ mở cho máy local, không mở ra mạng LAN
+      - '127.0.0.1:3306:3306' # chỉ mở cho máy local, không mở ra mạng LAN
     volumes:
       - mysql-data:/var/lib/mysql
       - ./database:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uroot', '-p${MYSQL_ROOT_PASSWORD}']
       interval: 5s
       timeout: 3s
       retries: 20

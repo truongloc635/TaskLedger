@@ -37,10 +37,12 @@ app.use('/api/v1/health', health);
 // TODO M08: app.use('/api/v1/ws-ticket', wsTicketRouter);
 // TODO M09: app.use('/api/v1/admin', securityAdminRouter);
 
-app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy.' } }));
+app.use('/api', (_req, res) =>
+  res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy.' } }),
+);
 
 // Lỗi không lường trước: chỉ trả mã chung, chi tiết ghi log server (mục 10.4)
-// eslint-disable-next-line no-unused-vars
+// Express nhận diện middleware xử lý lỗi nhờ đủ 4 tham số, nên giữ _next dù không dùng.
 app.use((err, _req, res, _next) => {
   console.error(err);
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Thử lại sau.' } });

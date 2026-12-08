@@ -5,7 +5,8 @@
  */
 export function canonicalJson(value) {
   if (value === null || typeof value !== 'object') {
-    if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('Không hỗ trợ NaN hoặc Infinity');
+    if (typeof value === 'number' && !Number.isFinite(value))
+      throw new TypeError('Không hỗ trợ NaN hoặc Infinity');
     if (value === undefined) throw new TypeError('Không hỗ trợ undefined');
     return JSON.stringify(value);
   }

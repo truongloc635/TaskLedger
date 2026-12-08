@@ -3,3 +3,4 @@
 *.ps1 text eol=crlf
 *.docx binary
 *.png binary
+*.cmd text eol=crlf

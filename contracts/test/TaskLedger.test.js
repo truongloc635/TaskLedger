@@ -16,13 +16,18 @@ describe('TaskLedger (bản khung)', () => {
 
   it('registrar đăng ký được ví và phát MemberSet', async () => {
     const { ledger, leader } = await deploy();
-    await expect(ledger.setMember(leader.address, 1, 3)).to.emit(ledger, 'MemberSet').withArgs(leader.address, 1, 3);
+    await expect(ledger.setMember(leader.address, 1, 3))
+      .to.emit(ledger, 'MemberSet')
+      .withArgs(leader.address, 1, 3);
     expect(await ledger.roleOf(leader.address)).to.equal(1n);
   });
 
   it('người khác gọi setMember bị revert NotRegistrar', async () => {
     const { ledger, stranger, staff } = await deploy();
-    await expect(ledger.connect(stranger).setMember(staff.address, 2, 1)).to.be.revertedWithCustomError(ledger, 'NotRegistrar');
+    await expect(ledger.connect(stranger).setMember(staff.address, 2, 1)).to.be.revertedWithCustomError(
+      ledger,
+      'NotRegistrar',
+    );
   });
 
   it('cấp mật ngoài 1 đến 3 bị revert BadClearance', async () => {

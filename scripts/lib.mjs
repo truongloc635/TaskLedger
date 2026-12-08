@@ -34,5 +34,10 @@ export function loadEnv() {
 /** Chạy lệnh, trả { ok, out }. Không dùng shell để tránh chèn lệnh. */
 export function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', cwd: ROOT, ...opts });
-  return { ok: r.status === 0, out: ((r.stdout || '') + (r.stderr || '')).trim(), status: r.status, error: r.error };
+  return {
+    ok: r.status === 0,
+    out: ((r.stdout || '') + (r.stderr || '')).trim(),
+    status: r.status,
+    error: r.error,
+  };
 }

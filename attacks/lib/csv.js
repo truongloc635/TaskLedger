@@ -4,7 +4,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../results');
-export const COLUMNS = ['scenario', 'mode', 'sent', 'accepted', 'closedAfterMs', 'closeCode', 'startedAt', 'finishedAt'];
+export const COLUMNS = [
+  'scenario',
+  'mode',
+  'sent',
+  'accepted',
+  'closedAfterMs',
+  'closeCode',
+  'startedAt',
+  'finishedAt',
+];
 
 export function appendResult(row, file = 'results.csv') {
   mkdirSync(DIR, { recursive: true });

@@ -5,7 +5,14 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['**/node_modules/**', 'docs/**', 'client/dist/**', 'contracts/artifacts/**', 'contracts/cache/**', 'contracts/coverage/**'],
+    ignores: [
+      '**/node_modules/**',
+      'docs/**',
+      'client/dist/**',
+      'contracts/artifacts/**',
+      'contracts/cache/**',
+      'contracts/coverage/**',
+    ],
   },
   js.configs.recommended,
   {
@@ -17,14 +24,18 @@ export default [
       'no-restricted-syntax': [
         'error',
         {
-          selector: "TemplateLiteral[expressions.length>0] > TemplateElement[value.raw=/\\b(SELECT|INSERT|UPDATE|DELETE)\\b/i]",
+          selector:
+            'TemplateLiteral[expressions.length>0] > TemplateElement[value.raw=/\\b(SELECT|INSERT|UPDATE|DELETE)\\b/i]',
           message: 'Cấm ghép chuỗi SQL. Dùng câu truy vấn tham số hóa với dấu ? (xem database/README.md).',
         },
       ],
     },
   },
   { files: ['server/src/ws/vulnerable/**'], rules: { 'no-restricted-syntax': 'off' } },
-  { files: ['contracts/**/*.{js,cjs}'], languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.mocha } } },
+  {
+    files: ['contracts/**/*.{js,cjs}'],
+    languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.mocha } },
+  },
   {
     files: ['client/**/*.{js,jsx}'],
     plugins: { react, 'react-hooks': reactHooks },

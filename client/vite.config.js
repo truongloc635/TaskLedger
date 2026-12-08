@@ -8,7 +8,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const certs = path.resolve(here, '../certs');
 const https = existsSync(path.join(certs, 'localhost.pem'))
-  ? { cert: readFileSync(path.join(certs, 'localhost.pem')), key: readFileSync(path.join(certs, 'localhost-key.pem')) }
+  ? {
+      cert: readFileSync(path.join(certs, 'localhost.pem')),
+      key: readFileSync(path.join(certs, 'localhost-key.pem')),
+    }
   : undefined;
 if (!https) console.warn('Chưa có chứng chỉ HTTPS. Chạy: npm run certs');
 

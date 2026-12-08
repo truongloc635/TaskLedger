@@ -26,7 +26,9 @@ if (!inst.ok) {
   bad('mkcert -install thất bại (có thể do bấm No ở hộp thoại tin cậy chứng chỉ). Chạy lại npm run certs.');
   process.exit(1);
 }
-const r = run('mkcert', ['-cert-file', cert, '-key-file', key, 'localhost', '127.0.0.1', '::1'], { stdio: 'inherit' });
+const r = run('mkcert', ['-cert-file', cert, '-key-file', key, 'localhost', '127.0.0.1', '::1'], {
+  stdio: 'inherit',
+});
 if (!r.ok) {
   bad('Không tạo được chứng chỉ.');
   process.exit(1);

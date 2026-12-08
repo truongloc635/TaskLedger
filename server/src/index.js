@@ -13,7 +13,10 @@ if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
 }
 mkdirSync(config.uploadDir, { recursive: true });
 
-const server = https.createServer({ cert: readFileSync(config.certFile), key: readFileSync(config.keyFile) }, app);
+const server = https.createServer(
+  { cert: readFileSync(config.certFile), key: readFileSync(config.keyFile) },
+  app,
+);
 attachWebSocket(server);
 
 server.listen(config.port, async () => {

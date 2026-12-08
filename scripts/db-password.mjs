@@ -9,7 +9,16 @@ if (!SAFE.test(env.MYSQL_PASSWORD || '')) {
   process.exit(1);
 }
 const sql = `ALTER USER '${env.MYSQL_USER || 'taskledger_app'}'@'%' IDENTIFIED BY '${env.MYSQL_PASSWORD}'; FLUSH PRIVILEGES;`;
-const r = run('docker', ['exec', '-e', `MYSQL_PWD=${env.MYSQL_ROOT_PASSWORD}`, 'taskledger-mysql', 'mysql', '-uroot', '-e', sql]);
+const r = run('docker', [
+  'exec',
+  '-e',
+  `MYSQL_PWD=${env.MYSQL_ROOT_PASSWORD}`,
+  'taskledger-mysql',
+  'mysql',
+  '-uroot',
+  '-e',
+  sql,
+]);
 if (!r.ok) {
   bad('Không đặt được mật khẩu: ' + r.out);
   info('MySQL chưa chạy? Chạy: npm run db:up');

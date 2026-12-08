@@ -25,7 +25,15 @@ export const TASK_STATUS_LABEL = Object.freeze({
 export const isClosed = status => status === TASK_STATUS.COMPLETED || status === TASK_STATUS.CANCELLED;
 
 /** Thứ tự enum Action trong TaskLedger.sol, KHÔNG đổi thứ tự. */
-export const CHAIN_ACTIONS = Object.freeze(['Create', 'Accept', 'Feedback', 'Submit', 'Rework', 'Complete', 'Cancel']);
+export const CHAIN_ACTIONS = Object.freeze([
+  'Create',
+  'Accept',
+  'Feedback',
+  'Submit',
+  'Rework',
+  'Complete',
+  'Cancel',
+]);
 /** Thứ tự enum Role trong TaskLedger.sol. */
 export const CHAIN_ROLES = Object.freeze(['None', 'Leader', 'Staff']);
 

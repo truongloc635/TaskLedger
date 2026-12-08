@@ -14,7 +14,14 @@ async function main() {
   const { abi } = await hre.artifacts.readArtifact('TaskLedger');
 
   const out = path.resolve(__dirname, '../../shared/contract.json');
-  fs.writeFileSync(out, JSON.stringify({ address, chainId: 31337, registrar: registrar.address, deployBlock: receipt.blockNumber, abi }, null, 2));
+  fs.writeFileSync(
+    out,
+    JSON.stringify(
+      { address, chainId: 31337, registrar: registrar.address, deployBlock: receipt.blockNumber, abi },
+      null,
+      2,
+    ),
+  );
   console.log(`TaskLedger: ${address} (block ${receipt.blockNumber})`);
   console.log(`Đã ghi ${path.relative(process.cwd(), out)}`);
 

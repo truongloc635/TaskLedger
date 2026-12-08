@@ -7,7 +7,18 @@ import dotenv from 'dotenv';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
-const REQUIRED = ['MYSQL_HOST', 'MYSQL_PORT', 'MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_PASSWORD', 'JWT_SECRET', 'TOTP_ENC_KEY', 'CHAIN_RPC_URL', 'REGISTRAR_PRIVATE_KEY', 'ALLOWED_ORIGINS'];
+const REQUIRED = [
+  'MYSQL_HOST',
+  'MYSQL_PORT',
+  'MYSQL_DATABASE',
+  'MYSQL_USER',
+  'MYSQL_PASSWORD',
+  'JWT_SECRET',
+  'TOTP_ENC_KEY',
+  'CHAIN_RPC_URL',
+  'REGISTRAR_PRIVATE_KEY',
+  'ALLOWED_ORIGINS',
+];
 const missing = REQUIRED.filter(k => !process.env[k]);
 if (missing.length) {
   console.error('Thiếu biến trong .env: ' + missing.join(', ') + '. Chạy: npm run env:init');

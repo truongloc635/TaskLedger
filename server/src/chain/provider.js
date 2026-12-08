@@ -3,7 +3,10 @@ import { JsonRpcProvider, Contract } from 'ethers';
 import { config } from '../config.js';
 
 export const provider = new JsonRpcProvider(config.chain.rpcUrl, undefined, { staticNetwork: true });
-export const contract = config.chain.address && config.chain.abi ? new Contract(config.chain.address, config.chain.abi, provider) : null;
+export const contract =
+  config.chain.address && config.chain.abi
+    ? new Contract(config.chain.address, config.chain.abi, provider)
+    : null;
 
 export async function chainStatus() {
   try {

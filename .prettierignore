@@ -5,3 +5,4 @@ contracts/artifacts
 contracts/cache
 client/dist
 *.sol
+client/public/prototype.html
