@@ -10,6 +10,7 @@ export const pool = mysql.createPool({
   timezone: 'Z', // mọi thời gian là UTC
   charset: 'utf8mb4',
   multipleStatements: false, // chặn chạy nhiều câu lệnh trong một lần gọi
+  dateStrings: false, // DATETIME trả về Date (UTC), không phải chuỗi (M01-R05)
   supportBigNumbers: true,
 });
 
