@@ -64,3 +64,97 @@ export const setupStatus = u => ({
   totpEnabled: Boolean(u.totp_enabled),
   done: isSetupDone(u),
 });
+
+// ---------- Quản trị tài khoản (M02-R11) ----------
+
+export const ADMIN_PAGE_SIZE = 50;
+
+// Chỉ các cột cần cho màn hình quản trị: không có password_hash, bí mật 2FA, khóa bí mật
+const ADMIN_COLUMNS =
+  'id, username, display_name, role, clearance, status, must_change_password, totp_enabled, wallet_address, public_key IS NOT NULL AS has_keys, failed_login_count, lock_count, lock_until, last_login_at, created_at';
+
+/** Thoát ký tự đặc biệt của LIKE: tìm "50%" là tìm đúng chuỗi "50%", không phải "50" + bất kỳ. */
+const likeContains = s => '%' + s.replace(/[\\%_]/g, '\\$&') + '%';
+
+/**
+ * Danh sách có lọc và phân trang. Câu SQL cố định: mỗi bộ lọc dạng (? IS NULL OR cột = ?), truyền
+ * null để bỏ qua, nên không phải ghép chuỗi SQL theo bộ lọc nào đang bật.
+ */
+export async function listUsers({ q = null, role = null, status = null, page = 1 }) {
+  const like = q ? likeContains(q) : null;
+  const where =
+    'WHERE (? IS NULL OR username LIKE ? OR display_name LIKE ?) AND (? IS NULL OR role = ?) AND (? IS NULL OR status = ?)';
+  const params = [like, like, like, role, role, status, status];
+  const [items, [{ total }]] = await Promise.all([
+    query(
+      'SELECT ' + ADMIN_COLUMNS + ' FROM users ' + where + ' ORDER BY created_at DESC, id LIMIT ? OFFSET ?',
+      // mysql2 execute: LIMIT/OFFSET phải truyền dạng chuỗi
+      [...params, String(ADMIN_PAGE_SIZE), String((page - 1) * ADMIN_PAGE_SIZE)],
+    ),
+    query('SELECT COUNT(*) AS total FROM users ' + where, params),
+  ]);
+  return { items, total: Number(total) };
+}
+
+export async function findAdminView(id) {
+  const rows = await query('SELECT ' + ADMIN_COLUMNS + ' FROM users WHERE id = ?', [id]);
+  return rows[0] || null;
+}
+
+/** Tạo tài khoản. Trả false nếu username đã có (UNIQUE). */
+export async function insertUser({ id, username, displayName, passwordHash, role, clearance }) {
+  try {
+    await query(
+      'INSERT INTO users (id, username, display_name, password_hash, must_change_password, role, clearance) VALUES (?, ?, ?, ?, TRUE, ?, ?)',
+      [id, username, displayName, passwordHash, role, clearance],
+    );
+    return true;
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') return false;
+    throw err;
+  }
+}
+
+export async function updateRoleClearanceStatus(id, { role, clearance, status }) {
+  await query('UPDATE users SET role = ?, clearance = ?, status = ? WHERE id = ?', [
+    role,
+    clearance,
+    status,
+    id,
+  ]);
+}
+
+/** Mở khóa: xóa mọi bộ đếm; LOCKED (khóa hẳn) trở về ACTIVE, DISABLED giữ nguyên. */
+export async function unlockUser(id) {
+  await query(
+    "UPDATE users SET failed_login_count = 0, lock_count = 0, lock_until = NULL, status = IF(status = 'LOCKED', 'ACTIVE', status) WHERE id = ?",
+    [id],
+  );
+}
+
+/** Đặt mật khẩu tạm: bắt đổi ở lần đăng nhập sau. KHÔNG đụng tới 2FA và khóa mã hóa. */
+export async function setTempPassword(id, passwordHash) {
+  await query('UPDATE users SET password_hash = ?, must_change_password = TRUE WHERE id = ?', [
+    passwordHash,
+    id,
+  ]);
+}
+
+/** Dạng trả cho màn hình quản trị (SC14). */
+export const toAdminUser = u => ({
+  id: u.id,
+  username: u.username,
+  displayName: u.display_name,
+  role: u.role,
+  clearance: u.clearance,
+  status: u.status,
+  mustChangePassword: Boolean(u.must_change_password),
+  totpEnabled: Boolean(u.totp_enabled),
+  wallet: u.wallet_address,
+  hasKeys: Boolean(u.has_keys),
+  failedLoginCount: u.failed_login_count,
+  lockCount: u.lock_count,
+  lockedUntil: u.lock_until && new Date(u.lock_until) > new Date() ? u.lock_until : null,
+  lastLoginAt: u.last_login_at,
+  createdAt: u.created_at,
+});

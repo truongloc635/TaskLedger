@@ -112,16 +112,16 @@ Sau mỗi lần chain khởi động lại, MetaMask có thể báo lỗi nonce:
 
 ## 6. Cấu trúc thư mục
 
-| Thư mục      | Nội dung                                                                                       | Gói phụ trách                          |
-| ------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `database/`  | 4 file SQL, README cách chạy                                                                   | M01 (đã xong)                          |
-| `shared/`    | canonicalJson, sha256Hex, hằng số dùng chung, `contract.json` (tự sinh)                        | M01 (đã xong), M08 thêm `wsSchemas.js` |
-| `server/`    | Express + ws, HTTPS cổng 8443. Đã có: cấu hình, pool MySQL, kết nối chain, `/api/v1/health`    | M02, M04, M05, M08, M09                |
-| `client/`    | React + Vite cổng 5173. Đã có: trang kiểm tra cài đặt, bản mẫu tại `/prototype.html`           | M06, M07                               |
-| `contracts/` | Hardhat. Đã có: khung `TaskLedger.sol` (setMember chạy được), deploy, đăng ký ví mẫu, test mẫu | M03                                    |
-| `attacks/`   | Khung chạy kịch bản, chặn đích ngoài localhost, ghi CSV                                        | M10                                    |
-| `scripts/`   | Script cài đặt và tiện ích                                                                     | M01 (đã xong)                          |
-| `docs/`      | Tài liệu thiết kế, hướng dẫn phân công, 11 tài liệu gói việc                                   |                                        |
+| Thư mục      | Nội dung                                                                                                                                                           | Gói phụ trách                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| `database/`  | 4 file SQL, README cách chạy                                                                                                                                       | M01 (đã xong)                          |
+| `shared/`    | canonicalJson, sha256Hex, hằng số dùng chung, `contract.json` (tự sinh)                                                                                            | M01 (đã xong), M08 thêm `wsSchemas.js` |
+| `server/`    | Express + ws, HTTPS cổng 8443. Đã có: cấu hình, pool MySQL, kết nối chain, `/api/v1/health`, xác thực và quản trị tài khoản (M02, xem `server/src/auth/README.md`) | M04, M05, M08, M09                     |
+| `client/`    | React + Vite cổng 5173. Đã có: trang kiểm tra cài đặt, bản mẫu tại `/prototype.html`                                                                               | M06, M07                               |
+| `contracts/` | Hardhat. Đã có: khung `TaskLedger.sol` (setMember chạy được), deploy, đăng ký ví mẫu, test mẫu                                                                     | M03                                    |
+| `attacks/`   | Khung chạy kịch bản, chặn đích ngoài localhost, ghi CSV                                                                                                            | M10                                    |
+| `scripts/`   | Script cài đặt và tiện ích                                                                                                                                         | M01 (đã xong)                          |
+| `docs/`      | Tài liệu thiết kế, hướng dẫn phân công, 11 tài liệu gói việc                                                                                                       |                                        |
 
 Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 
@@ -161,6 +161,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 Repo là chuẩn cho các điểm sau; tài liệu `.docx` viết trước khi chốt công nghệ:
 
 - Database là **MySQL 8** (`database/*.sql`, thư viện `mysql2`), không phải MongoDB. `MONGO_URI` thay bằng nhóm biến `MYSQL_*`; TTL của `access_logs` thay bằng event trong `database/03_events.sql`. Gói M02 làm bảng `users`, `refresh_tokens`, `access_logs` theo `01_schema.sql`, không dùng mongoose.
+- Gói M02 có vài điểm lệch nhỏ so với tài liệu (sự kiện dùng lại refresh token, miễn CSRF cho login, mã 2FA khi đổi mật khẩu lần đầu). Xem mục "Khác với tài liệu" trong `server/src/auth/README.md`.
 - Node.js **24 LTS** (`.nvmrc`, `engines`), không phải 20. Mọi API dùng trong `shared/` (Web Crypto) có sẵn trên cả hai.
 - `/api/v1/health` trả `{ ok, db, chain }` dạng boolean; `chain` là true khi node Hardhat chạy và contract đã deploy. Chi tiết (block, địa chỉ) nằm trong `chainInfo`.
 - npm 11 chặn install script của thư viện theo mặc định. Bốn thư viện cần build (`argon2`, `esbuild`, `keccak`, `secp256k1`) đã được duyệt trong trường `allowScripts` của `package.json`. Thêm thư viện có install script thì chạy `npm install-scripts ls`, xem xét rồi `npm install-scripts approve <tên>`.

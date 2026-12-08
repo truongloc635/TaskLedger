@@ -25,3 +25,34 @@ export async function insertAccessLog({ userId, username, event, target, ip, use
     [userId, username, event, target, ip, userAgent],
   );
 }
+
+export const LOG_PAGE_SIZE = 50;
+
+/** Lọc theo userId, event, khoảng thời gian [from, to); mới nhất trước; 50 dòng mỗi trang. */
+export async function listAccessLogs({ userId = null, event = null, from = null, to = null, page = 1 }) {
+  const where =
+    'WHERE (? IS NULL OR user_id = ?) AND (? IS NULL OR event = ?) AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)';
+  const params = [userId, userId, event, event, from, from, to, to];
+  const [rows, [{ total }]] = await Promise.all([
+    query(
+      'SELECT id, user_id, username, event, target, ip, user_agent, created_at FROM access_logs ' +
+        where +
+        ' ORDER BY id DESC LIMIT ? OFFSET ?',
+      [...params, String(LOG_PAGE_SIZE), String((page - 1) * LOG_PAGE_SIZE)],
+    ),
+    query('SELECT COUNT(*) AS total FROM access_logs ' + where, params),
+  ]);
+  return {
+    total: Number(total),
+    items: rows.map(r => ({
+      id: Number(r.id),
+      userId: r.user_id,
+      username: r.username,
+      event: r.event,
+      target: r.target,
+      ip: r.ip,
+      userAgent: r.user_agent,
+      createdAt: r.created_at,
+    })),
+  };
+}
