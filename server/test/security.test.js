@@ -217,3 +217,26 @@ test('mọi response API cấm lưu bộ nhớ đệm (Cache-Control: no-store),
     assert.equal(res.headers['cache-control'], 'no-store', path);
   }
 });
+
+test('request sai charset hoặc Content-Encoding: trả 4xx, không coi là lỗi hệ thống', async () => {
+  const original = console.error;
+  let logged = 0;
+  console.error = () => logged++;
+  try {
+    const charset = await request(ipApp('203.0.113.40'))
+      .post(api('/login'))
+      .set('Content-Type', 'application/json; charset=latin1')
+      .send('{"username":"a","password":"b"}');
+    assert.equal(charset.status, 415);
+    const encoding = await request(ipApp('203.0.113.41'))
+      .post(api('/login'))
+      .set('Content-Type', 'application/json')
+      .set('Content-Encoding', 'kieu-nen-la')
+      .send('{}');
+    assert.equal(encoding.status, 415);
+    assert.equal(encoding.body.error.code, 'BAD_REQUEST');
+  } finally {
+    console.error = original;
+  }
+  assert.equal(logged, 0, 'không in stack trace');
+});

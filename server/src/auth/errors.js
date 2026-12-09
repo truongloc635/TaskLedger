@@ -31,6 +31,11 @@ export function errorHandler(err, _req, res, _next) {
   if (err.type === 'entity.too.large') {
     return res.status(413).json({ error: { code: 'TOO_LARGE', message: 'Dữ liệu gửi lên quá lớn.' } });
   }
+  // Lỗi khác do request sai (charset, Content-Encoding không hỗ trợ, request bị ngắt...): lỗi phía
+  // client, trả đúng mã 4xx, không in stack trace như lỗi hệ thống.
+  if (err.expose && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: { code: 'BAD_REQUEST', message: 'Yêu cầu không hợp lệ.' } });
+  }
   console.error(err);
   res.status(500).json({ error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Thử lại sau.' } });
 }
