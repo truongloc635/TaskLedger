@@ -295,3 +295,20 @@ test(
     assert.equal(Number(step), Math.floor(later / 30_000), 'chu kỳ ghi đúng chu kỳ của mã');
   },
 );
+
+test(
+  'mật khẩu đổi trong lúc đang chờ mã 2FA: cookie tạm của mật khẩu cũ hết hiệu lực',
+  { skip },
+  async () => {
+    const u = await newUser();
+    const { secret } = await enrol(u);
+    const pre = await preCookie(u); // đã qua bước mật khẩu với mật khẩu cũ
+    // Quản trị viên đặt lại mật khẩu (hoặc chính người dùng đổi trên thiết bị khác)
+    await query('UPDATE users SET password_hash = ? WHERE id = ?', [
+      await hashPassword('Mat-Khau-Moi@2026'),
+      u.id,
+    ]);
+    const res = await verify(pre, codeAt(secret)).expect(401);
+    assert.equal(res.body.error.code, 'PRE2FA_EXPIRED');
+  },
+);

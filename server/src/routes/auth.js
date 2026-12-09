@@ -20,7 +20,7 @@ import { Router } from 'express';
 import { requireSession, asyncHandler, httpError, logAccess } from '../auth/index.js';
 import { verifyPassword, hashPassword } from '../auth/password.js';
 import { passwordProblems } from '@taskledger/shared';
-import { signPre2faToken, verifyPre2faToken, verifyAccessToken } from '../auth/tokens.js';
+import { signPre2faToken, verifyPre2faToken, pre2faSubject, verifyAccessToken } from '../auth/tokens.js';
 import {
   ACCESS_COOKIE,
   PRE2FA_COOKIE,
@@ -161,7 +161,7 @@ async function passwordStep(req, res, username, password) {
 
   if (user.totp_enabled) {
     // Chưa phải đăng nhập đầy đủ: chỉ cấp phiên tạm, chưa xóa bộ đếm sai.
-    setPre2faCookie(res, signPre2faToken(user.id));
+    setPre2faCookie(res, signPre2faToken(user.id, user.password_hash));
     return res.json({ next: 'TOTP' });
   }
   // Chưa bật 2FA (lần đăng nhập đầu): cấp phiên nhưng requireAuth chặn tới khi thiết lập xong.
@@ -175,9 +175,12 @@ authRouter.post(
   totpVerifyLimiter,
   asyncHandler(async (req, res) => {
     const { code } = totpCodeSchema.parse(req.body);
-    const userId = verifyPre2faToken(req.cookies?.[PRE2FA_COOKIE]);
+    const token = req.cookies?.[PRE2FA_COOKIE];
+    const userId = pre2faSubject(token);
     const user = userId && (await findById(userId));
-    if (!user || user.status !== 'ACTIVE' || !user.totp_enabled) {
+    // Mật khẩu đã đổi kể từ bước 1 thì token tạm hết hiệu lực: phải nhập lại mật khẩu mới
+    const valid = user && verifyPre2faToken(token, user.password_hash) === user.id;
+    if (!valid || user.status !== 'ACTIVE' || !user.totp_enabled) {
       throw httpError(401, 'PRE2FA_EXPIRED', 'Phiên đăng nhập đã hết hạn. Vui lòng nhập lại mật khẩu.');
     }
     const locked = lockState(user);
