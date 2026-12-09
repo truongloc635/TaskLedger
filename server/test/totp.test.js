@@ -12,7 +12,7 @@ import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
-import { encryptSecret, decryptSecret } from '../src/auth/totp.js';
+import { encryptSecret, decryptSecret, verifyAndConsume } from '../src/auth/totp.js';
 import { requireAuth } from '../src/auth/index.js';
 import { errorHandler } from '../src/auth/errors.js';
 
@@ -274,3 +274,24 @@ test('còn mật khẩu tạm: qua 2FA rồi vẫn phải thiết lập (next SE
   assert.equal(res.body.next, 'SETUP');
   assert.deepEqual(res.body.setup, { mustChangePassword: true, totpEnabled: true, done: false });
 });
+
+// ---------- Rà soát sau GĐ9 ----------
+
+test(
+  'verifyAndConsume dùng cùng một mốc thời gian cho kiểm mã và chu kỳ chống dùng lại',
+  { skip },
+  async () => {
+    // Trước đây otplib tự lấy giờ hệ thống còn chu kỳ ghi vào DB tính theo tham số now: hai mốc rơi
+    // vào hai chu kỳ khác nhau (ranh giới 30 giây) thì chu kỳ ghi lệch 1 và một mã dùng được 2 lần.
+    const u = await newUser();
+    const secret = authenticator.generateSecret(20);
+    await query('UPDATE users SET totp_secret_enc = ? WHERE id = ?', [encryptSecret(secret, u.id), u.id]);
+    const [row] = await query('SELECT * FROM users WHERE id = ?', [u.id]);
+    const later = Date.now() + 5 * 60_000; // mốc cách giờ thật 10 chu kỳ
+    const code = authenticator.clone({ epoch: later }).generate(secret);
+    assert.equal(await verifyAndConsume(row, code, later), true, 'mã của mốc now phải được nhận');
+    assert.equal(await verifyAndConsume(row, code, later), false, 'dùng lại phải bị từ chối');
+    const [{ totp_last_step: step }] = await query('SELECT totp_last_step FROM users WHERE id = ?', [u.id]);
+    assert.equal(Number(step), Math.floor(later / 30_000), 'chu kỳ ghi đúng chu kỳ của mã');
+  },
+);

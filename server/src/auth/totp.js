@@ -62,7 +62,9 @@ export async function verifyAndConsume(user, code, now = Date.now()) {
   } catch {
     return false;
   }
-  const delta = totp.checkDelta(code, secret);
+  // Kiểm mã và tính chu kỳ theo CÙNG mốc now. Để otplib tự lấy giờ hệ thống thì hai mốc có thể rơi
+  // vào hai chu kỳ khác nhau ở ranh giới 30 giây, chu kỳ ghi lệch 1 và một mã dùng được 2 lần.
+  const delta = totp.clone({ epoch: now }).checkDelta(code, secret);
   if (delta === null) return false;
 
   const step = Math.floor(now / 1000 / STEP_SEC) + delta;
