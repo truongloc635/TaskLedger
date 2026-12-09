@@ -97,7 +97,11 @@ adminRouter.patch(
 
     const role = body.role ?? user.role;
     // Chuyển sang ADMIN thì bỏ cấp mật; từ ADMIN sang vai trò khác thì phải gửi cấp mật mới
-    const clearance = role === ROLE.ADMIN ? (body.clearance ?? null) : (body.clearance ?? user.clearance);
+    // body.clearance === null là "bỏ cấp mật": chỉ hợp lệ với ADMIN, để checkRoleClearance báo lỗi
+    const clearance =
+      role === ROLE.ADMIN || body.clearance === null
+        ? (body.clearance ?? null)
+        : (body.clearance ?? user.clearance);
     const issues = [];
     checkRoleClearance(role, clearance, { addIssue: i => issues.push(i.message) });
     if (issues.length) throw httpError(400, 'VALIDATION', issues[0]);

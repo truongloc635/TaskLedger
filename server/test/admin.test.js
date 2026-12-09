@@ -301,6 +301,7 @@ test('đổi vai trò: sang ADMIN thì bỏ cấp mật; từ ADMIN sang STAFF p
   assert.deepEqual(calls.findOpenTasksAbove, [[u.id, 0]], 'Quản trị viên không tham gia nhiệm vụ nào');
 
   await as().patch(`/users/${u.id}`, { role: 'STAFF' }).expect(400);
+  await as().patch(`/users/${u.id}`, { role: 'STAFF', clearance: null }).expect(400);
   await as().patch(`/users/${u.id}`, { role: 'ADMIN', clearance: 1 }).expect(400);
   const back = await as().patch(`/users/${u.id}`, { role: 'STAFF', clearance: 1 }).expect(200);
   assert.equal(back.body.user.role, 'STAFF');
@@ -368,4 +369,10 @@ test('nhật ký: tham số sai trả 400', { skip }, async () => {
       .get('/access-logs?' + qs)
       .expect(400);
   }
+});
+
+test('bỏ cấp mật (clearance null) của Nhân viên: 400, không lặng lẽ bỏ qua', { skip }, async () => {
+  const u = await newUser({ clearance: 2 });
+  await as().patch(`/users/${u.id}`, { clearance: null }).expect(400);
+  assert.equal((await row(u.id)).clearance, 2);
 });
