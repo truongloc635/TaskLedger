@@ -210,3 +210,10 @@ test('header bảo mật: HSTS, nosniff, no-referrer, Permissions-Policy, CSP ch
   assert.match(res.headers['content-security-policy'], /frame-ancestors 'none'/);
   assert.equal(res.headers['x-powered-by'], undefined);
 });
+
+test('mọi response API cấm lưu bộ nhớ đệm (Cache-Control: no-store), kể cả khi lỗi', async () => {
+  for (const path of ['/api/v1/health', '/api/v1/auth/me', '/api/v1/me/keys', '/api/v1/khong-co']) {
+    const res = await request(app).get(path);
+    assert.equal(res.headers['cache-control'], 'no-store', path);
+  }
+});

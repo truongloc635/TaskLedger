@@ -42,6 +42,12 @@ app.use((_req, res, next) => {
 });
 app.use(express.json({ limit: '64kb' }));
 app.use(cookieParser());
+// API trả dữ liệu theo người dùng, có lúc là bí mật (mật khẩu tạm, bí mật 2FA, khóa bí mật đã bọc):
+// cấm trình duyệt và proxy lưu bộ nhớ đệm (OWASP ASVS 8.2.1).
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 // CSRF đặt TRƯỚC mọi router /api (đặt sau thì router đã xử lý xong, middleware không còn tác dụng)
 app.use('/api', csrf);
 
