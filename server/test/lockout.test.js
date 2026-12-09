@@ -148,3 +148,23 @@ test('sai với username không tồn tại không làm lỗi server', { skip },
     assert.equal(res.body.error.code, 'BAD_CREDENTIALS');
   }
 });
+
+// ---------- Đoán song song (rà soát sau GĐ9) ----------
+
+test(
+  'đoán mật khẩu song song từ nhiều IP: tài khoản khóa giữa chừng thì mật khẩu đúng cũng bị từ chối',
+  { skip },
+  async () => {
+    const u = await newUser();
+    // 30 lần sai gửi cùng lúc (testApp cho mỗi request một IP khác, như kẻ tấn công có nhiều máy).
+    // argon2 chạy trên 4 luồng nên các request xếp hàng; lần đoán đúng gửi sau cùng, xong argon2
+    // khi tài khoản đã bị khóa bởi các lần sai trước đó.
+    const guesses = Array.from({ length: 30 }, () => wrong(u));
+    await new Promise(r => setTimeout(r, 30));
+    const correct = login(u, PASSWORD);
+    const results = await Promise.all([...guesses, correct]);
+    const last = results.at(-1);
+    assert.equal(last.status, 423, `mật khẩu đúng phải bị chặn vì tài khoản đã khóa, nhận ${last.status}`);
+    assert.equal(results.filter(r => r.status === 200).length, 0);
+  },
+);

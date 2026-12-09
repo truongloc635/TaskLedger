@@ -78,3 +78,17 @@ export async function resetCounters(userId) {
     [userId],
   );
 }
+
+/**
+ * Trạng thái khóa đọc bằng SELECT ... FOR UPDATE: phải chờ mọi recordFailure đang giữ hoặc xếp hàng
+ * trước trên dòng này ghi xong. Gọi sau khi bí mật đã đúng, trước khi cấp phiên: các lần đoán song
+ * song nhờ vậy được xử lý như lần lượt (lần đúng chỉ được nhận nếu đứng trước lần sai thứ 5).
+ */
+export function confirmLockState(userId, now = Date.now()) {
+  return withTransaction(async conn => {
+    const [rows] = await conn.execute('SELECT status, lock_until FROM users WHERE id = ? FOR UPDATE', [
+      userId,
+    ]);
+    return rows[0] ? lockState(rows[0], now) : null;
+  });
+}

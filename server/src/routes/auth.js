@@ -40,7 +40,7 @@ import {
 import { loginLimiter, totpVerifyLimiter, changePasswordLimiter } from '../auth/rateLimit.js';
 import { CSRF_COOKIE } from '../auth/csrf.js';
 import { loginSchema, totpCodeSchema, changePasswordSchema } from '../auth/schemas.js';
-import { lockState, lockedError, recordFailure, resetCounters } from '../auth/lockout.js';
+import { lockState, lockedError, recordFailure, resetCounters, confirmLockState } from '../auth/lockout.js';
 import { padTo } from '../auth/timing.js';
 import { newSecret, encryptSecret, provisioning, verifyAndConsume } from '../auth/totp.js';
 import {
@@ -81,6 +81,18 @@ const who = user => ({ userId: user.id, username: user.username });
 async function rejectLocked(req, res, user, state) {
   await logAccess('LOGIN_FAIL', { ...who(user), targetId: REASON.LOCKED }, req);
   throwLocked(res, state);
+}
+
+/**
+ * Kiểm lại khóa SAU khi bí mật (mật khẩu, mã 2FA) đã đúng, trước khi cấp gì.
+ * Trạng thái khóa kiểm ở đầu request có thể đã cũ: kẻ tấn công gửi hàng loạt lần đoán song song
+ * (từ nhiều IP để né giới hạn tần suất) thì mọi request đều qua bước kiểm đầu trước khi lần sai thứ
+ * 5 kịp ghi. Không kiểm lại thì lần đoán trúng vẫn vào được dù tài khoản đã khóa giữa chừng, tức là
+ * mỗi đợt thử được hàng chục mật khẩu thay vì 5.
+ */
+async function recheckLock(req, res, user) {
+  const locked = await confirmLockState(user.id);
+  if (locked) await rejectLocked(req, res, user, locked);
 }
 
 /**
@@ -145,6 +157,7 @@ async function passwordStep(req, res, username, password) {
     throw badCredentials();
   }
   if (!passwordOk) await failAttempt(req, res, user, 'LOGIN_FAIL', REASON.BAD_PASSWORD, badCredentials());
+  await recheckLock(req, res, user);
 
   if (user.totp_enabled) {
     // Chưa phải đăng nhập đầy đủ: chỉ cấp phiên tạm, chưa xóa bộ đếm sai.
@@ -180,6 +193,7 @@ authRouter.post(
         httpError(401, 'TOTP_INVALID', 'Mã xác thực không đúng hoặc đã được dùng.'),
       );
     }
+    await recheckLock(req, res, user);
     clearPre2faCookie(res);
     await startSession(req, res, user);
   }),
@@ -257,6 +271,7 @@ authRouter.post(
     if (user.totp_enabled && !(await verifyAndConsume(user, code))) {
       await failAttempt(req, res, user, 'TOTP_FAIL', REASON.CHANGE_PASSWORD, wrongCode());
     }
+    await recheckLock(req, res, user);
     if (newPassword === oldPassword) {
       throw httpError(400, 'PASSWORD_UNCHANGED', 'Mật khẩu mới phải khác mật khẩu hiện tại.');
     }
