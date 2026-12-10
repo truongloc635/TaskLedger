@@ -1,0 +1,100 @@
+// Schema zod kiểm tra body của API nhiệm vụ (gói M05-R04).
+//
+// Vì sao phải kiểm tra kỹ ở server dù giao diện (M07) đã kiểm tra rồi:
+//   kẻ tấn công không cần dùng giao diện. Họ gọi thẳng API bằng curl hay Postman và gửi bất cứ thứ
+//   gì. Kiểm tra ở trình duyệt chỉ để người dùng thấy lỗi sớm; kiểm tra ở server mới là kiểm tra
+//   thật (R-ACL-03: "không tin dữ liệu từ trình duyệt").
+//
+// .strict(): body có trường lạ là từ chối luôn. Không âm thầm bỏ qua, để không ai nhét thêm trường
+// như "status": "COMPLETED" hay "leaderId": "<id người khác>" mà hy vọng server ghi theo.
+import { z } from 'zod';
+import { UUID_V4 } from '@taskledger/shared';
+import { publicKeySchema } from '../auth/schemas.js';
+
+// ---------- Giới hạn (M05-R04, BR-01) ----------
+export const MAX_TITLE_BYTES = 1024; // tiêu đề sau khi giải base64 tối đa 1 KB
+export const MAX_DESCRIPTION_BYTES = 8 * 1024; // mô tả tối đa 8 KB
+export const MIN_MEMBERS = 1;
+export const MAX_MEMBERS = 10; // contract cũng chặn quá 10 thành viên, server chặn sớm hơn
+export const MAX_ATTACHMENTS_PER_FORM = 5;
+export const MIN_DEADLINE_AHEAD_SECONDS = 60 * 60; // hạn chót phải cách hiện tại ít nhất 1 giờ
+
+// ---------- Các mảnh nhỏ dùng lại ----------
+
+const uuidV4 = z.string().regex(UUID_V4, 'Phải là UUID v4 chữ thường');
+const base64Text = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Phải là chuỗi base64');
+
+/**
+ * Chuỗi base64 mà khi GIẢI MÃ ra có số byte trong khoảng [minBytes, maxBytes].
+ * Vì sao đo sau khi giải mã: base64 làm dữ liệu dài thêm khoảng 33%. Giới hạn "1 KB" trong tài liệu
+ * là 1 KB dữ liệu thật, không phải 1 KB chữ base64.
+ */
+const base64OfSize = (minBytes, maxBytes) =>
+  base64Text.refine(text => {
+    const byteLength = Buffer.from(text, 'base64').length;
+    return byteLength >= minBytes && byteLength <= maxBytes;
+  }, `Phải dài từ ${minBytes} đến ${maxBytes} byte`);
+
+/**
+ * Bản mã AES-GCM { ct, iv } do trình duyệt tạo (thư viện M06).
+ * - iv đúng 12 byte: kích thước chuẩn của AES-GCM.
+ * - ct ít nhất 16 byte: AES-GCM luôn gắn thêm "tag" 16 byte để phát hiện bản mã bị sửa, nên bản
+ *   mã ngắn hơn 16 byte chắc chắn là rác. Giới hạn trên cộng thêm 16 byte tag đó.
+ */
+const ciphertextSchema = maxPlainBytes =>
+  z
+    .object({
+      ct: base64OfSize(16, maxPlainBytes + 16),
+      iv: base64OfSize(12, 12),
+    })
+    .strict();
+
+/**
+ * Khóa nhiệm vụ đã BỌC cho một người (ECIES): { ct, iv, ephPub }.
+ * Khóa nhiệm vụ là khóa AES 32 byte, bọc lại bằng khóa công khai của người nhận. ephPub là khóa
+ * công khai "dùng một lần" mà người nhận cần để mở bọc. Server chỉ lưu, không mở được vì không có
+ * khóa bí mật của ai cả.
+ */
+export const keyWrapSchema = z
+  .object({
+    ct: base64OfSize(32 + 16, 32 + 16), // đúng 32 byte khóa + 16 byte tag
+    iv: base64OfSize(12, 12),
+    ephPub: publicKeySchema, // dùng lại schema khóa công khai P-256 của M02
+  })
+  .strict();
+
+// ---------- POST /tasks ----------
+
+const memberSchema = z
+  .object({
+    userId: uuidV4,
+    keyWrap: keyWrapSchema,
+  })
+  .strict();
+
+export const createTaskSchema = z
+  .object({
+    id: uuidV4, // trình duyệt tự sinh (M05-R01)
+    classification: z.number().int().min(1).max(3),
+    encTitle: ciphertextSchema(MAX_TITLE_BYTES),
+    encDescription: ciphertextSchema(MAX_DESCRIPTION_BYTES),
+    // Hạn chót tính bằng GIÂY (Unix time), cùng đơn vị với contract và với công thức formHash.
+    // GĐ1 nhận chuỗi ngày ISO; đổi sang giây để giá trị lưu, giá trị băm và giá trị ghi lên chain
+    // là MỘT con số, không phải đổi qua đổi lại rồi lệch nhau vì làm tròn.
+    deadline: z.number().int().positive(),
+    submitterId: uuidV4,
+    leaderKeyWrap: keyWrapSchema,
+    members: z.array(memberSchema).min(MIN_MEMBERS).max(MAX_MEMBERS),
+    attachmentIds: z.array(uuidV4).max(MAX_ATTACHMENTS_PER_FORM).default([]),
+  })
+  .strict()
+  // Các điều kiện liên quan NHIỀU trường cùng lúc thì kiểm ở đây (BR-01):
+  .refine(body => new Set(body.members.map(member => member.userId)).size === body.members.length, {
+    message: 'Một người không được có mặt hai lần trong danh sách thành viên',
+  })
+  .refine(body => body.members.some(member => member.userId === body.submitterId), {
+    message: 'Người nộp phải là một trong các thành viên',
+  })
+  .refine(body => new Set(body.attachmentIds).size === body.attachmentIds.length, {
+    message: 'File đính kèm bị lặp',
+  });

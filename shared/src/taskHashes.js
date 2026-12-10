@@ -1,0 +1,52 @@
+// Cách tính hash của nhiệm vụ (mục 8 tài liệu thiết kế), gói M05.
+//
+// Vì sao đặt ở thư mục shared/ (dùng chung) mà không đặt trong server:
+//   formHash được tính ở HAI nơi. Server tính để ghi vào database và trả cho trình duyệt; trình
+//   duyệt tự tính lại để "xác minh toàn vẹn" (US-22) bằng cách so với hash trên blockchain. Hai nơi
+//   phải ra CÙNG MỘT kết quả từng bit một. Dùng chung đúng một hàm là cách chắc chắn nhất; mỗi bên
+//   tự viết một bản thì chỉ cần lệch một dấu cách cũng ra hash khác và báo "Đã bị thay đổi" sai.
+import { canonicalJson } from './canonicalJson.js';
+import { sha256Hex } from './hash.js';
+
+/** Sắp xếp bản sao của mảng, không sửa mảng gốc người gọi truyền vào. */
+const sortedCopy = values => [...values].sort();
+
+/**
+ * formHash = SHA-256 của JSON chuẩn:
+ *   { v: 1, encTitle, encDescription, attachments, classification, deadline, members, submitter }
+ *
+ * - v: 1             số phiên bản công thức. Sau này đổi công thức thì tăng lên 2, hash cũ vẫn
+ *                    kiểm lại được theo công thức cũ.
+ * - encTitle, encDescription   BẢN MÃ { ct, iv }. Hash tính trên bản mã, không phải nội dung thật,
+ *                    nên server tính được mà không cần biết nội dung.
+ * - attachments      danh sách sha256 của file đính kèm, ĐÃ SẮP XẾP.
+ * - deadline         số GIÂY (không phải mili giây), cùng đơn vị với block.timestamp trên contract.
+ * - members, submitter   địa chỉ ví CHỮ THƯỜNG, members ĐÃ SẮP XẾP.
+ *
+ * Vì sao phải sắp xếp và đổi chữ thường: cùng một nhiệm vụ nhưng trình duyệt gửi thành viên theo
+ * thứ tự [B, A] còn database trả [A, B], hay ví viết "0xAb" và "0xab", thì JSON khác nhau, ra hash
+ * khác nhau. Chuẩn hóa trước khi băm để thứ tự và kiểu chữ không làm đổi kết quả.
+ *
+ * @returns {Promise<string>} "0x" + 64 ký tự hex, đúng kiểu bytes32 của contract
+ */
+export function computeFormHash({
+  encTitle,
+  encDescription,
+  attachmentHashes,
+  classification,
+  deadlineSeconds,
+  memberWallets,
+  submitterWallet,
+}) {
+  const hashInput = {
+    v: 1,
+    encTitle,
+    encDescription,
+    attachments: sortedCopy(attachmentHashes.map(hash => hash.toLowerCase())),
+    classification,
+    deadline: deadlineSeconds,
+    members: sortedCopy(memberWallets.map(wallet => wallet.toLowerCase())),
+    submitter: submitterWallet.toLowerCase(),
+  };
+  return sha256Hex(canonicalJson(hashInput));
+}

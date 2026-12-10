@@ -65,6 +65,20 @@ export const setupStatus = u => ({
   done: isSetupDone(u),
 });
 
+// ---------- Thành viên nhiệm vụ (M05) ----------
+
+/**
+ * Các thông tin cần để quyết định một người có được làm thành viên nhiệm vụ hay không: vai trò,
+ * trạng thái, cấp mật, ví. Chỉ lấy đúng các cột này, không lấy password_hash hay bí mật 2FA.
+ */
+export async function findTaskMemberCandidate(userId) {
+  const candidateRows = await query(
+    'SELECT id, role, status, clearance, wallet_address FROM users WHERE id = ?',
+    [userId],
+  );
+  return candidateRows[0] || null;
+}
+
 // ---------- Quản trị tài khoản (M02-R11) ----------
 
 export const ADMIN_PAGE_SIZE = 50;

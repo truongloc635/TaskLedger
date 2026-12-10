@@ -3,27 +3,31 @@
 // Vị trí trong luồng:
 //   trình duyệt (M07) mã hóa nội dung bằng thư viện M06
 //     -> gọi API ở file này
-//     -> server lưu BẢN MÃ vào MySQL
-//     -> (các GĐ sau) trả tham số để trình duyệt ghi lên blockchain.
+//     -> server kiểm tra, lưu BẢN MÃ vào MySQL, tự tính formHash
+//     -> trả tham số để trình duyệt gọi createTask trên blockchain qua MetaMask.
 //
 // Điều cốt lõi: server KHÔNG BAO GIỜ thấy nội dung thật của nhiệm vụ. Tiêu đề, mô tả đến đây đã là
 // bản mã { ct, iv } (khóa nằm ở trình duyệt), nên dù hacker hay Quản trị viên đọc thẳng database
 // cũng chỉ thấy chuỗi vô nghĩa (R-ACL-06).
 //
-// ===== GĐ1: BẢN THÔ =====
-// Mục tiêu GĐ1 chỉ là "chạy được": tạo nhiệm vụ và đọc lại được. Các chỗ CỐ Ý CÒN THIẾU, các GĐ
-// sau sẽ sửa (ghi rõ ở đây để biết vì sao phải sửa):
-//   1. Chưa có transaction: INSERT tasks thành công mà INSERT thành viên lỗi thì còn lại nhiệm vụ
-//      "mồ côi" không có thành viên. -> GĐ2
-//   2. Chưa kiểm tra kỹ dữ liệu (UUID v4, kích thước bản mã, cấp mật, deadline...). -> GĐ2
-//   3. Chưa tính formHash: tạm lưu 32 byte 0. -> GĐ2
-//   4. Ai đăng nhập cũng xem được MỌI nhiệm vụ chỉ cần biết id (lỗ hổng IDOR). -> GĐ3
-//   5. GET trả keyWrap của mọi thành viên, đáng lẽ chỉ của người gọi. -> GĐ3
-//   6. SQL viết thẳng trong route, chưa tách sang thư mục db/. -> GĐ2
+// ===== Tiến độ theo giai đoạn =====
+// GĐ1: bản thô, tạo và xem được nhiệm vụ.
+// GĐ2 (bản này) đã vá:
+//   - SQL chuyển sang db/tasks.js, db/attachments.js.
+//   - Kiểm tra body bằng schema zod (tasks/schemas.js) và kiểm tra thành viên trong database.
+//   - Ghi nhiều bảng trong MỘT transaction: lỗi giữa chừng thì rollback, không còn dữ liệu dở dang.
+//   - Server tự tính formHash, trả tham số gọi contract.
+// CÒN THIẾU, GĐ3 sẽ sửa:
+//   - Ai đăng nhập cũng xem được MỌI nhiệm vụ chỉ cần biết id (lỗ hổng IDOR).
+//   - GET trả keyWrap của mọi thành viên, đáng lẽ chỉ của người gọi.
 import { Router } from 'express';
-import { ROLE, TASK_STATUS, ZERO_HASH } from '@taskledger/shared';
+import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler, httpError } from '../auth/index.js';
-import { query } from '../db/pool.js';
+import { withTransaction } from '../db/pool.js';
+import { insertTask, insertTaskMember, findTaskById, findTaskMembers } from '../db/tasks.js';
+import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
+import { findTaskMemberCandidate } from '../db/users.js';
+import { createTaskSchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
 
@@ -44,84 +48,167 @@ function toTaskResponse(taskRow) {
     classification: taskRow.classification,
     encTitle: taskRow.enc_title, // bản mã, server không đọc được
     encDescription: taskRow.enc_description,
+    formHash: taskRow.form_hash,
     deadline: taskRow.deadline,
     status: taskRow.status,
     createdAt: taskRow.created_at,
   };
 }
 
-// ---------- POST /tasks: Lãnh đạo tạo nhiệm vụ ----------
-//
-// Body (bản thô):
-// {
-//   id,              UUID do TRÌNH DUYỆT sinh, không phải server. Vì sao: khóa nhiệm vụ được bọc
-//                    kèm taskId ngay trong trình duyệt, TRƯỚC khi gửi lên đây (M05-R01).
-//   classification,  cấp mật 1 (Mật), 2 (Tối mật), 3 (Tuyệt mật)
-//   encTitle, encDescription,   bản mã { ct, iv }
-//   deadline,        thời điểm hết hạn, dạng chuỗi ISO
-//   submitterId,     người nộp bài, phải là một trong các thành viên
-//   leaderKeyWrap,   khóa nhiệm vụ bọc cho chính Lãnh đạo, để Lãnh đạo mở lại được
-//   members: [{ userId, keyWrap }]   khóa nhiệm vụ bọc riêng cho từng thành viên
-// }
+const nowInSeconds = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Kiểm tra TỪNG thành viên trong database (R-ACL-03: "server kiểm tra lại, không tin trình
+ * duyệt"). Trình duyệt chỉ gửi userId; vai trò, cấp mật, ví phải lấy từ database, vì đó là dữ liệu
+ * do Quản trị viên quản lý, người dùng không sửa được.
+ *
+ * Một người được làm thành viên khi:
+ *   - là Nhân viên (STAFF) đang hoạt động (ACTIVE): không giao việc cho tài khoản bị khóa, vô hiệu;
+ *   - đã liên kết ví: mọi hành động trên nhiệm vụ là giao dịch blockchain ký bằng ví (US-04);
+ *   - có cấp mật >= cấp mật nhiệm vụ (R-ACL-01): người cấp Mật không được thấy việc Tuyệt mật.
+ *
+ * @returns {Promise<Map<string, string>>} userId -> địa chỉ ví, dùng để tính formHash
+ */
+async function checkTaskMembers(members, classification) {
+  const walletByUserId = new Map();
+
+  for (const [index, member] of members.entries()) {
+    const memberNumber = index + 1; // báo lỗi theo số thứ tự người dùng nhìn thấy: 1, 2, 3...
+    const candidate = await findTaskMemberCandidate(member.userId);
+
+    if (!candidate || candidate.role !== ROLE.STAFF || candidate.status !== 'ACTIVE') {
+      throw httpError(
+        400,
+        'INVALID_MEMBER',
+        `Thành viên thứ ${memberNumber} không phải nhân viên đang hoạt động.`,
+      );
+    }
+    if (!candidate.wallet_address) {
+      throw httpError(400, 'INVALID_MEMBER', `Thành viên thứ ${memberNumber} chưa liên kết ví.`);
+    }
+    if (candidate.clearance < classification) {
+      throw httpError(400, 'INVALID_MEMBER', `Thành viên thứ ${memberNumber} không đủ cấp mật.`);
+    }
+    walletByUserId.set(member.userId, candidate.wallet_address);
+  }
+
+  return walletByUserId;
+}
+
+// ---------- POST /tasks: Lãnh đạo tạo nhiệm vụ (M05-R04) ----------
 //
 // Chỉ Lãnh đạo được giao nhiệm vụ (bảng phân quyền mục 2). Nhân viên, Quản trị viên nhận 403.
 tasksRouter.post(
   '/',
   requireRole(ROLE.LEADER),
   asyncHandler(async (req, res) => {
-    const {
-      id: taskId,
-      classification,
-      encTitle,
-      encDescription,
-      deadline,
-      submitterId,
-      leaderKeyWrap,
-      members,
-    } = req.body ?? {};
+    // Bước 1: kiểm tra hình thức của body (kiểu dữ liệu, kích thước, quan hệ giữa các trường).
+    // Sai thì zod ném ZodError, errorHandler của M02 đổi thành 400 VALIDATION.
+    const taskInput = createTaskSchema.parse(req.body);
+    const leader = req.user; // lấy từ PHIÊN đăng nhập, không lấy từ body: không ai mạo danh được
 
-    // Kiểm tra TỐI THIỂU để không ghi rác vào database. GĐ2 thay bằng schema zod đầy đủ.
-    if (!taskId || !encTitle || !encDescription || !deadline || !submitterId || !leaderKeyWrap) {
-      throw httpError(400, 'VALIDATION', 'Thiếu thông tin nhiệm vụ.');
+    // Bước 2: kiểm tra các điều kiện phụ thuộc người gọi và thời điểm hiện tại.
+    if (!leader.wallet) {
+      // Lãnh đạo phải ký giao dịch createTask bằng ví; chưa có ví thì tạo xong cũng không lên chain được.
+      throw httpError(400, 'WALLET_REQUIRED', 'Bạn cần liên kết ví trước khi giao nhiệm vụ.');
     }
-    if (!Array.isArray(members) || members.length === 0) {
-      throw httpError(400, 'VALIDATION', 'Nhiệm vụ phải có ít nhất một thành viên.');
+    if (taskInput.classification > leader.clearance) {
+      // R-ACL-02: Lãnh đạo cấp Mật không được tạo việc Tuyệt mật, nếu không sẽ "tự nâng quyền" mình.
+      throw httpError(400, 'CLASSIFICATION_TOO_HIGH', 'Cấp mật nhiệm vụ không được cao hơn cấp mật của bạn.');
     }
-
-    const leaderId = req.user.id; // lấy từ PHIÊN đăng nhập, không lấy từ body: không ai mạo danh được
-
-    // Nhiệm vụ mới luôn ở trạng thái PENDING_CHAIN ("chờ blockchain xác nhận"). Vì sao không phải
-    // ASSIGNED ngay: blockchain là nguồn sự thật (BR-09). Chỉ khi giao dịch createTask trên chain
-    // thành công thì trạng thái mới được chuyển sang ASSIGNED (GĐ6).
-    await query(
-      `INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description,
-                          form_hash, leader_key_wrap, deadline, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        taskId,
-        leaderId,
-        submitterId,
-        classification,
-        JSON.stringify(encTitle), // cột JSON nhận chuỗi JSON
-        JSON.stringify(encDescription),
-        ZERO_HASH, // TẠM THỜI: GĐ2 sẽ tính formHash thật theo mục 8
-        JSON.stringify(leaderKeyWrap),
-        new Date(deadline),
-        TASK_STATUS.PENDING_CHAIN,
-      ],
-    );
-
-    // Mỗi thành viên một dòng trong task_members, kèm khóa nhiệm vụ đã bọc RIÊNG cho người đó
-    // (bọc bằng khóa công khai của họ), nên mỗi người chỉ mở được bằng khóa bí mật của chính mình.
-    for (const member of members) {
-      await query('INSERT INTO task_members (task_id, user_id, key_wrap) VALUES (?, ?, ?)', [
-        taskId,
-        member.userId,
-        JSON.stringify(member.keyWrap),
-      ]);
+    if (taskInput.deadline < nowInSeconds() + MIN_DEADLINE_AHEAD_SECONDS) {
+      throw httpError(400, 'DEADLINE_TOO_SOON', 'Hạn chót phải cách hiện tại ít nhất 1 giờ.');
     }
 
-    res.status(201).json({ id: taskId, status: TASK_STATUS.PENDING_CHAIN });
+    // Bước 3: kiểm tra thành viên trong database. Thành viên thứ 3 sai thì dừng ở đây, CHƯA ghi gì.
+    const walletByUserId = await checkTaskMembers(taskInput.members, taskInput.classification);
+
+    // Bước 4: ghi vào database trong MỘT transaction.
+    // Vì sao cần transaction: tạo một nhiệm vụ là ghi vào 3 bảng (tasks, task_members, attachments).
+    // Nếu lệnh thứ 2 lỗi (mất kết nối, vi phạm khóa ngoại...) mà không có transaction thì lệnh thứ
+    // nhất vẫn còn đó: một nhiệm vụ "mồ côi" không có thành viên. Có transaction thì hoặc TẤT CẢ
+    // được ghi, hoặc KHÔNG GÌ được ghi (rollback), không có trạng thái nửa vời.
+    let formHash;
+    try {
+      formHash = await withTransaction(async connection => {
+        // 4a. Khóa và kiểm tra file đính kèm: phải của chính Lãnh đạo và chưa thuộc nhiệm vụ nào.
+        const attachmentHashes = [];
+        for (const attachmentId of taskInput.attachmentIds) {
+          const attachment = await lockUnusedTaskFormAttachment(connection, {
+            attachmentId,
+            ownerId: leader.id,
+          });
+          if (!attachment) {
+            // Ném lỗi trong transaction -> withTransaction tự rollback.
+            throw httpError(400, 'INVALID_ATTACHMENT', 'File đính kèm không hợp lệ hoặc đã được dùng.');
+          }
+          attachmentHashes.push(attachment.sha256);
+        }
+
+        // 4b. Tự tính formHash (mục 8). Vì sao server tự tính, không nhận hash từ trình duyệt:
+        // nếu nhận, kẻ gian gửi hash của nội dung A kèm bản mã của nội dung B; blockchain ghi hash
+        // A, database lưu B, và không ai phát hiện. Server tính từ chính bản mã nó lưu thì hash
+        // trên chain luôn khớp với thứ đang nằm trong database.
+        const computedFormHash = await computeFormHash({
+          encTitle: taskInput.encTitle,
+          encDescription: taskInput.encDescription,
+          attachmentHashes,
+          classification: taskInput.classification,
+          deadlineSeconds: taskInput.deadline,
+          memberWallets: [...walletByUserId.values()],
+          submitterWallet: walletByUserId.get(taskInput.submitterId),
+        });
+
+        // 4c. Ghi nhiệm vụ, thành viên, rồi gắn file vào nhiệm vụ.
+        await insertTask(connection, {
+          id: taskInput.id,
+          leaderId: leader.id,
+          submitterId: taskInput.submitterId,
+          classification: taskInput.classification,
+          encTitle: taskInput.encTitle,
+          encDescription: taskInput.encDescription,
+          formHash: computedFormHash,
+          leaderKeyWrap: taskInput.leaderKeyWrap,
+          deadline: new Date(taskInput.deadline * 1000), // giây -> mili giây cho đối tượng Date
+        });
+        for (const member of taskInput.members) {
+          await insertTaskMember(connection, {
+            taskId: taskInput.id,
+            userId: member.userId,
+            keyWrap: member.keyWrap,
+          });
+        }
+        for (const attachmentId of taskInput.attachmentIds) {
+          await attachToTask(connection, { attachmentId, taskId: taskInput.id });
+        }
+
+        return computedFormHash;
+      });
+    } catch (error) {
+      // id do trình duyệt sinh nên có thể trùng (gửi lại 2 lần, hoặc cố ý đoán id của nhiệm vụ
+      // khác). Khóa chính của bảng tasks chặn lại; báo 409 thay vì lỗi 500 khó hiểu.
+      if (error.code === 'ER_DUP_ENTRY') {
+        throw httpError(409, 'TASK_ID_TAKEN', 'Mã nhiệm vụ đã tồn tại.');
+      }
+      throw error;
+    }
+
+    // Bước 5: trả tham số để trình duyệt gọi createTask(formHash, classification, members,
+    // submitter, deadline) trên contract qua MetaMask. Trạng thái vẫn là PENDING_CHAIN; chỉ khi
+    // giao dịch thành công thì mới thành ASSIGNED (GĐ6, BR-09).
+    const memberWallets = [...walletByUserId.values()].map(wallet => wallet.toLowerCase()).sort();
+    res.status(201).json({
+      id: taskInput.id,
+      status: TASK_STATUS.PENDING_CHAIN,
+      formHash,
+      createTaskArgs: {
+        formHash,
+        classification: taskInput.classification,
+        members: memberWallets,
+        submitter: walletByUserId.get(taskInput.submitterId).toLowerCase(),
+        deadline: taskInput.deadline,
+      },
+    });
   }),
 );
 
@@ -131,17 +218,14 @@ tasksRouter.get(
   asyncHandler(async (req, res) => {
     const taskId = req.params.id;
 
-    // Dấu ? : giá trị taskId được gửi RIÊNG cho MySQL, không ghép vào câu lệnh, nên chuỗi kiểu
-    // "' OR 1=1 --" chỉ là một id lạ, không thành lệnh SQL (chống SQL injection, M05-R13).
-    const taskRows = await query('SELECT * FROM tasks WHERE id = ?', [taskId]);
-    const taskRow = taskRows[0];
+    const taskRow = await findTaskById(taskId);
     if (!taskRow) {
       throw httpError(404, 'NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
     }
 
-    // GĐ1 CHƯA KIỂM TRA QUYỀN: ai đăng nhập cũng đọc được nhiệm vụ này (lỗ hổng IDOR). GĐ3 thêm
+    // VẪN CHƯA KIỂM TRA QUYỀN: ai đăng nhập cũng đọc được nhiệm vụ này (lỗ hổng IDOR). GĐ3 thêm
     // policy.js: không có quyền thì trả 404 như thể nhiệm vụ không tồn tại.
-    const memberRows = await query('SELECT user_id, key_wrap FROM task_members WHERE task_id = ?', [taskId]);
+    const memberRows = await findTaskMembers(taskId);
 
     res.json({
       ...toTaskResponse(taskRow),

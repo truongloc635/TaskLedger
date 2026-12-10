@@ -117,10 +117,10 @@ test('2fa/setup thiếu token CSRF: 403, không ghi bí mật vào DB', { skip }
 
 test('route chưa tồn tại cũng bị kiểm CSRF trước (403, không phải 404): csrf đứng trước mọi router', async () => {
   for (const method of ['post', 'put', 'patch', 'delete']) {
-    const res = await request(app)[method]('/api/v1/tasks/123').expect(403);
+    const res = await request(app)[method]('/api/v1/khong-ton-tai/123').expect(403);
     assert.equal(res.body.error.code, 'CSRF_INVALID');
   }
-  await request(app).get('/api/v1/tasks/123').expect(404); // GET không kiểm
+  await request(app).get('/api/v1/khong-ton-tai/123').expect(404); // GET không kiểm
 });
 
 test(
