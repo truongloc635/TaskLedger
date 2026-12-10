@@ -150,21 +150,64 @@ test('sai với username không tồn tại không làm lỗi server', { skip },
 });
 
 // ---------- Đoán song song (rà soát sau GĐ9) ----------
+//
+// Tình huống cần chặn: kẻ tấn công gửi hàng loạt lần đoán song song. Lần đoán trúng qua được bước kiểm
+// khóa ở đầu request (lúc đó chưa khóa), rồi trong lúc nó chạy argon2 thì một lần sai khác làm tài
+// khoản bị khóa. Bước kiểm lại khóa SAU argon2 (recheckLock) phải chặn nó.
+//
+// Bản cũ của test này gửi 30 lần sai cùng lúc rồi 30 ms sau gửi lần đúng, và GIẢ ĐỊNH lần đúng luôn
+// tới sau lần sai thứ 5. Giả định đó không được bảo đảm (phụ thuộc thứ tự argon2 chạy trên 4 luồng và
+// tốc độ database): khoảng 2/10 lần lần đúng tới trước, được nhận ĐÚNG theo thiết kế, và test báo đỏ
+// oan. Bản này tự tạo đúng thời điểm "khóa đang được ghi" nên kết quả luôn như nhau.
 
 test(
-  'đoán mật khẩu song song từ nhiều IP: tài khoản khóa giữa chừng thì mật khẩu đúng cũng bị từ chối',
+  'đoán trúng đúng lúc lần sai thứ 5 đang ghi: kiểm lại khóa sau argon2 chặn được (423)',
   { skip },
   async () => {
     const u = await newUser();
-    // 30 lần sai gửi cùng lúc (testApp cho mỗi request một IP khác, như kẻ tấn công có nhiều máy).
-    // argon2 chạy trên 4 luồng nên các request xếp hàng; lần đoán đúng gửi sau cùng, xong argon2
-    // khi tài khoản đã bị khóa bởi các lần sai trước đó.
-    const guesses = Array.from({ length: 30 }, () => wrong(u));
-    await new Promise(r => setTimeout(r, 30));
-    const correct = login(u, PASSWORD);
-    const results = await Promise.all([...guesses, correct]);
-    const last = results.at(-1);
-    assert.equal(last.status, 423, `mật khẩu đúng phải bị chặn vì tài khoản đã khóa, nhận ${last.status}`);
+    // Giả làm request sai thứ 5 ĐANG ghi khóa: giữ khóa dòng user trong một transaction chưa commit.
+    // SELECT thường của bước kiểm đầu không bị chặn và chỉ thấy dữ liệu đã commit (chưa khóa).
+    const lockingConnection = await pool.getConnection();
+    try {
+      await lockingConnection.beginTransaction();
+      await lockingConnection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [u.id]);
+
+      // .then() để request ĐI NGAY: request của supertest chỉ thực sự được gửi khi có người await hoặc
+      // gọi .then(). Không có dòng này thì request đi sau khi khóa đã commit, bị chặn ở bước kiểm đầu,
+      // và test không còn kiểm bước kiểm lại sau argon2 nữa.
+      const correctGuess = login(u, PASSWORD).then(response => response);
+      await new Promise(resolve => setTimeout(resolve, 300)); // request đã qua bước kiểm đầu, đang chạy argon2
+      await lockingConnection.execute(
+        'UPDATE users SET failed_login_count = 0, lock_count = 1, lock_until = ? WHERE id = ?',
+        [new Date(Date.now() + 15 * 60 * 1000), u.id],
+      );
+      await lockingConnection.commit();
+
+      const response = await correctGuess;
+      assert.equal(
+        response.status,
+        423,
+        `mật khẩu đúng phải bị chặn vì tài khoản đã khóa, nhận ${response.status}`,
+      );
+    } finally {
+      lockingConnection.release();
+    }
+  },
+);
+
+test(
+  'đoán song song 30 lần sai từ nhiều IP: tài khoản bị khóa, lần sai sau đó nhận 423',
+  { skip },
+  async () => {
+    const u = await newUser();
+    // Mỗi request một IP khác (testApp), như kẻ tấn công có nhiều máy để né giới hạn theo IP.
+    const results = await Promise.all(Array.from({ length: 30 }, () => wrong(u)));
+
     assert.equal(results.filter(r => r.status === 200).length, 0);
+    assert.ok(
+      results.some(r => r.status === 423),
+      'phải có lần sai bị chặn vì tài khoản đã khóa',
+    );
+    assert.ok(lockState((await query('SELECT status, lock_until FROM users WHERE id = ?', [u.id]))[0]));
   },
 );
