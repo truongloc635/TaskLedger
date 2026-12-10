@@ -47,6 +47,96 @@ export async function findTaskById(taskId) {
   return taskRows[0] || null;
 }
 
-export async function findTaskMembers(taskId) {
-  return query('SELECT user_id, key_wrap FROM task_members WHERE task_id = ?', [taskId]);
+/**
+ * Nhiệm vụ kèm danh sách id thành viên: đúng dạng dữ liệu mà policy.js cần để quyết định quyền.
+ * Trả null nếu không có nhiệm vụ.
+ */
+export async function findTaskForPolicy(taskId) {
+  const task = await findTaskById(taskId);
+  if (!task) return null;
+  const memberRows = await query('SELECT user_id FROM task_members WHERE task_id = ?', [taskId]);
+  task.memberIds = memberRows.map(memberRow => memberRow.user_id);
+  return task;
+}
+
+/**
+ * Khóa nhiệm vụ đã bọc cho ĐÚNG MỘT người. Vì sao không trả keyWrap của cả nhóm (GĐ1, GĐ2 trả hết):
+ * mỗi keyWrap chỉ người đó mở được, nên lộ ra chưa làm mất bí mật ngay. Nhưng đó là dữ liệu của
+ * người khác, người gọi không cần. Nguyên tắc "quyền tối thiểu": chỉ đưa đúng thứ người gọi cần.
+ */
+export async function findMemberKeyWrap(taskId, userId) {
+  const memberRows = await query('SELECT key_wrap FROM task_members WHERE task_id = ? AND user_id = ?', [
+    taskId,
+    userId,
+  ]);
+  return memberRows[0]?.key_wrap ?? null;
+}
+
+/** Các phản hồi "không thực hiện được" (T3), cũ trước mới sau. Lý do vẫn là bản mã. */
+export async function findTaskFeedbacks(taskId) {
+  return query(
+    'SELECT id, user_id, enc_reason, reason_hash, created_at FROM task_feedbacks WHERE task_id = ? ORDER BY created_at, id',
+    [taskId],
+  );
+}
+
+// ---------- Danh sách nhiệm vụ có phân trang (M05-R05) ----------
+
+export const TASK_PAGE_SIZE = 20;
+
+// Các cột cho màn hình danh sách. Không lấy mô tả (có thể tới 8 KB mỗi nhiệm vụ): danh sách chỉ hiện
+// tiêu đề, mô tả xem ở trang chi tiết. key_wrap là khóa của CHÍNH người xem, để trình duyệt giải mã
+// được tiêu đề.
+const LIST_COLUMNS =
+  'tasks.id, tasks.enc_title, tasks.status, tasks.classification, tasks.deadline, tasks.created_at, tasks.closed_at, tasks.has_feedback, tasks.rework_count';
+
+/** mysql2 (execute) yêu cầu LIMIT, OFFSET truyền dạng chuỗi. */
+const pagingParams = page => [String(TASK_PAGE_SIZE), String((page - 1) * TASK_PAGE_SIZE)];
+
+/**
+ * Nhiệm vụ của một Lãnh đạo: chỉ những việc DO NGƯỜI ĐÓ TẠO (R-ACL-02).
+ * Lọc trạng thái kiểu (? IS NULL OR status = ?): truyền null là bỏ lọc. Câu SQL luôn cố định, không
+ * phải ghép thêm "AND status = ..." tùy trường hợp, nên không có chỗ nào để chèn SQL.
+ */
+export async function listTasksForLeader({ leaderId, status, page }) {
+  const whereClause = 'WHERE tasks.leader_id = ? AND (? IS NULL OR tasks.status = ?)';
+  const filterParams = [leaderId, status, status];
+  const [taskRows, [{ total }]] = await Promise.all([
+    query(
+      'SELECT ' +
+        LIST_COLUMNS +
+        ', tasks.leader_key_wrap AS key_wrap FROM tasks ' +
+        whereClause +
+        ' ORDER BY tasks.created_at DESC, tasks.id LIMIT ? OFFSET ?',
+      [...filterParams, ...pagingParams(page)],
+    ),
+    query('SELECT COUNT(*) AS total FROM tasks ' + whereClause, filterParams),
+  ]);
+  return { taskRows, total: Number(total) };
+}
+
+/**
+ * Nhiệm vụ của một Nhân viên: cùng điều kiện với canViewTask trong policy.js, viết lại bằng SQL
+ * để database lọc giúp (không thể tải mọi nhiệm vụ lên rồi lọc bằng JavaScript):
+ *   - JOIN task_members theo user_id: là thành viên;
+ *   - classification <= cấp mật của người xem;
+ *   - không lấy nhiệm vụ PENDING_CHAIN.
+ */
+export async function listTasksForStaff({ userId, clearance, status, page }) {
+  const fromClause =
+    'FROM tasks JOIN task_members ON task_members.task_id = tasks.id AND task_members.user_id = ? ' +
+    "WHERE tasks.classification <= ? AND tasks.status <> 'PENDING_CHAIN' AND (? IS NULL OR tasks.status = ?)";
+  const filterParams = [userId, clearance, status, status];
+  const [taskRows, [{ total }]] = await Promise.all([
+    query(
+      'SELECT ' +
+        LIST_COLUMNS +
+        ', task_members.key_wrap AS key_wrap ' +
+        fromClause +
+        ' ORDER BY tasks.created_at DESC, tasks.id LIMIT ? OFFSET ?',
+      [...filterParams, ...pagingParams(page)],
+    ),
+    query('SELECT COUNT(*) AS total ' + fromClause, filterParams),
+  ]);
+  return { taskRows, total: Number(total) };
 }

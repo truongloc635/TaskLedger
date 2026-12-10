@@ -98,3 +98,15 @@ export const createTaskSchema = z
   .refine(body => new Set(body.attachmentIds).size === body.attachmentIds.length, {
     message: 'File đính kèm bị lặp',
   });
+
+// ---------- GET /tasks?status=&page= ----------
+
+// Tham số trên URL luôn là CHUỖI ("2"), nên dùng z.coerce để đổi sang số trước khi kiểm tra.
+export const listTasksQuerySchema = z
+  .object({
+    status: z
+      .enum(['PENDING_CHAIN', 'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED', 'CANCELLED'])
+      .optional(),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+  })
+  .strict();

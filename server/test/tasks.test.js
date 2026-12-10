@@ -144,8 +144,8 @@ test('Đọc lại nhiệm vụ vừa tạo: đủ bản mã và thành viên', 
   assert.equal(response.status, 200);
   assert.equal(response.body.leaderId, leaderUser.id); // lấy từ phiên, không phải từ body
   assert.deepEqual(response.body.encTitle, taskBody.encTitle); // lưu nguyên bản mã
-  assert.equal(response.body.members.length, 1);
-  assert.equal(response.body.members[0].userId, staffUser.id);
+  assert.deepEqual(response.body.memberIds, [staffUser.id]);
+  assert.deepEqual(response.body.keyWrap, taskBody.leaderKeyWrap); // khóa của chính Lãnh đạo
 });
 
 test('Nhân viên không được tạo nhiệm vụ: 403', { skip }, async () => {
@@ -325,3 +325,172 @@ test('Gửi trùng id nhiệm vụ: 409', { skip }, async () => {
   assert.equal(duplicateResponse.status, 409);
   assert.equal(duplicateResponse.body.error.code, 'TASK_ID_TAKEN');
 });
+
+// ---------- GĐ3: phân quyền, chống IDOR, danh sách ----------
+
+/**
+ * Giả lập blockchain đã xác nhận giao dịch: đổi trạng thái thẳng trong database.
+ * GĐ6 mới có applyChainEvent làm việc này đúng cách; test GĐ3 chỉ cần nhiệm vụ ở trạng thái mong muốn.
+ */
+async function setTaskStatus(taskId, status) {
+  const closedAt = ['COMPLETED', 'CANCELLED'].includes(status) ? new Date() : null;
+  await query('UPDATE tasks SET status = ?, closed_at = ? WHERE id = ?', [status, closedAt, taskId]);
+}
+
+/** Lãnh đạo tạo một nhiệm vụ cấp mật 2, đã được chain xác nhận (ASSIGNED). */
+async function createAssignedTask() {
+  const leaderUser = await createLeader();
+  const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 3 })];
+  const taskBody = buildTaskBody({ staffUsers, classification: 2 });
+  assert.equal((await postTask(leaderUser, taskBody)).status, 201);
+  await setTaskStatus(taskBody.id, 'ASSIGNED');
+  return { leaderUser, staffUsers, taskBody };
+}
+
+const listTasks = (user, queryString = '') =>
+  request(app).get(`/api/v1/tasks${queryString}`).set('Cookie', user.cookie);
+
+test('Thành viên xem chi tiết: chỉ nhận keyWrap của chính mình, có ghi TASK_OPENED', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const [firstStaff] = staffUsers;
+
+  const response = await getTask(firstStaff, taskBody.id);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.keyWrap, taskBody.members[0].keyWrap);
+  assert.equal(response.body.members, undefined); // không còn danh sách keyWrap của cả nhóm
+  const logRows = await query("SELECT target FROM access_logs WHERE user_id = ? AND event = 'TASK_OPENED'", [
+    firstStaff.id,
+  ]);
+  assert.deepEqual(
+    logRows.map(logRow => logRow.target),
+    [taskBody.id],
+  );
+});
+
+test(
+  'Nghiệm thu 1 (IDOR): người không có quyền nhận 404 giống hệt nhiệm vụ không tồn tại',
+  { skip },
+  async () => {
+    const { taskBody } = await createAssignedTask();
+    const outsiders = {
+      'Nhân viên không được giao': await createTestUser({ clearance: 3 }),
+      'Lãnh đạo khác': await createLeader(),
+      'Quản trị viên': await createTestUser({ role: 'ADMIN', clearance: null }),
+    };
+    const notFoundResponse = await getTask(outsiders['Lãnh đạo khác'], randomUUID());
+
+    for (const [caseName, outsider] of Object.entries(outsiders)) {
+      const response = await getTask(outsider, taskBody.id);
+      assert.equal(response.status, 404, caseName);
+      assert.deepEqual(response.body, notFoundResponse.body, caseName); // không phân biệt được
+    }
+  },
+);
+
+test('Nghiệm thu 2: thành viên bị hạ cấp mật thì không còn thấy nhiệm vụ', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const [firstStaff] = staffUsers;
+  await query('UPDATE users SET clearance = 1 WHERE id = ?', [firstStaff.id]);
+
+  assert.equal((await getTask(firstStaff, taskBody.id)).status, 404);
+  assert.equal((await listTasks(firstStaff)).body.total, 0);
+});
+
+test('id sai định dạng (thử SQL injection): 404', { skip }, async () => {
+  const leaderUser = await createLeader();
+
+  const response = await getTask(leaderUser, encodeURIComponent("' OR '1'='1"));
+
+  assert.equal(response.status, 404);
+});
+
+test('Danh sách: mỗi người chỉ thấy nhiệm vụ của mình, kèm keyWrap của mình', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  const outsiderStaff = await createTestUser({ clearance: 3 });
+
+  const leaderList = await listTasks(leaderUser);
+  const staffList = await listTasks(staffUsers[1]);
+  const outsiderList = await listTasks(outsiderStaff);
+
+  assert.deepEqual(
+    leaderList.body.items.map(item => item.id),
+    [taskBody.id],
+  );
+  assert.deepEqual(leaderList.body.items[0].keyWrap, taskBody.leaderKeyWrap);
+  assert.deepEqual(
+    staffList.body.items.map(item => item.id),
+    [taskBody.id],
+  );
+  assert.deepEqual(staffList.body.items[0].keyWrap, taskBody.members[1].keyWrap);
+  assert.equal(outsiderList.body.total, 0);
+});
+
+test('Danh sách: Nhân viên không thấy nhiệm vụ đang chờ chain, Lãnh đạo thì thấy', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+  await postTask(leaderUser, buildTaskBody({ staffUsers: [staffUser] })); // vẫn PENDING_CHAIN
+
+  assert.equal((await listTasks(leaderUser)).body.total, 1);
+  assert.equal((await listTasks(staffUser)).body.total, 0);
+});
+
+test('Danh sách: lọc theo trạng thái và phân trang 20 nhiệm vụ', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+  const createdIds = [];
+  for (let taskNumber = 0; taskNumber < 21; taskNumber++) {
+    const taskBody = buildTaskBody({ staffUsers: [staffUser] });
+    await postTask(leaderUser, taskBody);
+    createdIds.push(taskBody.id);
+  }
+  await setTaskStatus(createdIds[0], 'ASSIGNED');
+
+  const firstPage = await listTasks(leaderUser);
+  const secondPage = await listTasks(leaderUser, '?page=2');
+  const assignedOnly = await listTasks(leaderUser, '?status=ASSIGNED');
+
+  assert.equal(firstPage.body.total, 21);
+  assert.equal(firstPage.body.items.length, 20);
+  assert.equal(secondPage.body.items.length, 1);
+  assert.deepEqual(
+    assignedOnly.body.items.map(item => item.id),
+    [createdIds[0]],
+  );
+  assert.equal((await listTasks(leaderUser, '?status=KHONG_CO')).status, 400);
+});
+
+test('Quản trị viên gọi danh sách nhiệm vụ: 403', { skip }, async () => {
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+
+  assert.equal((await listTasks(adminUser)).status, 403);
+});
+
+test(
+  'BR-07: nhiệm vụ đã kết thúc, Nhân viên chỉ thấy tiêu đề, trạng thái, ngày kết thúc',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    await setTaskStatus(taskBody.id, 'COMPLETED');
+
+    const staffDetail = await getTask(staffUsers[0], taskBody.id);
+    const staffList = await listTasks(staffUsers[0]);
+    const leaderDetail = await getTask(leaderUser, taskBody.id);
+
+    assert.deepEqual(Object.keys(staffDetail.body).sort(), [
+      'closedAt',
+      'encTitle',
+      'id',
+      'keyWrap',
+      'status',
+    ]);
+    assert.deepEqual(Object.keys(staffList.body.items[0]).sort(), [
+      'closedAt',
+      'encTitle',
+      'id',
+      'keyWrap',
+      'status',
+    ]);
+    assert.ok(leaderDetail.body.encDescription); // Lãnh đạo vẫn có đủ trong kho của mình
+  },
+);

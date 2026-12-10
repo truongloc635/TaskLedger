@@ -12,22 +12,30 @@
 //
 // ===== Tiến độ theo giai đoạn =====
 // GĐ1: bản thô, tạo và xem được nhiệm vụ.
-// GĐ2 (bản này) đã vá:
-//   - SQL chuyển sang db/tasks.js, db/attachments.js.
-//   - Kiểm tra body bằng schema zod (tasks/schemas.js) và kiểm tra thành viên trong database.
-//   - Ghi nhiều bảng trong MỘT transaction: lỗi giữa chừng thì rollback, không còn dữ liệu dở dang.
-//   - Server tự tính formHash, trả tham số gọi contract.
-// CÒN THIẾU, GĐ3 sẽ sửa:
-//   - Ai đăng nhập cũng xem được MỌI nhiệm vụ chỉ cần biết id (lỗ hổng IDOR).
-//   - GET trả keyWrap của mọi thành viên, đáng lẽ chỉ của người gọi.
+// GĐ2: tách SQL sang db/, kiểm tra body bằng zod, transaction, server tự tính formHash.
+// GĐ3 (bản này) đã vá lỗ hổng IDOR:
+//   - Mọi quyền xem đi qua policy.js. Không có quyền thì trả 404 y như nhiệm vụ không tồn tại.
+//   - Chỉ trả keyWrap của chính người gọi.
+//   - Thêm GET /tasks có danh sách và phân trang; nhiệm vụ đã kết thúc thì Nhân viên chỉ thấy bản tóm tắt.
+//   - Mở chi tiết nhiệm vụ thì ghi nhật ký TASK_OPENED.
 import { Router } from 'express';
-import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
-import { requireAuth, requireRole, asyncHandler, httpError } from '../auth/index.js';
+import { ROLE, TASK_STATUS, computeFormHash, isUuidV4 } from '@taskledger/shared';
+import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
 import { withTransaction } from '../db/pool.js';
-import { insertTask, insertTaskMember, findTaskById, findTaskMembers } from '../db/tasks.js';
+import {
+  insertTask,
+  insertTaskMember,
+  findTaskForPolicy,
+  findMemberKeyWrap,
+  findTaskFeedbacks,
+  listTasksForLeader,
+  listTasksForStaff,
+  TASK_PAGE_SIZE,
+} from '../db/tasks.js';
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
 import { findTaskMemberCandidate } from '../db/users.js';
-import { createTaskSchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
+import { canViewTask, seesOnlyClosedSummary } from '../policy.js';
+import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
 
@@ -51,8 +59,56 @@ function toTaskResponse(taskRow) {
     formHash: taskRow.form_hash,
     deadline: taskRow.deadline,
     status: taskRow.status,
+    hasFeedback: Boolean(taskRow.has_feedback),
+    reworkCount: taskRow.rework_count,
     createdAt: taskRow.created_at,
+    closedAt: taskRow.closed_at,
   };
+}
+
+/**
+ * Bản TÓM TẮT cho Nhân viên khi nhiệm vụ đã kết thúc (BR-07): chỉ id, tiêu đề, trạng thái, ngày kết
+ * thúc. Không có mô tả, không có danh sách thành viên hay phản hồi. Viết thành hàm riêng thay vì
+ * "xóa bớt trường" khỏi bản đầy đủ: liệt kê thứ ĐƯỢC đưa ra an toàn hơn liệt kê thứ phải giấu,
+ * vì quên giấu một trường là lộ, còn quên đưa một trường thì chỉ thiếu.
+ */
+function toClosedSummaryResponse(taskRow) {
+  return {
+    id: taskRow.id,
+    encTitle: taskRow.enc_title,
+    status: taskRow.status,
+    closedAt: taskRow.closed_at,
+  };
+}
+
+/**
+ * Lỗi trả về khi KHÔNG ĐƯỢC XEM nhiệm vụ, và cũng chính là lỗi khi nhiệm vụ KHÔNG TỒN TẠI.
+ *
+ * Vì sao trả 404 mà không trả 403 "Không có quyền" (M05-R02): nếu trả 403, kẻ dò thử từng id sẽ
+ * phân biệt được "id này có nhiệm vụ, chỉ là tôi không được xem" (403) với "id này trống" (404).
+ * Như vậy là đã lộ thông tin: có một nhiệm vụ mật tồn tại, được tạo lúc nào... Trả CÙNG một lỗi cho
+ * cả hai trường hợp thì từ bên ngoài không phân biệt được.
+ */
+const taskNotFound = () => httpError(404, 'NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
+
+/**
+ * Lấy nhiệm vụ mà người gọi ĐƯỢC XEM; không được xem hoặc không tồn tại thì ném 404.
+ * Các API làm việc trên một nhiệm vụ cụ thể (xem, phản hồi, nộp bài ở GĐ5...) đều bắt đầu bằng hàm
+ * này, nên không API nào quên được bước kiểm quyền.
+ */
+async function loadVisibleTask(user, taskId) {
+  // id sai định dạng thì chắc chắn không có nhiệm vụ: trả 404 luôn, khỏi hỏi database.
+  if (!isUuidV4(taskId)) throw taskNotFound();
+
+  const task = await findTaskForPolicy(taskId);
+  if (!task || !canViewTask(user, task)) throw taskNotFound();
+  return task;
+}
+
+/** Khóa nhiệm vụ đã bọc cho chính người gọi: Lãnh đạo lấy ở bảng tasks, Nhân viên ở task_members. */
+async function findCallerKeyWrap(user, task) {
+  if (user.role === ROLE.LEADER) return task.leader_key_wrap;
+  return findMemberKeyWrap(task.id, user.id);
 }
 
 const nowInSeconds = () => Math.floor(Date.now() / 1000);
@@ -212,26 +268,77 @@ tasksRouter.post(
   }),
 );
 
-// ---------- GET /tasks/:id: xem một nhiệm vụ ----------
+// ---------- GET /tasks?status=&page=: danh sách nhiệm vụ (M05-R05) ----------
+//
+// Quản trị viên không có danh sách nhiệm vụ (R-ACL-06): chặn 403 ngay từ vai trò. Ở đây trả 403 được
+// vì câu trả lời "Quản trị viên không dùng chức năng này" không làm lộ nhiệm vụ cụ thể nào.
+tasksRouter.get(
+  '/',
+  requireRole(ROLE.LEADER, ROLE.STAFF),
+  asyncHandler(async (req, res) => {
+    const { status = null, page } = listTasksQuerySchema.parse(req.query);
+    const viewer = req.user;
+
+    // Lọc quyền bằng SQL ngay trong database: Lãnh đạo chỉ lấy việc mình tạo, Nhân viên chỉ lấy việc
+    // mình là thành viên và đủ cấp mật. Không bao giờ tải hết nhiệm vụ rồi mới lọc.
+    const { taskRows, total } =
+      viewer.role === ROLE.LEADER
+        ? await listTasksForLeader({ leaderId: viewer.id, status, page })
+        : await listTasksForStaff({ userId: viewer.id, clearance: viewer.clearance, status, page });
+
+    const items = taskRows.map(taskRow => {
+      const keyWrap = taskRow.key_wrap; // khóa của chính người xem, để giải mã tiêu đề
+      if (seesOnlyClosedSummary(viewer, taskRow)) {
+        return { ...toClosedSummaryResponse(taskRow), keyWrap };
+      }
+      return {
+        id: taskRow.id,
+        encTitle: taskRow.enc_title,
+        status: taskRow.status,
+        classification: taskRow.classification,
+        deadline: taskRow.deadline,
+        hasFeedback: Boolean(taskRow.has_feedback),
+        reworkCount: taskRow.rework_count,
+        createdAt: taskRow.created_at,
+        closedAt: taskRow.closed_at,
+        keyWrap,
+      };
+    });
+
+    res.json({ items, total, page, pageSize: TASK_PAGE_SIZE });
+  }),
+);
+
+// ---------- GET /tasks/:id: xem một nhiệm vụ (M05-R06) ----------
 tasksRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const taskId = req.params.id;
+    const viewer = req.user;
 
-    const taskRow = await findTaskById(taskId);
-    if (!taskRow) {
-      throw httpError(404, 'NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
+    // Bước 1: kiểm quyền. Không có quyền hay không tồn tại đều là 404 (xem taskNotFound ở trên).
+    const task = await loadVisibleTask(viewer, req.params.id);
+    const keyWrap = await findCallerKeyWrap(viewer, task);
+
+    // Bước 2: ghi nhật ký TRƯỚC khi trả dữ liệu. logAccess ghi đồng bộ (M02): ghi lỗi thì request
+    // lỗi, nên không có chuyện ai đó đọc được nhiệm vụ mật mà không để lại dấu vết.
+    await logAccess('TASK_OPENED', { userId: viewer.id, username: viewer.username, targetId: task.id }, req);
+
+    // Bước 3: trả dữ liệu theo đúng mức được xem.
+    if (seesOnlyClosedSummary(viewer, task)) {
+      return res.json({ ...toClosedSummaryResponse(task), keyWrap });
     }
 
-    // VẪN CHƯA KIỂM TRA QUYỀN: ai đăng nhập cũng đọc được nhiệm vụ này (lỗ hổng IDOR). GĐ3 thêm
-    // policy.js: không có quyền thì trả 404 như thể nhiệm vụ không tồn tại.
-    const memberRows = await findTaskMembers(taskId);
-
+    const feedbackRows = await findTaskFeedbacks(task.id);
     res.json({
-      ...toTaskResponse(taskRow),
-      members: memberRows.map(memberRow => ({
-        userId: memberRow.user_id,
-        keyWrap: memberRow.key_wrap, // GĐ3: chỉ trả keyWrap của chính người gọi
+      ...toTaskResponse(task),
+      memberIds: task.memberIds, // chỉ id thành viên, KHÔNG kèm keyWrap của họ
+      keyWrap,
+      feedbacks: feedbackRows.map(feedbackRow => ({
+        id: feedbackRow.id,
+        userId: feedbackRow.user_id,
+        encReason: feedbackRow.enc_reason, // bản mã bằng khóa nhiệm vụ
+        reasonHash: feedbackRow.reason_hash,
+        createdAt: feedbackRow.created_at,
       })),
     });
   }),
