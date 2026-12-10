@@ -1,9 +1,15 @@
 // Kiểm thử cách tính formHash (mục 8). Không cần database: chạy được ở mọi máy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeFormHash, computeReasonHash, computeSubmissionHash } from '../src/taskHashes.js';
+import { createHash } from 'node:crypto';
+import {
+  computeFormHash,
+  computeReasonHash,
+  computeSubmissionHash,
+  computeChatDigest,
+} from '../src/taskHashes.js';
 import { canonicalJson } from '../src/canonicalJson.js';
-import { sha256Hex } from '../src/hash.js';
+import { sha256Hex, ZERO_HASH } from '../src/hash.js';
 
 const WALLET_A = '0x' + 'a'.repeat(40);
 const WALLET_B = '0x' + 'b'.repeat(40);
@@ -80,4 +86,53 @@ test('formHash khớp file mẫu dùng chung với M06 (test/fixtures/formHash.j
   const { readFile } = await import('node:fs/promises');
   const fixture = JSON.parse(await readFile(new URL('./fixtures/formHash.json', import.meta.url), 'utf8'));
   assert.equal(await computeFormHash(fixture.input), fixture.expectedFormHash);
+});
+
+// ---------- chatDigest (M08 GĐ7, tiêu chí nghiệm thu 4) ----------
+
+/**
+ * Cách tính ĐỘC LẬP bằng node:crypto (không dùng lại code của computeChatDigest), đúng công thức mục 8:
+ * SHA-256 của chuỗi nối 32 byte SHA-256(ct + iv) của từng tin.
+ */
+function independentChatDigest(messages) {
+  const outerHash = createHash('sha256');
+  for (const { ct, iv } of messages)
+    outerHash.update(
+      createHash('sha256')
+        .update(ct + iv, 'utf8')
+        .digest(),
+    );
+  return '0x' + outerHash.digest('hex');
+}
+
+const sampleChat = [
+  { ct: 'q0n3cGF9yDxCvfr8n0Yj3KZ0n1lqvB7x', iv: 'AAECAwQFBgcICQoL' },
+  { ct: 'M2bJx0dQwq1m8m4Xc2l6uE0Z7f2Kp9tR', iv: 'DA0ODxAREhMUFRYX' },
+  { ct: 'ZmFrZS1jaXBoZXJ0ZXh0LXRoaXJkLW1zZw==', iv: 'GBkaGxwdHh8gISIj' },
+];
+
+test('chatDigest khớp cách tính độc lập bằng node:crypto', async () => {
+  assert.equal(await computeChatDigest(sampleChat), independentChatDigest(sampleChat));
+  assert.equal(
+    await computeChatDigest(sampleChat.slice(0, 1)),
+    independentChatDigest(sampleChat.slice(0, 1)),
+  );
+});
+
+test('chatDigest: không có tin nào thì bằng 32 byte 0', async () => {
+  assert.equal(await computeChatDigest([]), ZERO_HASH);
+});
+
+test('chatDigest đổi khi sửa một byte, đổi iv hay đổi thứ tự tin', async () => {
+  const original = await computeChatDigest(sampleChat);
+  const editedCt = sampleChat.map((message, index) =>
+    index === 1 ? { ...message, ct: message.ct.replace('M', 'N') } : message,
+  );
+  const editedIv = sampleChat.map((message, index) =>
+    index === 2 ? { ...message, iv: 'AAAAAAAAAAAAAAAA' } : message,
+  );
+  const reordered = [sampleChat[1], sampleChat[0], sampleChat[2]];
+  for (const changedChat of [editedCt, editedIv, reordered]) {
+    assert.notEqual(await computeChatDigest(changedChat), original);
+  }
 });

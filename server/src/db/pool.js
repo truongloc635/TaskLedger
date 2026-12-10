@@ -19,19 +19,38 @@ export async function query(sql, params = []) {
   return rows;
 }
 
+/**
+ * Chạy fn trong một transaction. Lỗi ở bất kỳ đâu thì ROLLBACK toàn bộ.
+ *
+ * conn.afterCommit(callback): hẹn một việc CHỈ chạy sau khi COMMIT thành công (M08 GĐ7). Dùng cho
+ * việc không hoàn tác được, như gửi tin realtime: gửi bên trong transaction mà sau đó rollback thì
+ * người dùng đã thấy một điều không xảy ra. Rollback thì các việc đã hẹn bị bỏ.
+ * Việc hẹn bị lỗi chỉ ghi log: dữ liệu đã commit rồi, không được báo "thất bại" sai sự thật.
+ */
 export async function withTransaction(fn) {
   const conn = await pool.getConnection();
+  const afterCommitCallbacks = [];
+  conn.afterCommit = callback => afterCommitCallbacks.push(callback);
+  let result;
   try {
     await conn.beginTransaction();
-    const result = await fn(conn);
+    result = await fn(conn);
     await conn.commit();
-    return result;
   } catch (err) {
     await conn.rollback();
     throw err;
   } finally {
+    delete conn.afterCommit; // kết nối quay về pool, lần mượn sau không được thấy hàm của lần này
     conn.release();
   }
+  for (const callback of afterCommitCallbacks) {
+    try {
+      await callback();
+    } catch (callbackError) {
+      console.error('Lỗi ở việc chạy sau COMMIT:', callbackError);
+    }
+  }
+  return result;
 }
 
 export async function ping() {

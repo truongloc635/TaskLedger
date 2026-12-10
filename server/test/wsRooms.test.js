@@ -52,3 +52,45 @@ test('Kết nối đã đóng thì bỏ qua, không làm hỏng việc gửi cho
   leaveAllRooms(closedSocket);
   leaveAllRooms(openSocket);
 });
+
+// ---------- Khóa phòng (GĐ7) ----------
+
+test('Khóa phòng: tự mở lại sau đúng 2 phút; khóa lại thì tính lại từ đầu', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { lockRoom, isRoomLocked, ROOM_LOCK_DURATION_MS } = await import('../src/ws/rooms.js');
+
+  lockRoom('task-lock');
+  t.mock.timers.tick(ROOM_LOCK_DURATION_MS - 1000);
+  assert.equal(isRoomLocked('task-lock'), true);
+
+  lockRoom('task-lock'); // Lãnh đạo bấm lấy dấu vân tay lần nữa
+  t.mock.timers.tick(ROOM_LOCK_DURATION_MS - 1000);
+  assert.equal(isRoomLocked('task-lock'), true);
+  t.mock.timers.tick(1000);
+  assert.equal(isRoomLocked('task-lock'), false);
+});
+
+test('Đóng phòng: mọi người nhận chat.purged rồi bị đưa ra khỏi phòng, khóa được gỡ', async () => {
+  const { lockRoom, isRoomLocked, closeRoom } = await import('../src/ws/rooms.js');
+  const [firstSocket, secondSocket] = [createFakeSocket(), createFakeSocket()];
+  joinRoom('task-close', firstSocket);
+  joinRoom('task-close', secondSocket);
+  lockRoom('task-close');
+
+  closeRoom('task-close');
+
+  for (const fakeSocket of [firstSocket, secondSocket]) {
+    assert.deepEqual(fakeSocket.sentMessages, [{ type: 'chat.purged', taskId: 'task-close' }]);
+    assert.equal(isInRoom('task-close', fakeSocket), false);
+  }
+  assert.equal(isRoomLocked('task-close'), false);
+});
+
+test('purgeChat ngoài transaction thì báo lỗi ngay, không xóa gì', async () => {
+  const { purgeChat } = await import('../src/ws/chatClosing.js');
+  await assert.rejects(purgeChat(undefined, 'task-x'), /withTransaction/);
+  await assert.rejects(
+    purgeChat({ execute: () => assert.fail('không được xóa') }, 'task-x'),
+    /withTransaction/,
+  );
+});

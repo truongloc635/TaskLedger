@@ -6,7 +6,7 @@
 //   phải ra CÙNG MỘT kết quả từng bit một. Dùng chung đúng một hàm là cách chắc chắn nhất; mỗi bên
 //   tự viết một bản thì chỉ cần lệch một dấu cách cũng ra hash khác và báo "Đã bị thay đổi" sai.
 import { canonicalJson } from './canonicalJson.js';
-import { sha256Hex } from './hash.js';
+import { sha256Hex, ZERO_HASH } from './hash.js';
 
 /** Sắp xếp bản sao của mảng, không sửa mảng gốc người gọi truyền vào. */
 const sortedCopy = values => [...values].sort();
@@ -78,4 +78,39 @@ export function computeSubmissionHash({ chainTaskId, version, encContent, attach
     attachments: sortedCopy(attachmentHashes.map(hash => hash.toLowerCase())),
   };
   return sha256Hex(canonicalJson(hashInput));
+}
+
+/**
+ * chatDigest: "dấu vân tay" của toàn bộ cuộc chat, ghi lên blockchain khi nhiệm vụ kết thúc (mục 8,
+ * BR-06). Sau đó chat bị xóa vĩnh viễn; ai giữ bản sao chat muốn chứng minh "đây đúng là cuộc chat đó"
+ * thì tính lại và so với dấu vân tay trên chain.
+ *
+ *   chatDigest = SHA-256( h1 || h2 || ... || hn ),  với hi = SHA-256(ct + iv) của tin thứ i
+ *
+ * - "||" là nối 32 BYTE THÔ của từng hi (không nối chữ hex "0x..."): tài liệu không nói rõ, nên chọn
+ *   cách chuẩn của các cấu trúc băm. Server và trình duyệt cùng gọi hàm này nên không thể lệch nhau.
+ * - hi băm cả ct và iv, giống reasonHash: đổi một byte bản mã hay iv của bất kỳ tin nào là
+ *   chatDigest đổi. Đổi THỨ TỰ tin cũng làm chatDigest đổi.
+ * - messages PHẢI xếp theo created_at rồi id (người gọi tự xếp, ví dụ bằng ORDER BY).
+ * - Không có tin nào: 32 byte 0 (ZERO_HASH), theo mục 8.
+ *
+ * @param {{ ct: string, iv: string }[]} messages
+ */
+export async function computeChatDigest(messages) {
+  if (messages.length === 0) return ZERO_HASH;
+  const allMessageHashes = new Uint8Array(messages.length * 32);
+  for (const [index, { ct, iv }] of messages.entries()) {
+    allMessageHashes.set(hexToBytes(await sha256Hex(ct + iv)), index * 32);
+  }
+  return sha256Hex(allMessageHashes);
+}
+
+/** "0x" + 64 ký tự hex thành 32 byte. */
+function hexToBytes(prefixedHex) {
+  const hex = prefixedHex.slice(2);
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index++) {
+    bytes[index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
 }

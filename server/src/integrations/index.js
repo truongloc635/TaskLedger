@@ -17,14 +17,14 @@
 //   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở phòng của nhiệm vụ.
 //   M08  notifyUser(userId, notification) → gửi thông báo cho một người, trên mọi tab đang mở.
 //   M08  broadcastToAdmins(message) → gửi tới mọi kết nối của Quản trị viên (M09 dùng).
-//   Ba hàm trên ĐÃ CÓ BẢN THẬT (M08 GĐ6).
+//   Mọi hàm M08 ở trên ĐÃ CÓ BẢN THẬT (GĐ6, GĐ7). lockRoom, unlockRoom nằm ở ws/rooms.js.
 //
 // Route gọi qua object này (integrations.syncMember(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
-import { ZERO_HASH } from '@taskledger/shared';
 import { findOpenTasksAbove } from '../db/tasks.js';
 import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
 import { broadcastToRoom } from '../ws/rooms.js';
+import { computeChatDigest, purgeChat } from '../ws/chatClosing.js';
 
 export const integrations = {
   findOpenTasksAbove,
@@ -32,12 +32,8 @@ export const integrations = {
     // TODO M04
   },
   disconnectUser,
-  async computeChatDigest(_taskId) {
-    return { chatDigest: ZERO_HASH, chatCount: 0 }; // TODO M08: hàm giả coi như chưa có tin nhắn nào
-  },
-  async purgeChat(_connection, _taskId) {
-    // TODO M08
-  },
+  computeChatDigest,
+  purgeChat,
   broadcastToTask: broadcastToRoom,
   notifyUser,
   broadcastToAdmins,

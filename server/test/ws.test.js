@@ -3,14 +3,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import request from 'supertest';
 import WebSocket from 'ws';
 import { app } from '../src/app.js';
 import { attachWebSocket } from '../src/ws/server.js';
 import { consumeTicket, hashTicket } from '../src/ws/tickets.js';
 import { config } from '../src/config.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query, withTransaction } from '../src/db/pool.js';
+import { applyChainEvent } from '../src/tasks/applyChainEvent.js';
+import { purgeChat } from '../src/ws/chatClosing.js';
 import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
@@ -49,11 +51,13 @@ after(async () => {
 // ---------- Tiện ích ----------
 
 /** Tài khoản đã thiết lập xong, kèm cookie phiên (như tasks.test.js). */
-async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
+async function createTestUser({ role = 'STAFF', clearance = 1, hasWallet = false } = {}) {
   const user = { id: randomUUID(), username: `m08x_${RUN_ID}${userCounter++}`, role };
+  // Ví chỉ cần cho Lãnh đạo gọi chat-digest (M05 bắt buộc có ví mới ký được giao dịch)
+  const wallet = hasWallet ? '0x' + randomBytes(20).toString('hex') : null;
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE')",
-    [user.id, user.username, role, clearance],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, wallet_address) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE', ?)",
+    [user.id, user.username, role, clearance, wallet],
   );
   user.cookie = `tl_at=${(await createSession(user.id)).access}`;
   return user;
@@ -63,11 +67,17 @@ async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
  * Tạo nhiệm vụ thẳng trong database (cách tạo qua API đã có test ở M05). Mặc định: đã được chain
  * xác nhận (ASSIGNED), cấp mật 1, mọi thành viên đều đủ cấp mật.
  */
-async function createTestTask({ leaderUser, memberUsers, classification = 1, status = 'ASSIGNED' }) {
+async function createTestTask({
+  leaderUser,
+  memberUsers,
+  classification = 1,
+  status = 'ASSIGNED',
+  chainTaskId = null,
+}) {
   const taskId = randomUUID();
   const fakeJson = JSON.stringify({ ct: 'AAAA', iv: 'AAAA' });
   await query(
-    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY, ?)',
+    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status, chain_task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY, ?, ?)',
     [
       taskId,
       leaderUser.id,
@@ -78,6 +88,7 @@ async function createTestTask({ leaderUser, memberUsers, classification = 1, sta
       '0x' + '0'.repeat(64),
       fakeJson,
       status,
+      chainTaskId,
     ],
   );
   for (const memberUser of memberUsers) {
@@ -545,6 +556,146 @@ test('M05 gọi broadcastToTask và notifyUser: tin tới đúng phòng và đú
 
   assert.equal((await staffReceived).type, 'task.updated');
   assert.deepEqual(await leaderReceived, { type: 'notify', kind: 'SUBMITTED', taskId }); // không nhận task.updated
+  leaderSocket.close();
+  staffSocket.close();
+});
+
+// ---------- GĐ7: dấu vân tay chat, khóa phòng, xóa chat ----------
+
+/** Chờ tới khi nhận được tin có type cho trước (bỏ qua các tin khác tới trước nó). */
+function waitForMessageOfType(webSocket, expectedType) {
+  return new Promise(resolve => {
+    const onMessage = rawData => {
+      const message = JSON.parse(rawData.toString());
+      if (message.type !== expectedType) return;
+      webSocket.off('message', onMessage);
+      resolve(message);
+    };
+    webSocket.on('message', onMessage);
+  });
+}
+
+/** Gửi một tin chat và chờ server phát lại (tức là đã lưu xong). */
+async function sendChatAndWait(webSocket, taskId) {
+  const sentFrame = buildChatSend(taskId);
+  const echo = waitForMessageOfType(webSocket, 'chat.message');
+  webSocket.send(JSON.stringify(sentFrame));
+  await echo;
+  return sentFrame;
+}
+
+/** Cách tính chatDigest ĐỘC LẬP (node:crypto, không dùng code của server), đúng công thức mục 8. */
+function independentChatDigest(messageRows) {
+  const outerHash = createHash('sha256');
+  for (const { ct, iv } of messageRows)
+    outerHash.update(
+      createHash('sha256')
+        .update(ct + iv, 'utf8')
+        .digest(),
+    );
+  return '0x' + outerHash.digest('hex');
+}
+
+/** Nhiệm vụ đã nộp bài (SUBMITTED), có số trên chain, hai người đang ở trong phòng. */
+async function createSubmittedTaskWithChat() {
+  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3, hasWallet: true });
+  const staffUser = await createTestUser();
+  const chainTaskId = 900000 + Math.floor(Math.random() * 90000000);
+  const taskId = await createTestTask({
+    leaderUser,
+    memberUsers: [staffUser],
+    status: 'SUBMITTED',
+    chainTaskId,
+  });
+  const [leaderSocket, staffSocket] = [await connectAs(leaderUser), await connectAs(staffUser)];
+  await joinRoomAs(leaderSocket, taskId);
+  await joinRoomAs(staffSocket, taskId);
+  return { leaderUser, staffUser, taskId, chainTaskId, leaderSocket, staffSocket };
+}
+
+const countTaskMessages = async taskId =>
+  Number((await query('SELECT COUNT(*) AS total FROM messages WHERE task_id = ?', [taskId]))[0].total);
+
+test(
+  'Nghiệm thu 4 và 5: dấu vân tay khớp cách tính độc lập; khóa phòng; Hoàn thành thì xóa sạch chat và báo chat.purged',
+  { skip },
+  async () => {
+    const { leaderUser, taskId, chainTaskId, leaderSocket, staffSocket } =
+      await createSubmittedTaskWithChat();
+    for (let index = 0; index < 3; index++) await sendChatAndWait(staffSocket, taskId);
+    await sendChatAndWait(leaderSocket, taskId);
+
+    // Bước 1: Lãnh đạo lấy dấu vân tay qua REST của M05 (gọi computeChatDigest thật của M08)
+    const digestResponse = await request(httpServer)
+      .get(`/api/v1/tasks/${taskId}/chat-digest`)
+      .set('Cookie', leaderUser.cookie);
+    assert.equal(digestResponse.status, 200);
+    const storedRows = await query('SELECT ct, iv FROM messages WHERE task_id = ? ORDER BY created_at, id', [
+      taskId,
+    ]);
+    assert.equal(digestResponse.body.chatDigest, independentChatDigest(storedRows));
+    assert.equal(digestResponse.body.chatCount, 4);
+
+    // Phòng đã khóa: không ai gửi thêm được, để dấu vân tay vẫn đúng lúc ký
+    const lockedReply = nextMessage(staffSocket);
+    staffSocket.send(JSON.stringify(buildChatSend(taskId)));
+    assert.equal((await lockedReply).code, 'ROOM_LOCKED');
+
+    // Bước 2: giao dịch complete được xác nhận, M05 áp dụng sự kiện (gọi purgeChat thật của M08)
+    const purgedNotices = Promise.all([
+      waitForMessageOfType(leaderSocket, 'chat.purged'),
+      waitForMessageOfType(staffSocket, 'chat.purged'),
+    ]);
+    await applyChainEvent(
+      { id: taskId },
+      {
+        txHash: '0x' + randomBytes(32).toString('hex'),
+        taskId: chainTaskId,
+        action: 'Complete',
+        actor: '0x' + randomBytes(20).toString('hex'),
+        dataHash: digestResponse.body.chatDigest,
+        block: 1,
+        at: new Date(),
+      },
+    );
+
+    assert.equal(await countTaskMessages(taskId), 0);
+    assert.deepEqual(await purgedNotices, [
+      { type: 'chat.purged', taskId },
+      { type: 'chat.purged', taskId },
+    ]);
+    const [closedTask] = await query('SELECT status, chat_digest, chat_count FROM tasks WHERE id = ?', [
+      taskId,
+    ]);
+    assert.deepEqual(closedTask, {
+      status: 'COMPLETED',
+      chat_digest: digestResponse.body.chatDigest,
+      chat_count: 4,
+    });
+
+    // Đã bị đưa ra khỏi phòng: gửi tiếp là NOT_IN_ROOM
+    const notInRoomReply = nextMessage(staffSocket);
+    staffSocket.send(JSON.stringify(buildChatSend(taskId)));
+    assert.equal((await notInRoomReply).code, 'NOT_IN_ROOM');
+    leaderSocket.close();
+    staffSocket.close();
+  },
+);
+
+test('Xóa chat: transaction rollback thì chat còn nguyên và KHÔNG phát chat.purged', { skip }, async () => {
+  const { taskId, leaderSocket, staffSocket } = await createSubmittedTaskWithChat();
+  await sendChatAndWait(staffSocket, taskId);
+  const staffInbox = collectMessagesFor(staffSocket, 300);
+
+  await assert.rejects(
+    withTransaction(async connection => {
+      await purgeChat(connection, taskId);
+      throw new Error('giả lập đóng nhiệm vụ thất bại giữa chừng');
+    }),
+  );
+
+  assert.equal(await countTaskMessages(taskId), 1);
+  assert.deepEqual(await staffInbox, []);
   leaderSocket.close();
   staffSocket.close();
 });

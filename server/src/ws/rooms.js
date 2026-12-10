@@ -46,3 +46,42 @@ export const isInRoom = (taskId, webSocket) => joinedTaskIdsOf(webSocket).has(ta
 export function broadcastToRoom(taskId, message) {
   for (const webSocket of roomMembersByTaskId.get(taskId) ?? []) sendJson(webSocket, message);
 }
+
+// ---------- Khóa phòng khi chuẩn bị đóng nhiệm vụ (M08-R09, mục 9.5) ----------
+//
+// Lãnh đạo bấm Hoàn thành hoặc Hủy: server tính chatDigest rồi Lãnh đạo ký giao dịch. Giữa hai việc
+// đó mà còn ai gửi tin thì chat trong database khác với dấu vân tay sắp ghi lên chain, và M05 sẽ từ
+// chối đóng nhiệm vụ (CHAT_DIGEST_MISMATCH). Nên phải KHÓA phòng trước khi tính.
+//
+// Tự mở lại sau 2 phút: Lãnh đạo có thể bấm hủy trên MetaMask, hoặc giao dịch thất bại. Không mở lại
+// thì phòng bị khóa mãi, nhóm không chat được nữa.
+
+export const ROOM_LOCK_DURATION_MS = 2 * 60 * 1000;
+
+/** taskId -> bộ hẹn giờ tự mở khóa */
+const unlockTimerByTaskId = new Map();
+
+/** Khóa phòng, không nhận tin mới. Khóa lại khi đang khóa thì tính lại 2 phút từ lúc này. */
+export function lockRoom(taskId) {
+  clearTimeout(unlockTimerByTaskId.get(taskId));
+  const unlockTimer = setTimeout(() => unlockRoom(taskId), ROOM_LOCK_DURATION_MS);
+  unlockTimer.unref(); // bộ hẹn giờ không giữ tiến trình Node sống khi tắt server
+  unlockTimerByTaskId.set(taskId, unlockTimer);
+}
+
+export function unlockRoom(taskId) {
+  clearTimeout(unlockTimerByTaskId.get(taskId));
+  unlockTimerByTaskId.delete(taskId);
+}
+
+export const isRoomLocked = taskId => unlockTimerByTaskId.has(taskId);
+
+/**
+ * Đóng hẳn phòng sau khi chat đã bị xóa: báo chat.purged để giao diện xóa bộ nhớ đệm và đóng khung
+ * chat, rồi cho mọi kết nối rời phòng. Nhiệm vụ đã kết thúc nên không ai join lại được.
+ */
+export function closeRoom(taskId) {
+  broadcastToRoom(taskId, { type: 'chat.purged', taskId });
+  for (const webSocket of [...(roomMembersByTaskId.get(taskId) ?? [])]) leaveRoom(taskId, webSocket);
+  unlockRoom(taskId);
+}

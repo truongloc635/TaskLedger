@@ -54,3 +54,20 @@ export async function findMessagePage(taskId, { cursor, pageSize }) {
 
   return { rows: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
 }
+
+/**
+ * Mọi tin của nhiệm vụ để tính chatDigest: chỉ ct, iv, xếp theo created_at rồi id, đúng thứ tự mục 8
+ * và đúng chỉ mục idx_messages_task_time.
+ */
+export function findMessagesForDigest(taskId) {
+  return query('SELECT ct, iv FROM messages WHERE task_id = ? ORDER BY created_at, id', [taskId]);
+}
+
+/**
+ * Xóa VĨNH VIỄN mọi tin của nhiệm vụ (BR-06). Nhận connection của transaction đang mở (không dùng
+ * pool), để việc xóa cùng số phận với việc đóng nhiệm vụ: đóng lỗi thì ROLLBACK, chat còn nguyên.
+ */
+export async function deleteTaskMessages(connection, taskId) {
+  const [result] = await connection.execute('DELETE FROM messages WHERE task_id = ?', [taskId]);
+  return result.affectedRows;
+}
