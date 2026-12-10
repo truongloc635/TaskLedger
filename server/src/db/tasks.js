@@ -277,3 +277,38 @@ export async function listArchivedTasks({ leaderId, status, monthStart, monthEnd
   ]);
   return { taskRows, total: Number(total) };
 }
+
+// ---------- Job báo quá hạn (GĐ9, M05-R11, BR-03) ----------
+
+/**
+ * Nhiệm vụ ĐANG CHẠY đã quá hạn chót mà chưa được báo.
+ *   - Chỉ ASSIGNED, IN_PROGRESS, SUBMITTED: nhiệm vụ đã kết thúc thì quá hạn không còn ý nghĩa;
+ *     PENDING_CHAIN thì chưa được giao chính thức, chưa ai nhận việc mà báo.
+ *   - deadline < hiện tại theo giờ của DATABASE (CURRENT_TIMESTAMP), không lấy giờ máy chạy Node:
+ *     mọi so sánh thời gian cùng một đồng hồ thì không lệch.
+ * Chỉ mục idx_tasks_status_deadline (status, deadline) trong 01_schema.sql được tạo cho đúng câu này.
+ */
+export async function findOverdueTasks() {
+  return query(
+    `SELECT id FROM tasks
+     WHERE status IN ('ASSIGNED', 'IN_PROGRESS', 'SUBMITTED')
+       AND deadline < CURRENT_TIMESTAMP(3)
+       AND overdue_notified = FALSE`,
+  );
+}
+
+/**
+ * "Giành quyền" báo quá hạn cho một nhiệm vụ: chỉ đặt cờ khi cờ đang là FALSE, và trả true nếu CHÍNH
+ * lần gọi này đã đặt được (affectedRows = 1).
+ * Vì sao làm vậy: nếu hai lần chạy job chồng lên nhau, hoặc có 2 server cùng chạy job, cả hai cùng thấy
+ * nhiệm vụ "chưa báo". Câu UPDATE có điều kiện là một thao tác NGUYÊN TỬ trong MySQL: chỉ một bên đổi
+ * được FALSE thành TRUE, bên kia nhận affectedRows = 0 và bỏ qua. Không ai bị báo hai lần.
+ * Cùng ý tưởng với chống dùng lại mã TOTP ở M02 (UPDATE có điều kiện trên totp_last_step).
+ */
+export async function claimOverdueNotification(taskId) {
+  const result = await query(
+    'UPDATE tasks SET overdue_notified = TRUE WHERE id = ? AND overdue_notified = FALSE',
+    [taskId],
+  );
+  return result.affectedRows === 1;
+}

@@ -1191,3 +1191,67 @@ test('Tải file bài nộp: chỉ Lãnh đạo; Người nộp sau khi nộp c�
   assert.equal((await downloadFile(staffUsers[0], upload.body.id)).status, 404);
   assert.equal((await downloadFile(staffUsers[1], upload.body.id)).status, 404);
 });
+
+// ---------- GĐ9: job báo quá hạn ----------
+
+/** Đặt hạn chót về quá khứ (API không cho tạo nhiệm vụ đã quá hạn, nên sửa thẳng database). */
+const moveDeadlineToPast = taskId =>
+  query('UPDATE tasks SET deadline = CURRENT_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE id = ?', [taskId]);
+
+/** Chạy job với notifyUser được thay bằng hàm ghi lại, trả các thông báo thuộc nhiệm vụ đang xét. */
+async function runOverdueCheckCollecting(taskId) {
+  const { runOverdueCheck } = await import('../src/jobs/overdue.js');
+  const notifications = [];
+  const realNotifyUser = integrations.notifyUser;
+  integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
+  try {
+    await runOverdueCheck();
+  } finally {
+    integrations.notifyUser = realNotifyUser;
+  }
+  // Database có thể còn nhiệm vụ quá hạn khác (dữ liệu mẫu): chỉ xét thông báo của nhiệm vụ này.
+  return notifications.filter(({ notification }) => notification.taskId === taskId);
+}
+
+test('Quá hạn: báo Lãnh đạo và mọi thành viên đúng một lần, trạng thái không đổi', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  await moveDeadlineToPast(taskBody.id);
+
+  const firstRun = await runOverdueCheckCollecting(taskBody.id);
+  const secondRun = await runOverdueCheckCollecting(taskBody.id);
+
+  assert.deepEqual(
+    firstRun.map(({ userId }) => userId).sort(),
+    [leaderUser.id, ...staffUsers.map(staffUser => staffUser.id)].sort(),
+  );
+  assert.deepEqual(firstRun[0].notification, { type: 'notify', kind: 'OVERDUE', taskId: taskBody.id });
+  assert.deepEqual(secondRun, []); // cờ overdue_notified chặn báo lặp
+  assert.equal((await findTaskRow(taskBody.id)).status, 'IN_PROGRESS'); // BR-03: không tự đổi trạng thái
+});
+
+test('Quá hạn: không báo nhiệm vụ chưa quá hạn, chưa lên chain hoặc đã kết thúc', { skip }, async () => {
+  const notYetDue = await createAssignedTask();
+  const pending = await createPendingTask();
+  const completed = await createAssignedTask();
+  await moveDeadlineToPast(pending.taskBody.id);
+  await moveDeadlineToPast(completed.taskBody.id);
+  await setTaskStatus(completed.taskBody.id, 'COMPLETED');
+
+  for (const { taskBody } of [notYetDue, pending, completed]) {
+    assert.deepEqual(await runOverdueCheckCollecting(taskBody.id), [], taskBody.id);
+  }
+});
+
+test('Quá hạn: hai lượt chạy cùng lúc vẫn chỉ báo một lần', { skip }, async () => {
+  const { taskBody } = await createAssignedTask();
+  await moveDeadlineToPast(taskBody.id);
+  const { claimOverdueNotification } = await import('../src/db/tasks.js');
+
+  const claims = await Promise.all([
+    claimOverdueNotification(taskBody.id),
+    claimOverdueNotification(taskBody.id),
+  ]);
+
+  assert.deepEqual(claims.sort(), [false, true]);
+});
