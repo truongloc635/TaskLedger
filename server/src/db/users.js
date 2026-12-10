@@ -188,3 +188,28 @@ export const toAdminUser = u => ({
   lastLoginAt: u.last_login_at,
   createdAt: u.created_at,
 });
+
+/**
+ * Gắn ví cho tài khoản (M04-R03). Trả về:
+ *   'LINKED'         đã gắn (hoặc tài khoản vốn đã gắn đúng ví này: gửi lại không lỗi);
+ *   'WALLET_TAKEN'   ví đã thuộc tài khoản KHÁC (cột wallet_address có UNIQUE);
+ *   'HAS_OTHER_WALLET' tài khoản này đã gắn một ví khác.
+ *
+ * Điều kiện "wallet_address IS NULL OR = ví này" nằm ngay trong UPDATE: không đổi được ví đã gắn.
+ * Đổi ví khi đang có nhiệm vụ mở là hỏng việc: contract ghi task.leader, task.submitter là ví CŨ,
+ * ví mới không ký được gì cho các nhiệm vụ đó. Muốn đổi thì Quản trị viên xử lý riêng.
+ */
+export async function linkWalletToUser(userId, walletAddress) {
+  try {
+    const updateResult = await query(
+      'UPDATE users SET wallet_address = ? WHERE id = ? AND (wallet_address IS NULL OR wallet_address = ?)',
+      [walletAddress, userId, walletAddress],
+    );
+    return updateResult.affectedRows === 1 ? 'LINKED' : 'HAS_OTHER_WALLET';
+  } catch (error) {
+    // UNIQUE uq_users_wallet: MySQL tự chặn hai tài khoản dùng chung một ví, kể cả khi hai
+    // request gửi cùng lúc. Không cần SELECT kiểm trước (kiểm trước vẫn lọt khi chạy đua).
+    if (error.code === 'ER_DUP_ENTRY') return 'WALLET_TAKEN';
+    throw error;
+  }
+}
