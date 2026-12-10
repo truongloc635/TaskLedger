@@ -56,8 +56,9 @@ Gói M05: API nghiệp vụ nhiệm vụ. Đặc tả trong `docs/03 Goi viec/M0
   - Hàm trả `{ applied: true, status }` hoặc `{ applied: false, reason: 'DUPLICATE' }`.
   - Sự kiện sai thì hàm ném lỗi 422 kèm mã: `INVALID_TRANSITION`, `HASH_MISMATCH`, `TASK_MISMATCH`, `CHAT_DIGEST_MISMATCH`.
 - **M08:**
-  - Kiểm quyền phòng chat bằng `canViewTask` và `canActOnTask` trong `policy.js`.
-  - Thay các hàm giả trong `integrations/index.js`: `computeChatDigest`, `purgeChat(connection, taskId)`, `broadcastToTask`, `notifyUser`.
+  - Phòng chat kiểm quyền bằng `canViewTask` trong `policy.js`.
+  - `computeChatDigest`, `purgeChat(connection, taskId)`, `broadcastToTask`, `notifyUser` đã là bản thật (xem `server/src/ws/README.md`).
+  - Thông báo gửi đi theo đúng định dạng mục 9.3: `task.updated { taskId, status, hasFeedback }` và `notify { kind, taskId }` với kind `ASSIGNED`, `FEEDBACK`, `SUBMITTED`, `REWORK`, `OVERDUE`, `CLOSED`.
 - **M02:** `findOpenTasksAbove` đã là bản thật.
 
 ## Khác với tài liệu

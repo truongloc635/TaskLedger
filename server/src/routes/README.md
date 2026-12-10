@@ -8,5 +8,5 @@ Mỗi file một router Express, gắn vào `app.js`.
 | auth.js, admin.js                                                                                 | M02         |
 | wallet.js                                                                                         | M04         |
 | tasks.js, taskActions.js, attachments.js, archive.js, users.js (xem `server/src/tasks/README.md`) | M05         |
-| wsTicket.js                                                                                       | M08         |
+| wsTicket.js (xem `server/src/ws/README.md`)                                                       | M08         |
 | security.js                                                                                       | M09         |

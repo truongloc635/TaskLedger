@@ -216,7 +216,7 @@ test(
   },
 );
 
-test('Bắt tay: vé dùng lần hai bị từ chối', { skip }, async () => {
+test('Nghiệm thu 2: vé dùng lần hai bị từ chối', { skip }, async () => {
   const user = await createTestUser();
   const { ticket } = (await requestTicket(user)).body;
 
@@ -240,7 +240,7 @@ test('Vé: database chỉ lưu bản băm, gắn đúng người và IP', { skip
   assert.match(ticketRows[0].ip, /127\.0\.0\.1/); // supertest gọi từ chính máy này
 });
 
-test('Bắt tay: vé từ IP khác bị từ chối và bị đốt luôn', { skip }, async () => {
+test('Nghiệm thu 2: vé từ IP khác bị từ chối và bị đốt luôn', { skip }, async () => {
   const user = await createTestUser();
   const { ticket } = (await requestTicket(user)).body;
   // Giả như vé được xin từ máy khác (203.0.113.5 là dải IP dành cho tài liệu, không có thật)
