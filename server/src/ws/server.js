@@ -84,6 +84,13 @@ export function attachWebSocket(server, options = {}) {
 function handleConnection(webSocket, ctx) {
   webSocket.ctx = ctx; // gắn danh tính vào kết nối, để GĐ sau tìm kết nối theo userId hay phòng
   openConnections.add(webSocket);
+  // BẮT BUỘC có bộ xử lý 'error'. Thư viện ws phát 'error' khi client vi phạm giao thức, ví dụ frame
+  // quá maxPayload 16 KB (ws tự đóng kết nối với mã 1009 sau đó). Trong Node, sự kiện 'error' KHÔNG
+  // ai nghe sẽ thành uncaughtException và làm SẬP CẢ SERVER: chỉ một frame 17 KB là mọi người mất
+  // kết nối. Chỉ ghi log mã lỗi, không ghi nội dung frame.
+  webSocket.on('error', error => {
+    console.warn('Kết nối WebSocket lỗi:', ctx.connId, error.code ?? error.message);
+  });
   webSocket.on('close', () => {
     openConnections.delete(webSocket);
     leaveAllRooms(webSocket); // không để kết nối đã chết nằm lại trong phòng

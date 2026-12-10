@@ -331,7 +331,7 @@ test(
       memberUser, // là thành viên nhưng cấp mật 1 < cấp mật nhiệm vụ 2
       await createTestUser({ clearance: 3 }), // đủ cấp mật nhưng không phải thành viên
       await createTestUser({ role: 'LEADER', clearance: 3 }), // Lãnh đạo khác
-      await createTestUser({ role: 'ADMIN', clearance: 3 }),
+      await createTestUser({ role: 'ADMIN', clearance: null }), // Quản trị viên không có cấp mật (chk_users_clearance)
     ];
 
     for (const outsider of outsiders) {
