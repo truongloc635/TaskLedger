@@ -72,7 +72,9 @@ export async function startTestChain() {
   await waitForNodeReady(nodeProcess);
 
   const rpcUrl = `http://127.0.0.1:${port}`;
-  const testProvider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: true });
+  // cacheTimeout: -1 giống provider.js của server: không nhớ nonce cũ, để các giao dịch gửi sát nhau
+  // bằng cùng một tài khoản không bị node từ chối.
+  const testProvider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: true, cacheTimeout: -1 });
   const { abi, bytecode } = JSON.parse(readFileSync(ARTIFACT_FILE, 'utf8'));
 
   // Deploy bằng tài khoản số 0, giống scripts/deploy.js: tài khoản này thành registrar.
@@ -92,6 +94,13 @@ export async function startTestChain() {
     // Node Hardhat mở khóa sẵn 20 tài khoản: getSigner(i) ký giao dịch bằng tài khoản thứ i,
     // giống người dùng bấm xác nhận trên MetaMask.
     signerAt: index => testProvider.getSigner(index),
+    // Deploy thêm một TaskLedger THỨ HAI (khác địa chỉ, registrar vẫn là tài khoản 0). Dùng để giả
+    // lập kẻ gian tự deploy contract phát sự kiện TaskEvent y hệt (tiêu chí nghiệm thu 1).
+    async deployAnotherTaskLedger() {
+      const anotherContract = await new ContractFactory(abi, bytecode, deployer).deploy();
+      await anotherContract.waitForDeployment();
+      return anotherContract;
+    },
     async stop() {
       testProvider.destroy();
       nodeProcess.kill();
