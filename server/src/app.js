@@ -6,6 +6,7 @@ import { health } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { meRouter } from './routes/me.js';
 import { adminRouter } from './routes/admin.js';
+import { tasksRouter } from './routes/tasks.js';
 import { errorHandler } from './auth/errors.js';
 import { csrf } from './auth/csrf.js';
 import { config } from './config.js';
@@ -56,7 +57,8 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/me', meRouter);
 app.use('/api/v1/admin', adminRouter);
 // TODO M04: app.use('/api/v1/wallet', walletRouter);
-// TODO M05: app.use('/api/v1/tasks', tasksRouter); app.use('/api/v1/attachments', attachmentsRouter);
+app.use('/api/v1/tasks', tasksRouter); // M05
+// TODO M05: app.use('/api/v1/attachments', attachmentsRouter);
 // TODO M08: app.use('/api/v1/ws-ticket', wsTicketRouter);
 // TODO M09: app.use('/api/v1/admin', securityAdminRouter);
 
