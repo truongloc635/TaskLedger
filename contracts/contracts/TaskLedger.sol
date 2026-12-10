@@ -158,10 +158,9 @@ contract TaskLedger {
 
     /// @notice T3: Thành viên báo không thực hiện được, trạng thái giữ nguyên.
     function reportCannotDo(uint256 taskId, bytes32 reasonHash) external {
-        Task storage task = tasks[taskId];
         // Bất kỳ thành viên nào cũng báo được, không riêng người nộp: người hỗ trợ cũng có thể
         // thấy việc không làm nổi (thiếu quyền truy cập, sai yêu cầu...).
-        if (!isMember[taskId][msg.sender]) revert NotMember();
+        Task storage task = _loadTaskAsMember(taskId);
         // Chỉ khi việc còn đang mở và chưa nộp. Đã nộp thì Lãnh đạo đang xem bài, phản hồi lúc
         // đó không còn ý nghĩa; đã kết thúc thì nhiệm vụ chỉ đọc (BR-08).
         if (task.status != Status.Assigned && task.status != Status.InProgress) revert BadStatus();
@@ -228,19 +227,43 @@ contract TaskLedger {
     // ---------- Hàm nội bộ dùng chung ----------
     // Dấu gạch dưới đầu tên là quy ước Solidity cho hàm private: nhìn là biết không gọi từ ngoài.
 
-    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Lãnh đạo CỦA NHIỆM VỤ NÀY.
+    // Ba hàm _loadTaskAs... dưới đây đều kiểm hai lớp:
+    //   1. Người gọi có đúng vị trí TRONG NHIỆM VỤ NÀY không (leader, submitter, thành viên).
+    //      Vị trí này ghi lúc tạo và cố định (BR-02).
+    //   2. Ngay lúc gọi, ví đó còn đúng vai trò và đủ cấp mật không. Vai trò và cấp mật có thể
+    //      đổi sau khi giao việc (Quản trị viên thu hồi ví, hạ cấp mật). Chỉ kiểm lớp 1 thì một
+    //      ví đã bị thu hồi vẫn tiếp tục nhận, nộp, hủy nhiệm vụ cũ được (M03-R06).
+    // Nhiệm vụ không tồn tại có leader = submitter = address(0), không ví nào trùng, nên bị chặn
+    // ngay ở lớp 1.
+
+    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Lãnh đạo CỦA NHIỆM VỤ NÀY, còn hoạt động.
     ///      So với task.leader chứ không chỉ "có vai trò Leader": nếu không thì Lãnh đạo khác
     ///      cũng làm lại, hoàn thành, hủy được nhiệm vụ không phải của mình.
-    ///      Nhiệm vụ không tồn tại có leader = address(0), không ai trùng, nên cũng bị chặn.
     function _loadTaskAsLeader(uint256 taskId) private view returns (Task storage task) {
         task = tasks[taskId];
-        if (msg.sender != task.leader) revert NotLeader();
+        if (msg.sender != task.leader || roleOf[msg.sender] != Role.Leader) revert NotLeader();
+        _requireClearanceFor(task);
     }
 
-    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Người nộp của nhiệm vụ này.
+    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Người nộp của nhiệm vụ này, còn là Nhân viên.
     function _loadTaskAsSubmitter(uint256 taskId) private view returns (Task storage task) {
         task = tasks[taskId];
-        if (msg.sender != task.submitter) revert NotSubmitter();
+        if (msg.sender != task.submitter || roleOf[msg.sender] != Role.Staff) revert NotSubmitter();
+        _requireClearanceFor(task);
+    }
+
+    /// @dev Đọc nhiệm vụ và bắt người gọi phải là một thành viên còn là Nhân viên.
+    function _loadTaskAsMember(uint256 taskId) private view returns (Task storage task) {
+        task = tasks[taskId];
+        if (!isMember[taskId][msg.sender] || roleOf[msg.sender] != Role.Staff) revert NotMember();
+        _requireClearanceFor(task);
+    }
+
+    /// @dev Cấp mật HIỆN TẠI của người gọi phải đủ đọc nhiệm vụ. Lúc tạo đã kiểm, nhưng kiểm lại ở
+    ///      mỗi hành động vì cấp mật có thể bị hạ sau đó. Server (M02) cũng chặn hạ cấp mật khi còn
+    ///      nhiệm vụ mở, đây là lớp thứ hai phòng khi server bị vượt qua.
+    function _requireClearanceFor(Task storage task) private view {
+        if (clearanceOf[msg.sender] < task.classification) revert ClearanceTooLow();
     }
 
     /// @dev Phát TaskEvent theo một khuôn duy nhất. Gom vào một chỗ để không hàm nào quên ghi

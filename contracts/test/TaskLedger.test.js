@@ -552,3 +552,198 @@ describe('Nghiệm thu 1: mỗi chuyển trạng thái T1 đến T7 phát đúng
     expect(await countTaskEvents(ledger, ledger.connect(leader).cancel(2n, CHAT_DIGEST))).to.equal(1);
   });
 });
+
+// Fixture có sẵn một nhiệm vụ Assigned. Tách riêng để loadFixture chụp luôn bước tạo nhiệm vụ,
+// các test bên dưới khỏi phải tạo lại.
+async function deployWithTaskFixture() {
+  const accounts = await deployWithMembersFixture();
+  const { taskId } = await createDefaultTask(accounts);
+  return { ...accounts, taskId };
+}
+
+describe('M03-R06: ví bị thu hồi không gọi được hàm nào', () => {
+  it('thu hồi bằng role None: clearance về 0 dù truyền số khác, phát MemberSet(None, 0)', async () => {
+    const { ledger, submitter } = await loadFixture(deployWithTaskFixture);
+    await expect(ledger.setMember(submitter.address, Role.None, 3))
+      .to.emit(ledger, 'MemberSet')
+      .withArgs(submitter.address, Role.None, 0);
+    expect(await ledger.roleOf(submitter.address)).to.equal(Role.None);
+    expect(await ledger.clearanceOf(submitter.address)).to.equal(0n);
+  });
+
+  it('Lãnh đạo bị thu hồi: không tạo, không làm lại, không hoàn thành, không hủy được nhiệm vụ của mình', async () => {
+    const accounts = await loadFixture(deployWithTaskFixture);
+    const { ledger, leader, submitter, taskId } = accounts;
+    await ledger.connect(submitter).accept(taskId);
+    await ledger.connect(submitter).submit(taskId, SUBMISSION_HASH);
+    await ledger.setMember(leader.address, Role.None, 0);
+
+    const deadline = (await time.latest()) + ONE_DAY_SECONDS;
+    await expect(
+      ledger.connect(leader).createTask(FORM_HASH, 1, [submitter.address], submitter.address, deadline),
+    ).to.be.revertedWithCustomError(ledger, 'NotLeader');
+    await expect(ledger.connect(leader).requestRework(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+    await expect(ledger.connect(leader).complete(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+    await expect(ledger.connect(leader).cancel(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+  });
+
+  it('Người nộp bị thu hồi: không nhận, không nộp được', async () => {
+    const { ledger, submitter, taskId } = await loadFixture(deployWithTaskFixture);
+    await ledger.setMember(submitter.address, Role.None, 0);
+    await expect(ledger.connect(submitter).accept(taskId)).to.be.revertedWithCustomError(
+      ledger,
+      'NotSubmitter',
+    );
+
+    // Đăng ký lại rồi nhận, rồi thu hồi lần nữa: bước nộp cũng bị chặn.
+    await ledger.setMember(submitter.address, Role.Staff, 3);
+    await ledger.connect(submitter).accept(taskId);
+    await ledger.setMember(submitter.address, Role.None, 0);
+    await expect(ledger.connect(submitter).submit(taskId, SUBMISSION_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotSubmitter',
+    );
+  });
+
+  it('thành viên bị thu hồi không báo "không làm được"', async () => {
+    const { ledger, otherStaff, taskId } = await loadFixture(deployWithTaskFixture);
+    await ledger.setMember(otherStaff.address, Role.None, 0);
+    await expect(
+      ledger.connect(otherStaff).reportCannotDo(taskId, REASON_HASH),
+    ).to.be.revertedWithCustomError(ledger, 'NotMember');
+  });
+
+  it('Nhân viên đổi sang vai trò Lãnh đạo thì mất quyền của thành viên trong nhiệm vụ cũ', async () => {
+    const { ledger, submitter, taskId } = await loadFixture(deployWithTaskFixture);
+    await ledger.setMember(submitter.address, Role.Leader, 3);
+    await expect(ledger.connect(submitter).accept(taskId)).to.be.revertedWithCustomError(
+      ledger,
+      'NotSubmitter',
+    );
+    await expect(ledger.connect(submitter).reportCannotDo(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotMember',
+    );
+  });
+
+  it('bị hạ cấp mật xuống dưới mức nhiệm vụ thì bị revert ClearanceTooLow', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader, submitter } = accounts;
+    // Nhiệm vụ Tuyệt mật (3), chỉ có submitter (cấp 3) làm thành viên.
+    const deadline = (await time.latest()) + ONE_DAY_SECONDS;
+    await ledger.connect(leader).createTask(FORM_HASH, 3, [submitter.address], submitter.address, deadline);
+    const taskId = 1n;
+
+    await ledger.setMember(submitter.address, Role.Staff, 2);
+    await expect(ledger.connect(submitter).accept(taskId)).to.be.revertedWithCustomError(
+      ledger,
+      'ClearanceTooLow',
+    );
+    await expect(ledger.connect(submitter).reportCannotDo(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'ClearanceTooLow',
+    );
+
+    await ledger.setMember(leader.address, Role.Leader, 2);
+    await expect(ledger.connect(leader).cancel(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'ClearanceTooLow',
+    );
+  });
+});
+
+describe('Nghiệm thu 3: không gọi được hàm nào sau Completed hoặc Cancelled', () => {
+  // Mọi hàm đều gọi bằng ĐÚNG người có quyền, để chắc lỗi trả về là do trạng thái kết thúc
+  // (BadStatus) chứ không phải do sai người gọi.
+  async function expectEveryActionBlocked({ ledger, leader, submitter, otherStaff, taskId }) {
+    const blockedCalls = {
+      accept: ledger.connect(submitter).accept(taskId),
+      reportCannotDo: ledger.connect(otherStaff).reportCannotDo(taskId, REASON_HASH),
+      submit: ledger.connect(submitter).submit(taskId, SUBMISSION_HASH),
+      requestRework: ledger.connect(leader).requestRework(taskId, REASON_HASH),
+      complete: ledger.connect(leader).complete(taskId, CHAT_DIGEST),
+      cancel: ledger.connect(leader).cancel(taskId, CHAT_DIGEST),
+    };
+    for (const [functionName, callPromise] of Object.entries(blockedCalls)) {
+      await expect(callPromise, functionName).to.be.revertedWithCustomError(ledger, 'BadStatus');
+    }
+  }
+
+  it('sau Completed: 6 hàm đều revert BadStatus, trạng thái vẫn Completed', async () => {
+    const accounts = await loadFixture(deployWithTaskFixture);
+    const { ledger, leader, taskId } = accounts;
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+    await ledger.connect(leader).complete(taskId, CHAT_DIGEST);
+
+    await expectEveryActionBlocked(accounts);
+    expect((await ledger.tasks(taskId)).status).to.equal(Status.Completed);
+  });
+
+  it('sau Cancelled: 6 hàm đều revert BadStatus, trạng thái vẫn Cancelled', async () => {
+    const accounts = await loadFixture(deployWithTaskFixture);
+    const { ledger, leader, taskId } = accounts;
+    await ledger.connect(leader).cancel(taskId, CHAT_DIGEST);
+
+    await expectEveryActionBlocked(accounts);
+    expect((await ledger.tasks(taskId)).status).to.equal(Status.Cancelled);
+  });
+});
+
+describe('Nghiệm thu 2: các dòng còn lại của bảng điều kiện revert', () => {
+  it('submit: thành viên không phải người nộp bị revert NotSubmitter', async () => {
+    const accounts = await loadFixture(deployWithTaskFixture);
+    const { ledger, otherStaff, taskId } = accounts;
+    await moveTaskTo(accounts, taskId, Status.InProgress);
+    await expect(ledger.connect(otherStaff).submit(taskId, SUBMISSION_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotSubmitter',
+    );
+  });
+
+  it('complete: Lãnh đạo khác bị revert NotLeader', async () => {
+    const accounts = await loadFixture(deployWithTaskFixture);
+    const { ledger, stranger, taskId } = accounts;
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+    await ledger.setMember(stranger.address, Role.Leader, 3);
+    await expect(ledger.connect(stranger).complete(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+  });
+
+  it('nhiệm vụ không tồn tại (id 0 và id chưa cấp) thì mọi hàm đều bị chặn', async () => {
+    const { ledger, leader, submitter, otherStaff } = await loadFixture(deployWithTaskFixture);
+    for (const missingTaskId of [0n, 999n]) {
+      await expect(ledger.connect(submitter).accept(missingTaskId)).to.be.revertedWithCustomError(
+        ledger,
+        'NotSubmitter',
+      );
+      await expect(
+        ledger.connect(submitter).submit(missingTaskId, SUBMISSION_HASH),
+      ).to.be.revertedWithCustomError(ledger, 'NotSubmitter');
+      await expect(
+        ledger.connect(otherStaff).reportCannotDo(missingTaskId, REASON_HASH),
+      ).to.be.revertedWithCustomError(ledger, 'NotMember');
+      await expect(
+        ledger.connect(leader).requestRework(missingTaskId, REASON_HASH),
+      ).to.be.revertedWithCustomError(ledger, 'NotLeader');
+      await expect(ledger.connect(leader).complete(missingTaskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+        ledger,
+        'NotLeader',
+      );
+      await expect(ledger.connect(leader).cancel(missingTaskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+        ledger,
+        'NotLeader',
+      );
+    }
+  });
+});
