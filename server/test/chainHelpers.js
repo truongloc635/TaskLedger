@@ -6,6 +6,7 @@
 //   - mỗi lần chạy là một chain sạch, không dính nhiệm vụ hay ví còn sót từ lần demo trước;
 //   - không làm bẩn chain đang dùng để demo.
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,15 @@ function ensureCompiled() {
 /** Chờ node in dòng "Started HTTP..." (đã sẵn sàng nhận lệnh), tối đa 30 giây. */
 function waitForNodeReady(nodeProcess) {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Node Hardhat không khởi động sau 30 giây')), 30_000);
+    // Giữ lại thông báo lỗi của node để nếu không bật được thì biết vì sao (ví dụ cổng đã bị chiếm).
+    let errorOutput = '';
+    nodeProcess.stderr.on('data', chunk => {
+      errorOutput += chunk.toString();
+    });
+    const timeout = setTimeout(
+      () => reject(new Error(`Node Hardhat không khởi động sau 30 giây. ${errorOutput}`)),
+      30_000,
+    );
     nodeProcess.stdout.on('data', chunk => {
       if (chunk.toString().includes('Started HTTP')) {
         clearTimeout(timeout);
@@ -47,7 +56,23 @@ function waitForNodeReady(nodeProcess) {
     });
     nodeProcess.on('exit', exitCode => {
       clearTimeout(timeout);
-      reject(new Error(`Node Hardhat thoát sớm (mã ${exitCode})`));
+      reject(new Error(`Node Hardhat thoát sớm (mã ${exitCode}). ${errorOutput}`));
+    });
+  });
+}
+
+/**
+ * Xin hệ điều hành một cổng TCP đang trống: mở server ở cổng 0 (hệ điều hành tự chọn cổng trống),
+ * đọc số cổng rồi đóng lại ngay. Chọn cổng theo công thức (ví dụ 8600 + pid) thì hai file test có thể
+ * ra trùng cổng, hoặc trùng cổng của node file trước chưa tắt hẳn: node mới không bật được.
+ */
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const probeServer = createServer();
+    probeServer.once('error', reject);
+    probeServer.listen(0, '127.0.0.1', () => {
+      const { port } = probeServer.address();
+      probeServer.close(() => resolve(port));
     });
   });
 }
@@ -59,8 +84,7 @@ function waitForNodeReady(nodeProcess) {
 export async function startTestChain() {
   ensureCompiled();
 
-  // Mỗi tiến trình test một cổng khác nhau (theo pid), để hai lần chạy song song không đụng nhau.
-  const port = 8600 + (process.pid % 300);
+  const port = await findFreePort();
   const nodeProcess = spawn(
     process.execPath,
     [hardhatCli, 'node', '--hostname', '127.0.0.1', '--port', String(port)],
@@ -101,9 +125,13 @@ export async function startTestChain() {
       await anotherContract.waitForDeployment();
       return anotherContract;
     },
+    // Chờ node thoát HẲN rồi mới trả về, để cổng được nhả trước khi file test sau bật node của nó.
     async stop() {
       testProvider.destroy();
+      if (nodeProcess.exitCode !== null) return;
+      const exited = new Promise(resolve => nodeProcess.once('exit', resolve));
       nodeProcess.kill();
+      await exited;
     },
   };
 }

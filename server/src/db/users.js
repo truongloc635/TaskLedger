@@ -228,3 +228,11 @@ export async function listUsersWithWallet() {
     'SELECT id, role, status, clearance, wallet_address FROM users WHERE wallet_address IS NOT NULL',
   );
 }
+
+/** Tên hiển thị của người đang giữ ví này, hoặc null nếu ví không thuộc tài khoản nào. */
+export async function findDisplayNameByWallet(walletAddress) {
+  const userRows = await query('SELECT display_name FROM users WHERE wallet_address = ?', [
+    walletAddress.toLowerCase(),
+  ]);
+  return userRows[0]?.display_name ?? null;
+}

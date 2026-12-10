@@ -523,3 +523,69 @@ test(
     assert.equal((await readTask(taskId)).status, 'SUBMITTED', 'không được sửa theo một nhiệm vụ khác');
   },
 );
+
+// ---------- GĐ8: lịch sử blockchain ----------
+
+const readChainHistory = (user, taskId) => api(user, 'get', `/tasks/${taskId}/chain-history`);
+
+test(
+  'chain-history: đủ sự kiện theo thứ tự, kèm ví, tên người, block, thời gian, txHash, dataHash',
+  { skip },
+  async () => {
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+    const createTxHash = await signCreateTask(createTaskArgs);
+    const { chainTaskId } = (await confirmTx(leader, taskId, { txHash: createTxHash, action: 'Create' }))
+      .body;
+    const acceptTransaction = await submitter.ledger.accept(chainTaskId);
+    await acceptTransaction.wait();
+    // CỐ Ý không confirm-tx cho Accept: lịch sử đọc thẳng từ chain nên vẫn phải có sự kiện này.
+
+    const response = await readChainHistory(submitter, taskId);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      response.body.items.map(item => [item.action, item.actorWallet, item.txHash]),
+      [
+        ['Create', leader.wallet, createTxHash],
+        ['Accept', submitter.wallet, acceptTransaction.hash],
+      ],
+    );
+    const [createItem, acceptItem] = response.body.items;
+    assert.equal(createItem.actorName, 'Người thử confirm-tx');
+    assert.equal(createItem.dataHash, createTaskArgs.formHash);
+    assert.equal(acceptItem.dataHash, '0x' + '0'.repeat(64));
+    assert.ok(acceptItem.block > createItem.block);
+    assert.ok(!Number.isNaN(Date.parse(createItem.at)));
+  },
+);
+
+test(
+  'chain-history: nhiệm vụ chưa lên chain thì rỗng; người ngoài nhận 404 như GET /tasks/:id',
+  { skip },
+  async () => {
+    const { taskId } = await createTaskThroughApi(); // PENDING_CHAIN, chưa ký
+
+    const leaderResponse = await readChainHistory(leader, taskId);
+    assert.equal(leaderResponse.status, 200);
+    assert.deepEqual(leaderResponse.body.items, []);
+    assert.equal((await readChainHistory(stranger, taskId)).status, 404);
+  },
+);
+
+test(
+  'chain-history: ví không còn thuộc tài khoản nào thì actorName = null nhưng vẫn hiện ví',
+  { skip },
+  async () => {
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+    await confirmTx(leader, taskId, { txHash: await signCreateTask(createTaskArgs), action: 'Create' });
+    const leaderWallet = leader.wallet;
+    await query('UPDATE users SET wallet_address = NULL WHERE id = ?', [leader.id]);
+    try {
+      const response = await readChainHistory(submitter, taskId);
+      assert.equal(response.body.items[0].actorWallet, leaderWallet);
+      assert.equal(response.body.items[0].actorName, null);
+    } finally {
+      await query('UPDATE users SET wallet_address = ? WHERE id = ?', [leaderWallet, leader.id]);
+    }
+  },
+);

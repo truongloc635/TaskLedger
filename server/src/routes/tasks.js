@@ -40,7 +40,7 @@ import { findConfirmedSubmissions } from '../db/submissions.js';
 import { findSubmissionAttachments, findTaskAttachments } from '../db/attachments.js';
 import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
 import { taskActionsRouter } from './taskActions.js';
-import { chainTxRouter } from './chainTx.js';
+import { taskChainRouter } from './taskChain.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
@@ -376,5 +376,5 @@ tasksRouter.get(
 // Đặt ở file riêng cho dễ đọc; vẫn nằm dưới /api/v1/tasks và vẫn qua requireAuth ở đầu file này.
 tasksRouter.use(taskActionsRouter);
 
-// M04: xác nhận giao dịch blockchain (/tasks/:id/confirm-tx), cũng qua requireAuth ở đầu file.
-tasksRouter.use(chainTxRouter);
+// M04: xác nhận giao dịch và lịch sử blockchain (/tasks/:id/confirm-tx, /chain-history), cũng qua requireAuth.
+tasksRouter.use(taskChainRouter);
