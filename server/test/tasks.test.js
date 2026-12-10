@@ -3,6 +3,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import request from 'supertest';
 import { computeFormHash, computeReasonHash } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
@@ -11,6 +13,7 @@ import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 import { applyChainEvent } from '../src/tasks/applyChainEvent.js';
 import { integrations } from '../src/integrations/index.js';
+import { config } from '../src/config.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -24,6 +27,14 @@ after(async () => {
     await query('DELETE FROM tasks WHERE leader_id IN (SELECT id FROM users WHERE username LIKE ?)', [
       'm05x\\_%',
     ]);
+    // File upload thật (GĐ8) nằm trên đĩa: xóa file trước, rồi mới xóa dòng trong database.
+    const uploadedRows = await query(
+      'SELECT storage_key FROM attachments WHERE owner_id IN (SELECT id FROM users WHERE username LIKE ?)',
+      ['m05x\\_%'],
+    );
+    for (const uploadedRow of uploadedRows) {
+      await unlink(path.join(config.uploadDir, uploadedRow.storage_key)).catch(() => {}); // file giả không có trên đĩa
+    }
     await query('DELETE FROM attachments WHERE owner_id IN (SELECT id FROM users WHERE username LIKE ?)', [
       'm05x\\_%',
     ]);
@@ -1070,4 +1081,113 @@ test('Kho lưu trữ: Nhân viên 403, tham số sai 400', { skip }, async () =>
   assert.equal((await getArchive(staffUser)).status, 403);
   assert.equal((await getArchive(leaderUser, '?month=2026-13')).status, 400);
   assert.equal((await getArchive(leaderUser, '?status=IN_PROGRESS')).status, 400);
+});
+
+// ---------- GĐ8: upload và tải file đính kèm ----------
+
+/** Upload một "bản mã" giả: byte ngẫu nhiên, đúng như file đã mã hóa trông với server. */
+function uploadFile(user, { purpose, sizeBytes = 1000, fileBytes = randomBytes(sizeBytes) }) {
+  return request(app)
+    .post('/api/v1/attachments')
+    .set('Cookie', user.cookie)
+    .field('purpose', purpose)
+    .field('encMeta', JSON.stringify(fakeCiphertext(100)))
+    .attach('file', fileBytes, 'ten-goc-bi-bo-qua.pdf');
+}
+
+const downloadFile = (user, attachmentId) =>
+  request(app)
+    .get(`/api/v1/attachments/${attachmentId}`)
+    .set('Cookie', user.cookie)
+    .buffer(true)
+    .parse((response, callback) => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => callback(null, Buffer.concat(chunks)));
+    });
+
+test('Upload: server tự tính sha256, lưu tên ngẫu nhiên ngoài thư mục web', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const fileBytes = randomBytes(2000);
+
+  const response = await uploadFile(leaderUser, { purpose: 'TASK_FORM', fileBytes });
+
+  assert.equal(response.status, 201);
+  assert.equal(response.body.sizeBytes, 2000);
+  const { createHash } = await import('node:crypto');
+  assert.equal(response.body.sha256, '0x' + createHash('sha256').update(fileBytes).digest('hex'));
+  const [savedRow] = await query('SELECT storage_key FROM attachments WHERE id = ?', [response.body.id]);
+  assert.match(savedRow.storage_key, /^[0-9a-f]{64}$/); // không phải "ten-goc-bi-bo-qua.pdf"
+});
+
+test('Upload: sai vai trò 403, quá 10 MB + 16 byte 413, thiếu encMeta 400', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+
+  assert.equal((await uploadFile(staffUser, { purpose: 'TASK_FORM' })).status, 403);
+  assert.equal((await uploadFile(leaderUser, { purpose: 'SUBMISSION' })).status, 403);
+  const tooLarge = await uploadFile(leaderUser, { purpose: 'TASK_FORM', sizeBytes: 10 * 1024 * 1024 + 17 });
+  assert.equal(tooLarge.status, 413);
+  const missingMeta = await request(app)
+    .post('/api/v1/attachments')
+    .set('Cookie', leaderUser.cookie)
+    .field('purpose', 'TASK_FORM')
+    .attach('file', randomBytes(100), 'x.bin');
+  assert.equal(missingMeta.status, 400);
+});
+
+test(
+  'Tải file form giao: thành viên tải được đúng byte, kiểu octet-stream, dạng tải xuống',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 2 })];
+    const fileBytes = randomBytes(3000);
+    const upload = await uploadFile(leaderUser, { purpose: 'TASK_FORM', fileBytes });
+    const taskBody = { ...buildTaskBody({ staffUsers, classification: 2 }), attachmentIds: [upload.body.id] };
+    await postTask(leaderUser, taskBody);
+    await setTaskStatus(taskBody.id, 'ASSIGNED');
+
+    const memberDownload = await downloadFile(staffUsers[0], upload.body.id);
+    const detail = await getTask(staffUsers[0], taskBody.id);
+
+    assert.equal(memberDownload.status, 200);
+    assert.ok(Buffer.compare(memberDownload.body, fileBytes) === 0);
+    assert.equal(memberDownload.headers['content-type'], 'application/octet-stream');
+    assert.match(memberDownload.headers['content-disposition'], /^attachment;/);
+    assert.deepEqual(
+      detail.body.attachments.map(attachment => attachment.id),
+      [upload.body.id],
+    );
+  },
+);
+
+test('Tải file: người ngoài, file chưa gắn của người khác, id lạ đều 404', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+  const outsider = await createTestUser({ clearance: 3 });
+  const taskFile = await uploadFile(leaderUser, { purpose: 'TASK_FORM' });
+  const taskBody = { ...buildTaskBody({ staffUsers: [staffUser] }), attachmentIds: [taskFile.body.id] };
+  await postTask(leaderUser, taskBody);
+  await setTaskStatus(taskBody.id, 'ASSIGNED');
+  const unattachedFile = await uploadFile(leaderUser, { purpose: 'TASK_FORM' });
+
+  assert.equal((await downloadFile(outsider, taskFile.body.id)).status, 404);
+  assert.equal((await downloadFile(staffUser, unattachedFile.body.id)).status, 404);
+  assert.equal((await downloadFile(leaderUser, unattachedFile.body.id)).status, 200); // chủ file thì được
+  assert.equal((await downloadFile(leaderUser, randomUUID())).status, 404);
+});
+
+test('Tải file bài nộp: chỉ Lãnh đạo; Người nộp sau khi nộp cũng không tải lại được', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  const upload = await uploadFile(staffUsers[0], { purpose: 'SUBMISSION' });
+  await postAction(staffUsers[0], taskBody.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+    attachmentIds: [upload.body.id],
+  });
+
+  assert.equal((await downloadFile(leaderUser, upload.body.id)).status, 200);
+  assert.equal((await downloadFile(staffUsers[0], upload.body.id)).status, 404);
+  assert.equal((await downloadFile(staffUsers[1], upload.body.id)).status, 404);
 });

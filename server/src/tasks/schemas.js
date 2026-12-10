@@ -158,3 +158,30 @@ export const archiveQuerySchema = z
     page: z.coerce.number().int().min(1).max(10_000).default(1),
   })
   .strict();
+
+// ---------- POST /attachments (GĐ8, M05-R10) ----------
+
+// 10 MB dữ liệu thật + 16 byte tag của AES-GCM: file đã mã hóa luôn dài hơn file gốc đúng 16 byte.
+// Cùng con số với ràng buộc chk_att_size trong 01_schema.sql.
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024 + 16;
+export const MAX_ENC_META_BYTES = 1024; // tên gốc, kiểu MIME, khóa file: vài trăm byte là đủ
+
+// Trường văn bản đi kèm file trong multipart. encMeta gửi dạng chuỗi JSON (multipart chỉ có chuỗi),
+// nên phải JSON.parse trước khi kiểm bằng ciphertextSchema.
+export const uploadFieldsSchema = z
+  .object({
+    purpose: z.enum(['TASK_FORM', 'SUBMISSION']),
+    encMeta: z
+      .string()
+      .max(4096)
+      .transform((text, context) => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          context.addIssue({ code: z.ZodIssueCode.custom, message: 'encMeta phải là JSON' });
+          return z.NEVER;
+        }
+      })
+      .pipe(ciphertextSchema(MAX_ENC_META_BYTES)),
+  })
+  .strict();

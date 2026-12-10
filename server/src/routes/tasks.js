@@ -20,6 +20,7 @@
 //   - Mở chi tiết nhiệm vụ thì ghi nhật ký TASK_OPENED.
 // GĐ5: các hành động phản hồi, nộp bài, làm lại, lấy dấu vân tay chat nằm ở routes/taskActions.js.
 // GĐ7: Lãnh đạo xem các phiên bản bài nộp (GET /tasks/:id/submissions); kho lưu trữ ở routes/archive.js.
+// GĐ8: chi tiết nhiệm vụ kèm danh sách file của form giao; upload, tải file ở routes/attachments.js.
 import { Router } from 'express';
 import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
@@ -36,7 +37,7 @@ import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js
 import { findTaskMemberCandidate } from '../db/users.js';
 import { seesOnlyClosedSummary, canViewSubmissions } from '../policy.js';
 import { findConfirmedSubmissions } from '../db/submissions.js';
-import { findSubmissionAttachments } from '../db/attachments.js';
+import { findSubmissionAttachments, findTaskAttachments } from '../db/attachments.js';
 import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
 import { taskActionsRouter } from './taskActions.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
@@ -303,10 +304,17 @@ tasksRouter.get(
     }
 
     const feedbackRows = await findTaskFeedbacks(task.id);
+    const attachmentRows = await findTaskAttachments(task.id); // file của form giao (GĐ8)
     res.json({
       ...toTaskResponse(task),
       memberIds: task.memberIds, // chỉ id thành viên, KHÔNG kèm keyWrap của họ
       keyWrap,
+      attachments: attachmentRows.map(attachmentRow => ({
+        id: attachmentRow.id, // tải bằng GET /attachments/:id
+        sha256: attachmentRow.sha256,
+        sizeBytes: attachmentRow.size_bytes,
+        encMeta: attachmentRow.enc_meta, // tên gốc, kiểu file, khóa file: vẫn là bản mã
+      })),
       feedbacks: feedbackRows.map(feedbackRow => ({
         id: feedbackRow.id,
         userId: feedbackRow.user_id,

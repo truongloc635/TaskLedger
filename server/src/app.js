@@ -9,6 +9,7 @@ import { adminRouter } from './routes/admin.js';
 import { tasksRouter } from './routes/tasks.js';
 import { usersRouter } from './routes/users.js';
 import { archiveRouter } from './routes/archive.js';
+import { attachmentsRouter } from './routes/attachments.js';
 import { errorHandler } from './auth/errors.js';
 import { csrf } from './auth/csrf.js';
 import { config } from './config.js';
@@ -62,7 +63,7 @@ app.use('/api/v1/admin', adminRouter);
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05
-// TODO M05: app.use('/api/v1/attachments', attachmentsRouter);
+app.use('/api/v1/attachments', attachmentsRouter); // M05
 // TODO M08: app.use('/api/v1/ws-ticket', wsTicketRouter);
 // TODO M09: app.use('/api/v1/admin', securityAdminRouter);
 

@@ -66,3 +66,31 @@ export async function findSubmissionAttachments(submissionId) {
     submissionId,
   ]);
 }
+
+// ---------- Upload và tải file (GĐ8, M05-R10) ----------
+
+export async function insertAttachment({ id, ownerId, purpose, storageKey, encMeta, sizeBytes, sha256 }) {
+  await query(
+    'INSERT INTO attachments (id, owner_id, purpose, storage_key, enc_meta, size_bytes, sha256) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, ownerId, purpose, storageKey, JSON.stringify(encMeta), sizeBytes, sha256],
+  );
+}
+
+/**
+ * File kèm thông tin "file này nằm trong form nào", để quyết định ai được tải:
+ *   - task_id có giá trị: file của form giao nhiệm vụ;
+ *   - submission_id có giá trị: file của bài nộp, submission_task_id là nhiệm vụ chứa bài nộp đó;
+ *   - cả hai đều trống: file mới upload, chưa gắn vào form nào.
+ * LEFT JOIN: file chưa thuộc bài nộp nào vẫn phải tìm ra được (JOIN thường sẽ bỏ mất).
+ */
+export async function findAttachmentForDownload(attachmentId) {
+  const attachmentRows = await query(
+    `SELECT attachments.id, attachments.owner_id, attachments.task_id, attachments.submission_id,
+            attachments.storage_key, submissions.task_id AS submission_task_id
+     FROM attachments
+     LEFT JOIN submissions ON submissions.id = attachments.submission_id
+     WHERE attachments.id = ?`,
+    [attachmentId],
+  );
+  return attachmentRows[0] || null;
+}
