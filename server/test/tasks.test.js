@@ -1196,7 +1196,7 @@ test('Tải file bài nộp: chỉ Lãnh đạo; Người nộp sau khi nộp c�
 
 /** Đặt hạn chót về quá khứ (API không cho tạo nhiệm vụ đã quá hạn, nên sửa thẳng database). */
 const moveDeadlineToPast = taskId =>
-  query('UPDATE tasks SET deadline = CURRENT_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE id = ?', [taskId]);
+  query('UPDATE tasks SET deadline = UTC_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE id = ?', [taskId]);
 
 /** Chạy job với notifyUser được thay bằng hàm ghi lại, trả các thông báo thuộc nhiệm vụ đang xét. */
 async function runOverdueCheckCollecting(taskId) {

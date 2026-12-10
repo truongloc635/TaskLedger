@@ -239,7 +239,7 @@ export async function markTaskReworked(connection, taskId) {
 /** T6, T7: kết thúc nhiệm vụ, lưu dấu vân tay chat và thời điểm kết thúc. */
 export async function closeTask(connection, { taskId, status, chatDigest, chatCount }) {
   await connection.execute(
-    'UPDATE tasks SET status = ?, chat_digest = ?, chat_count = ?, closed_at = CURRENT_TIMESTAMP(3) WHERE id = ?',
+    'UPDATE tasks SET status = ?, chat_digest = ?, chat_count = ?, closed_at = UTC_TIMESTAMP(3) WHERE id = ?',
     [status, chatDigest, chatCount, taskId],
   );
 }
@@ -284,15 +284,19 @@ export async function listArchivedTasks({ leaderId, status, monthStart, monthEnd
  * Nhiệm vụ ĐANG CHẠY đã quá hạn chót mà chưa được báo.
  *   - Chỉ ASSIGNED, IN_PROGRESS, SUBMITTED: nhiệm vụ đã kết thúc thì quá hạn không còn ý nghĩa;
  *     PENDING_CHAIN thì chưa được giao chính thức, chưa ai nhận việc mà báo.
- *   - deadline < hiện tại theo giờ của DATABASE (CURRENT_TIMESTAMP), không lấy giờ máy chạy Node:
+ *   - deadline < hiện tại theo giờ UTC của DATABASE (UTC_TIMESTAMP), không lấy giờ máy chạy Node:
  *     mọi so sánh thời gian cùng một đồng hồ thì không lệch.
+ *     Vì sao UTC_TIMESTAMP mà không CURRENT_TIMESTAMP: Node ghi deadline theo giờ UTC (pool.js đặt
+ *     timezone 'Z'), còn CURRENT_TIMESTAMP theo múi giờ của MySQL. MySQL trong Docker chạy UTC nên hai
+ *     cái trùng nhau, nhưng MySQL cài thẳng trên máy giờ Việt Nam (+7) thì lệch 7 tiếng: nhiệm vụ bị
+ *     báo quá hạn sớm 7 tiếng. Cùng cách M02 đã làm ở sessions.js.
  * Chỉ mục idx_tasks_status_deadline (status, deadline) trong 01_schema.sql được tạo cho đúng câu này.
  */
 export async function findOverdueTasks() {
   return query(
     `SELECT id FROM tasks
      WHERE status IN ('ASSIGNED', 'IN_PROGRESS', 'SUBMITTED')
-       AND deadline < CURRENT_TIMESTAMP(3)
+       AND deadline < UTC_TIMESTAMP(3)
        AND overdue_notified = FALSE`,
   );
 }
