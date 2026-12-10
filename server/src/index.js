@@ -8,6 +8,7 @@ import { chainStatus } from './chain/provider.js';
 import { attachWebSocket } from './ws/server.js';
 import { startOverdueJob } from './jobs/overdue.js';
 import { createListener } from './chain/listener.js';
+import { reconcileWithChain } from './chain/reconcile.js';
 
 if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
   console.error('Chưa có chứng chỉ HTTPS. Chạy: npm run certs');
@@ -30,10 +31,20 @@ server.listen(config.port, async () => {
   console.log(`  Chế độ demo: ${config.demoMode ? 'BẬT' : 'tắt'}`);
   startOverdueJob(); // M05: báo nhiệm vụ quá hạn mỗi 5 phút
 
-  // M04: nghe sự kiện TaskEvent để database theo kịp chain kể cả khi người dùng đóng tab trước khi
-  // báo txHash. Chưa có node hay contract thì bỏ qua; server vẫn chạy phần không cần chain.
-  if (chain.node && chain.contract) {
-    createListener({ startBlock: chain.block }).start();
-    console.log('  Listener sự kiện TaskEvent: đang chạy');
+  // M04: đối soát với chain (R07) rồi mới nghe sự kiện mới (R06). Đối soát TRƯỚC để database đã
+  // đúng khi listener chạy; listener nghe từ block SAU block reconcile đã đọc, không sót, không trùng.
+  // Chưa có node hay contract thì bỏ qua; server vẫn chạy phần không cần chain.
+  if (db && chain.node && chain.contract) {
+    try {
+      const reconcileResult = await reconcileWithChain();
+      console.log(
+        `  Đối soát blockchain: áp dụng ${reconcileResult.appliedEvents} sự kiện bỏ lỡ, ` +
+          `sửa ${reconcileResult.fixedTasks} nhiệm vụ, ${reconcileResult.fixedMembers} ví`,
+      );
+      createListener({ startBlock: reconcileResult.lastBlock }).start();
+      console.log('  Listener sự kiện TaskEvent: đang chạy');
+    } catch (reconcileError) {
+      console.error('  Đối soát blockchain LỖI, listener chưa chạy:', reconcileError.message);
+    }
   }
 });

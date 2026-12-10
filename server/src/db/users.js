@@ -221,3 +221,10 @@ export async function findUserIdByWallet(walletAddress) {
   ]);
   return userRows[0]?.id ?? null;
 }
+
+/** Mọi tài khoản đã liên kết ví, kèm các cột cần để tính vai trò trên chain (reconcile dùng). */
+export async function listUsersWithWallet() {
+  return query(
+    'SELECT id, role, status, clearance, wallet_address FROM users WHERE wallet_address IS NOT NULL',
+  );
+}

@@ -12,6 +12,7 @@ import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 import { syncMember } from '../src/chain/registrar.js';
 import { createListener } from '../src/chain/listener.js';
+import { reconcileWithChain } from '../src/chain/reconcile.js';
 import { startTestChain } from './chainHelpers.js';
 
 const isDatabaseUp = await ping();
@@ -445,5 +446,80 @@ test(
     await Promise.all([listener.pollOnce(), listener.pollOnce()]);
     assert.equal(listener.lastProcessedBlock, await testChain.provider.getBlockNumber());
     assert.ok(listener.lastProcessedBlock > startBlock);
+  },
+);
+
+// ---------- GĐ6: reconcile lúc khởi động ----------
+// Test gọi thẳng reconcileWithChain(): đó đúng là việc index.js làm mỗi lần server khởi động.
+
+test(
+  'Nghiệm thu 3: sửa tay status, rework_count, has_feedback trong MySQL: reconcile đưa về đúng chain',
+  { skip },
+  async () => {
+    const { taskId } = await createInProgressTask();
+    // Giả lập ai đó sửa tay database (UPDATE trực tiếp, không qua API nào).
+    await query("UPDATE tasks SET status = 'COMPLETED', rework_count = 7, has_feedback = TRUE WHERE id = ?", [
+      taskId,
+    ]);
+
+    const reconcileResult = await reconcileWithChain();
+
+    assert.ok(reconcileResult.fixedTasks >= 1);
+    const fixedTask = await readTask(taskId);
+    assert.equal(fixedTask.status, 'IN_PROGRESS');
+    assert.equal(fixedTask.rework_count, 0);
+    assert.equal(fixedTask.has_feedback, 0);
+    // Chạy lại lần nữa: không còn gì lệch thì không sửa gì (sửa đúng chỗ lệch, không ghi đè bừa).
+    const secondRun = await reconcileWithChain();
+    assert.equal(secondRun.fixedTasks, 0);
+  },
+);
+
+test(
+  'server tắt lúc người dùng ký (không confirm-tx, không listener): reconcile áp dụng sự kiện bỏ lỡ',
+  { skip },
+  async () => {
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+    await signCreateTask(createTaskArgs); // không ai báo về server
+
+    const reconcileResult = await reconcileWithChain();
+
+    assert.ok(reconcileResult.appliedEvents >= 1);
+    assert.equal((await readTask(taskId)).status, 'ASSIGNED');
+    assert.equal(reconcileResult.lastBlock, await testChain.provider.getBlockNumber());
+  },
+);
+
+test(
+  'database đổi vai trò mà chain chưa biết (node tắt lúc đó): reconcile setMember lại',
+  { skip },
+  async () => {
+    // stranger bị vô hiệu hóa thẳng trong database, KHÔNG gọi syncMember: chain vẫn coi là Staff.
+    await query("UPDATE users SET status = 'DISABLED' WHERE id = ?", [stranger.id]);
+    assert.equal(await stranger.ledger.roleOf(stranger.wallet), 2n);
+
+    const reconcileResult = await reconcileWithChain();
+
+    assert.ok(reconcileResult.fixedMembers >= 1);
+    assert.equal(await stranger.ledger.roleOf(stranger.wallet), 0n); // đã thu hồi trên chain
+    await query("UPDATE users SET status = 'ACTIVE' WHERE id = ?", [stranger.id]);
+    await syncMember(stranger.id);
+  },
+);
+
+test(
+  'formHash trong database khác trên chain (node đã khởi động lại): reconcile KHÔNG ghi đè',
+  { skip },
+  async () => {
+    const { taskId } = await createInProgressTask();
+    // Giả lập chain mới: cùng số nhiệm vụ nhưng là nhiệm vụ khác (formHash khác).
+    await query("UPDATE tasks SET form_hash = ?, status = 'SUBMITTED' WHERE id = ?", [
+      keccakOfText('nhiệm vụ trên chain cũ'),
+      taskId,
+    ]);
+
+    await reconcileWithChain();
+
+    assert.equal((await readTask(taskId)).status, 'SUBMITTED', 'không được sửa theo một nhiệm vụ khác');
   },
 );

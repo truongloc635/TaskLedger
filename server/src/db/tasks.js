@@ -369,3 +369,23 @@ export async function findTaskByChainTaskId(chainTaskId) {
   const taskRows = await query('SELECT * FROM tasks WHERE chain_task_id = ?', [chainTaskId]);
   return taskRows[0] || null;
 }
+
+/** Mọi nhiệm vụ đã có số trên chain, kèm các cột reconcile so với chain. */
+export async function listTasksOnChain() {
+  return query(
+    'SELECT id, chain_task_id, form_hash, status, rework_count, has_feedback FROM tasks WHERE chain_task_id IS NOT NULL ORDER BY chain_task_id',
+  );
+}
+
+/**
+ * Reconcile (M04-R07) ghi đè trạng thái theo chain khi database bị lệch. KHÔNG dùng cho luồng bình
+ * thường: luồng bình thường chỉ đổi trạng thái qua applyChainEvent.
+ */
+export async function overwriteTaskChainState(taskId, { status, reworkCount, hasFeedback }) {
+  await query('UPDATE tasks SET status = ?, rework_count = ?, has_feedback = ? WHERE id = ?', [
+    status,
+    reworkCount,
+    hasFeedback,
+    taskId,
+  ]);
+}
