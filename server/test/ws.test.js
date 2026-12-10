@@ -210,3 +210,24 @@ test('Chat: hai client nhận tin của nhau, senderId là người gửi thật
   firstSocket.close();
   secondSocket.close();
 });
+
+test(
+  'Pipeline qua kết nối thật: frame sai nhận tin error, frame quá 16 KB bị đóng 1009',
+  { skip },
+  async () => {
+    const user = await createTestUser();
+    const { webSocket } = await openWebSocket((await requestTicket(user)).body.ticket);
+
+    const errorReply = nextMessage(webSocket);
+    webSocket.send(JSON.stringify(buildChatSend('khong-phai-uuid')));
+    assert.deepEqual(await errorReply, {
+      type: 'error',
+      code: 'INVALID_FRAME',
+      message: 'Tin nhắn sai định dạng.',
+    });
+
+    const closeEvent = new Promise(resolve => webSocket.once('close', closeCode => resolve(closeCode)));
+    webSocket.send('x'.repeat(16 * 1024 + 1));
+    assert.equal(await closeEvent, 1009);
+  },
+);

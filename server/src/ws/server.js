@@ -10,17 +10,19 @@
 // Qua hết thì nâng cấp, gắn ctx = { connId, userId, role, ip } cho kết nối. Từ đây mọi tin nhắn đều
 // được xử lý với danh tính trong ctx, KHÔNG BAO GIỜ tin danh tính do client tự khai.
 //
+// Mỗi frame client gửi lên đi qua pipeline (pipeline.js) rồi mới tới handler theo type (handlers/).
+//
 // Còn thiếu (các GĐ sau sửa):
 //   - chưa có phòng: tin gửi tới MỌI kết nối, kể cả người không thuộc nhiệm vụ (GĐ4);
-//   - chưa kiểm schema, chưa giới hạn kích thước frame (GĐ3);
 //   - chưa lưu tin vào database (GĐ4), chưa có ping/pong (GĐ6).
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
+import { WS_MAX_FRAME_BYTES } from '@taskledger/shared';
 import { consumeTicket } from './tickets.js';
+import { runPipeline } from './pipeline.js';
+import { messageHandlers } from './handlers/index.js';
+import { openConnections, sendJson } from './connections.js';
 import { config } from '../config.js';
-
-/** Mọi kết nối đang mở. GĐ1 phát tin cho tất cả (GĐ4 thay bằng phòng theo nhiệm vụ). */
-const openConnections = new Set();
 
 /** Từ chối ở bước bắt tay: viết thẳng một response HTTP vào socket rồi đóng. */
 function rejectUpgrade(socket, statusCode, statusText) {
@@ -29,7 +31,14 @@ function rejectUpgrade(socket, statusCode, statusText) {
 
 export function attachWebSocket(server) {
   // noServer: thư viện ws không tự nghe cổng; ta tự quyết định nâng cấp hay từ chối trong sự kiện upgrade
-  const webSocketServer = new WebSocketServer({ noServer: true });
+  const webSocketServer = new WebSocketServer({
+    noServer: true,
+    // Frame lớn hơn 16 KB bị thư viện ws chặn NGAY khi đọc, chưa kịp nằm trong bộ nhớ, và đóng kết
+    // nối với mã 1009 (mục 9.3). Mặc định của ws là 100 MB: một frame là đủ làm đầy bộ nhớ server.
+    maxPayload: WS_MAX_FRAME_BYTES,
+    // Tắt nén: frame nén nhỏ có thể bung ra rất lớn khi giải nén (tấn công "bom nén").
+    perMessageDeflate: false,
+  });
 
   server.on('upgrade', async (request, socket, head) => {
     try {
@@ -68,34 +77,35 @@ export function attachWebSocket(server) {
 }
 
 function handleConnection(webSocket, ctx) {
+  webSocket.ctx = ctx; // gắn danh tính vào kết nối, để GĐ sau tìm kết nối theo userId hay phòng
   openConnections.add(webSocket);
   webSocket.on('close', () => openConnections.delete(webSocket));
 
-  webSocket.on('message', rawData => {
-    let frame;
+  webSocket.on('message', async (rawData, isBinary) => {
     try {
-      frame = JSON.parse(rawData.toString());
-    } catch {
-      return webSocket.send(
-        JSON.stringify({ type: 'error', code: 'BAD_JSON', message: 'Tin nhắn không phải JSON.' }),
-      );
-    }
+      const frame = { rawData, isBinary };
+      const pipelineResult = await runPipeline(ctx, frame);
+      if (!pipelineResult.ok) {
+        sendJson(webSocket, { type: 'error', code: pipelineResult.code, message: pipelineResult.message });
+        if (pipelineResult.closeCode) webSocket.close(pipelineResult.closeCode);
+        return;
+      }
 
-    if (frame.type === 'chat.send') {
-      // senderId lấy từ ctx (danh tính của vé), không lấy từ frame: client có gửi senderId của
-      // người khác thì cũng bị bỏ qua.
-      const chatMessage = {
-        type: 'chat.message',
-        id: frame.id,
-        taskId: frame.taskId,
-        senderId: ctx.userId,
-        ts: frame.ts,
-        nonce: frame.nonce,
-        ct: frame.payload?.ct,
-        iv: frame.payload?.iv,
-        kind: 'USER',
-      };
-      for (const connection of openConnections) connection.send(JSON.stringify(chatMessage));
+      const handler = messageHandlers[frame.message.type];
+      if (!handler) {
+        // type hợp lệ theo schema nhưng chưa có handler (các GĐ sau sẽ thêm)
+        return sendJson(webSocket, {
+          type: 'error',
+          code: 'UNSUPPORTED',
+          message: 'Chưa hỗ trợ loại tin này.',
+        });
+      }
+      await handler(ctx, frame.message, webSocket);
+    } catch (error) {
+      // Lỗi bất ngờ (database lỗi...) chỉ ảnh hưởng frame này, không làm sập server hay kết nối.
+      // Client chỉ nhận mã chung, chi tiết nằm trong log server.
+      console.error('Lỗi xử lý tin WebSocket:', error);
+      sendJson(webSocket, { type: 'error', code: 'INTERNAL', message: 'Có lỗi xảy ra, vui lòng thử lại.' });
     }
   });
 }
