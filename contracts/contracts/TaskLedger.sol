@@ -28,44 +28,97 @@ contract TaskLedger {
     ///      và không sinh thêm hàm getter làm ABI khác với mục 8.
     uint256 private constant MAX_MEMBERS = 10;
 
+    /// @notice Ví deploy contract, tức ví của server (tài khoản Hardhat số 0). Ví duy nhất được
+    ///         đăng ký và thu hồi ví người dùng.
+    /// @dev immutable: gán một lần trong constructor rồi không đổi được, nên không ai chiếm được
+    ///      quyền registrar sau khi deploy. Rẻ gas hơn biến thường vì nằm thẳng trong bytecode.
     address public immutable registrar;
+
+    /// @notice Id sẽ cấp cho nhiệm vụ tạo tiếp theo. Bắt đầu từ 1; id 0 nghĩa là "không có".
     uint256 public nextTaskId = 1;
+
+    /// @notice Vai trò hiện tại của một ví. None nghĩa là chưa đăng ký hoặc đã bị thu hồi.
     mapping(address => Role) public roleOf;
+
+    /// @notice Cấp mật hiện tại của một ví: 1 Mật, 2 Tối mật, 3 Tuyệt mật; 0 nếu role là None.
     mapping(address => uint8) public clearanceOf;
+
+    /// @notice Thông tin nhiệm vụ theo id. Trình duyệt đọc formHash, lastSubmissionHash ở đây để
+    ///         tự xác minh toàn vẹn mà không cần tin server (US-22).
     mapping(uint256 => Task) public tasks;
+
+    /// @notice isMember[taskId][ví] = true nếu ví là thành viên của nhiệm vụ. Cố định từ lúc giao (BR-02).
     mapping(uint256 => mapping(address => bool)) public isMember;
 
+    /// @notice Phát khi registrar đăng ký, đổi hoặc thu hồi một ví.
+    /// @param wallet Ví được đổi.
+    /// @param role Vai trò mới.
+    /// @param clearance Cấp mật mới (0 khi thu hồi).
     event MemberSet(address indexed wallet, Role role, uint8 clearance);
+
+    /// @notice Phát đúng một lần cho mỗi chuyển trạng thái T1 đến T7. Server (M04) nghe sự kiện
+    ///         này để cập nhật database.
+    /// @param taskId Id nhiệm vụ.
+    /// @param action Hành động đã xảy ra.
+    /// @param actor Ví thực hiện hành động.
+    /// @param dataHash formHash, 0, reasonHash, submissionHash, reasonHash, chatDigest, chatDigest
+    ///        theo thứ tự Create, Accept, Feedback, Submit, Rework, Complete, Cancel.
+    /// @param at Thời gian của block chứa giao dịch (giây, Unix time).
     event TaskEvent(uint256 indexed taskId, Action action, address indexed actor, bytes32 dataHash, uint64 at);
 
+    // Custom error thay cho chuỗi revert: rẻ gas hơn (4 byte thay vì cả chuỗi) và có tên cố định,
+    // nên client (M07) dịch được sang thông báo tiếng Việt mà không phải so chuỗi.
+
+    /// @notice Người gọi không phải registrar.
     error NotRegistrar();
+    /// @notice Người gọi không phải Lãnh đạo (của nhiệm vụ này), hoặc ví đã bị thu hồi.
     error NotLeader();
+    /// @notice Người gọi không phải Người nộp của nhiệm vụ, hoặc không còn là Nhân viên.
     error NotSubmitter();
+    /// @notice Người gọi không phải thành viên của nhiệm vụ, hoặc không còn là Nhân viên.
     error NotMember();
+    /// @notice Hành động không hợp lệ ở trạng thái hiện tại của nhiệm vụ.
     error BadStatus();
+    /// @notice Cấp mật không đủ cho nhiệm vụ.
     error ClearanceTooLow();
+    /// @notice Danh sách thành viên sai: rỗng, quá 10, trùng, không phải Nhân viên, hoặc thiếu Người nộp.
     error BadMembers();
+    /// @notice Hạn chót không ở tương lai.
     error BadDeadline();
+    /// @notice Cấp mật hoặc mức mật ngoài khoảng 1 đến 3.
     error BadClearance();
 
+    /// @dev Chặn mọi ví không phải registrar. Viết thành modifier để đọc tên hàm là biết ai gọi được.
     modifier onlyRegistrar() {
         if (msg.sender != registrar) revert NotRegistrar();
         _;
     }
 
+    /// @notice Ví deploy trở thành registrar (M03-R02).
     constructor() {
         registrar = msg.sender;
     }
 
-    /// @notice Đăng ký hoặc thu hồi (role = None) một ví. Chỉ registrar (server) gọi.
+    /// @notice Đăng ký, đổi hoặc thu hồi (role = None) một ví. Chỉ registrar (server) gọi, khi người
+    ///         dùng liên kết ví hoặc Quản trị viên đổi vai trò, cấp mật.
+    /// @param wallet Ví cần đăng ký.
+    /// @param role Vai trò mới; None nghĩa là thu hồi (M03-R06).
+    /// @param clearance Cấp mật 1 đến 3; bỏ qua (ghi 0) khi thu hồi.
     function setMember(address wallet, Role role, uint8 clearance) external onlyRegistrar {
         if (role != Role.None && (clearance < 1 || clearance > 3)) revert BadClearance();
         roleOf[wallet] = role;
+        // Thu hồi thì cấp mật về 0, để mọi phép so "cấp mật >= mức mật" sau đó đều sai.
         clearanceOf[wallet] = role == Role.None ? 0 : clearance;
         emit MemberSet(wallet, role, clearanceOf[wallet]);
     }
 
     /// @notice T1: Lãnh đạo giao nhiệm vụ.
+    /// @param formHash Hash form giao do server tính (mục 8, "Cách tính hash").
+    /// @param classification Mức mật 1 đến 3.
+    /// @param members 1 đến 10 ví Nhân viên, không trùng.
+    /// @param submitter Người nộp, phải nằm trong members.
+    /// @param deadline Hạn chót (giây, Unix time), phải ở tương lai.
+    /// @return taskId Id của nhiệm vụ vừa tạo.
     /// @dev Kiểm đủ bảng "Quy tắc contract phải kiểm tra" ở mục 8 (M03-R04). Server (M05) cũng
     ///      kiểm các điều này, nhưng contract vẫn phải tự kiểm: người dùng có thể gọi contract
     ///      thẳng bằng MetaMask, bỏ qua server; và server bị chiếm quyền cũng không được phép
@@ -144,6 +197,7 @@ contract TaskLedger {
     }
 
     /// @notice T2: Người nộp nhận nhiệm vụ (Assigned -> InProgress).
+    /// @param taskId Id nhiệm vụ.
     function accept(uint256 taskId) external {
         // Chỉ người nộp được nhận, vì người nộp là người chịu trách nhiệm nộp kết quả.
         // Thành viên khác chỉ hỗ trợ qua chat.
@@ -157,6 +211,8 @@ contract TaskLedger {
     }
 
     /// @notice T3: Thành viên báo không thực hiện được, trạng thái giữ nguyên.
+    /// @param taskId Id nhiệm vụ.
+    /// @param reasonHash SHA-256 của bản mã lý do (ct nối iv).
     function reportCannotDo(uint256 taskId, bytes32 reasonHash) external {
         // Bất kỳ thành viên nào cũng báo được, không riêng người nộp: người hỗ trợ cũng có thể
         // thấy việc không làm nổi (thiếu quyền truy cập, sai yêu cầu...).
@@ -171,6 +227,8 @@ contract TaskLedger {
     }
 
     /// @notice T4: Người nộp nộp kết quả (InProgress -> Submitted).
+    /// @param taskId Id nhiệm vụ.
+    /// @param submissionHash Hash form nộp do server tính.
     function submit(uint256 taskId, bytes32 submissionHash) external {
         Task storage task = _loadTaskAsSubmitter(taskId);
         // Chỉ nộp khi đang làm: chưa nhận thì chưa được nộp, đã nộp thì phải chờ Lãnh đạo xem.
@@ -184,6 +242,8 @@ contract TaskLedger {
     }
 
     /// @notice T5: Lãnh đạo yêu cầu làm lại (Submitted -> InProgress).
+    /// @param taskId Id nhiệm vụ.
+    /// @param reasonHash SHA-256 của bản mã lý do (ct nối iv).
     function requestRework(uint256 taskId, bytes32 reasonHash) external {
         Task storage task = _loadTaskAsLeader(taskId);
         // Chỉ yêu cầu làm lại khi có bài nộp để chê.
@@ -197,6 +257,8 @@ contract TaskLedger {
     }
 
     /// @notice T6: Lãnh đạo ghi nhận hoàn thành (Submitted -> Completed).
+    /// @param taskId Id nhiệm vụ.
+    /// @param chatDigest Dấu vân tay toàn bộ chat; 32 byte 0 nếu không có tin nào.
     function complete(uint256 taskId, bytes32 chatDigest) external {
         Task storage task = _loadTaskAsLeader(taskId);
         // Chỉ hoàn thành khi đã có bài nộp để duyệt.
@@ -209,6 +271,8 @@ contract TaskLedger {
     }
 
     /// @notice T7: Lãnh đạo hủy nhiệm vụ (Assigned, InProgress hoặc Submitted -> Cancelled).
+    /// @param taskId Id nhiệm vụ.
+    /// @param chatDigest Dấu vân tay toàn bộ chat; 32 byte 0 nếu không có tin nào.
     function cancel(uint256 taskId, bytes32 chatDigest) external {
         Task storage task = _loadTaskAsLeader(taskId);
         // Hủy được ở mọi trạng thái còn mở. Đã Completed hoặc Cancelled thì không mở lại được

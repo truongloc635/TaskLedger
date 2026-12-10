@@ -75,6 +75,12 @@ describe('TaskLedger: đăng ký ví', () => {
       ledger,
       'BadClearance',
     );
+    // Cấp 0 chỉ hợp lệ khi thu hồi (role None). Đăng ký Nhân viên cấp 0 thì bị chặn, nếu không
+    // sẽ có một Nhân viên "đang hoạt động" mà không đọc được nhiệm vụ nào, trông như lỗi dữ liệu.
+    await expect(ledger.setMember(stranger.address, Role.Leader, 0)).to.be.revertedWithCustomError(
+      ledger,
+      'BadClearance',
+    );
   });
 });
 

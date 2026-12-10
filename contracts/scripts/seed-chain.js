@@ -1,7 +1,10 @@
 // Đăng ký ví mẫu lên contract, khớp database/04_seed_demo.sql. Chỉ dùng mạng local.
-// Tài khoản Hardhat: số 0 là registrar (server), 1 đến 5 là người dùng mẫu.
+// Tài khoản Hardhat: số 0 là registrar (server), 1 đến 5 là người dùng mẫu (M03-R08).
+// Chỉ 5 tài khoản vì database mẫu chỉ có 5 người dùng có ví; Quản trị viên không có ví.
+// Phải khớp đúng ví và cấp mật trong database: lệch nhau thì server cho phép giao việc mà
+// contract lại revert (hoặc ngược lại), lúc demo rất khó hiểu.
 const ROLE = { None: 0, Leader: 1, Staff: 2 };
-const DEMO = [
+const DEMO_USERS = [
   { index: 1, username: 'duc.tm', role: ROLE.Leader, clearance: 3 },
   { index: 2, username: 'ha.lt', role: ROLE.Leader, clearance: 2 },
   { index: 3, username: 'an.nv', role: ROLE.Staff, clearance: 3 },
@@ -11,14 +14,17 @@ const DEMO = [
 
 async function seedChain(ledger, ethers) {
   const signers = await ethers.getSigners();
-  for (const d of DEMO) {
-    const addr = await signers[d.index].getAddress();
-    await (await ledger.setMember(addr, d.role, d.clearance)).wait();
-    console.log(`  ${d.username.padEnd(8)} ${addr}  role=${d.role} clearance=${d.clearance}`);
+  for (const demoUser of DEMO_USERS) {
+    const walletAddress = await signers[demoUser.index].getAddress();
+    // Chờ từng giao dịch được đào (.wait()) rồi mới gửi cái sau, để in ra là đã chắc chắn lên chain.
+    await (await ledger.setMember(walletAddress, demoUser.role, demoUser.clearance)).wait();
+    console.log(
+      `  ${demoUser.username.padEnd(8)} ${walletAddress}  role=${demoUser.role} clearance=${demoUser.clearance}`,
+    );
   }
 }
 
-module.exports = { seedChain, DEMO };
+module.exports = { seedChain, DEMO_USERS };
 
 if (require.main === module) {
   (async () => {
@@ -26,8 +32,8 @@ if (require.main === module) {
     const { address } = require('../../shared/contract.json');
     const ledger = await hre.ethers.getContractAt('TaskLedger', address);
     await seedChain(ledger, hre.ethers);
-  })().catch(e => {
-    console.error(e);
+  })().catch(error => {
+    console.error(error);
     process.exit(1);
   });
 }
