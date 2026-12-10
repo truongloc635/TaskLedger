@@ -8,7 +8,8 @@ import request from 'supertest';
 import WebSocket from 'ws';
 import { app } from '../src/app.js';
 import { attachWebSocket } from '../src/ws/server.js';
-import { issueTicket, consumeTicket, TICKET_LIFETIME_MS } from '../src/ws/tickets.js';
+import { consumeTicket, hashTicket } from '../src/ws/tickets.js';
+import { config } from '../src/config.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
@@ -51,13 +52,18 @@ async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
 
 const requestTicket = user => request(httpServer).get('/api/v1/ws-ticket').set('Cookie', user.cookie);
 
+const ALLOWED_ORIGIN = config.allowedOrigins[0]; // giả làm trình duyệt mở từ giao diện web thật
+
 /**
  * Mở WebSocket bằng vé. Trả { webSocket } khi nâng cấp thành công, hoặc { rejectedStatus } khi
- * server từ chối ở bước bắt tay (401, 403...).
+ * server từ chối ở bước bắt tay (401, 403...). origin = null nghĩa là không gửi header Origin.
  */
-function openWebSocket(ticket) {
+function openWebSocket(ticket, { origin = ALLOWED_ORIGIN } = {}) {
   return new Promise(resolve => {
-    const webSocket = new WebSocket(`ws://127.0.0.1:${serverPort}/ws?ticket=${encodeURIComponent(ticket)}`);
+    const webSocket = new WebSocket(
+      `ws://127.0.0.1:${serverPort}/ws?ticket=${encodeURIComponent(ticket)}`,
+      origin ? { origin } : {},
+    );
     webSocket.once('open', () => resolve({ webSocket }));
     webSocket.once('unexpected-response', (_request, response) =>
       resolve({ rejectedStatus: response.statusCode }),
@@ -81,26 +87,27 @@ const buildChatSend = (taskId, extraFields = {}) => ({
   ...extraFields,
 });
 
-// ---------- Vé (không cần MySQL) ----------
+// ---------- Vé và bắt tay (không cần MySQL) ----------
 
-test('Vé: đổi được đúng một lần, lần hai trả null', () => {
-  const ticket = issueTicket({ id: 'user-1', role: 'STAFF' });
-  assert.deepEqual(consumeTicket(ticket), { userId: 'user-1', role: 'STAFF' });
-  assert.equal(consumeTicket(ticket), null);
+test('Vé: băm ra 64 ký tự hex, cùng vé cùng bản băm', () => {
+  const ticket = randomBytes(32).toString('base64url');
+  assert.match(hashTicket(ticket), /^[0-9a-f]{64}$/);
+  assert.equal(hashTicket(ticket), hashTicket(ticket));
+  assert.notEqual(hashTicket(ticket), ticket); // database không bao giờ thấy vé gốc
 });
 
-test('Vé: vé bịa và vé hết hạn đều trả null', t => {
-  assert.equal(consumeTicket('ve-bia'), null);
-  assert.equal(consumeTicket(undefined), null);
-
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const ticket = issueTicket({ id: 'user-1', role: 'STAFF' });
-  t.mock.timers.tick(TICKET_LIFETIME_MS + 1);
-  assert.equal(consumeTicket(ticket), null);
+test('Vé: sai hình dạng thì trả null ngay, không cần hỏi database', async () => {
+  for (const badTicket of [undefined, null, '', 've-bia', 'a'.repeat(44), 12345]) {
+    assert.equal(await consumeTicket(badTicket, '127.0.0.1'), null, String(badTicket));
+  }
 });
 
-test('Bắt tay: không có vé hoặc vé bịa thì bị từ chối 401, không mở kết nối', async () => {
-  assert.deepEqual(await openWebSocket(''), { rejectedStatus: 401 });
+test('Bắt tay: thiếu Origin hoặc Origin lạ thì 403, Origin đúng mà vé bịa thì 401', async () => {
+  const fakeTicket = randomBytes(32).toString('base64url');
+  assert.deepEqual(await openWebSocket(fakeTicket, { origin: null }), { rejectedStatus: 403 });
+  assert.deepEqual(await openWebSocket(fakeTicket, { origin: 'https://trang-la.example' }), {
+    rejectedStatus: 403,
+  });
   assert.deepEqual(await openWebSocket('ve-bia'), { rejectedStatus: 401 });
 });
 
@@ -130,6 +137,58 @@ test('Bắt tay: vé dùng lần hai bị từ chối', { skip }, async () => {
   firstAttempt.webSocket.close();
 
   assert.deepEqual(await openWebSocket(ticket), { rejectedStatus: 401 });
+});
+
+test('Vé: database chỉ lưu bản băm, gắn đúng người và IP', { skip }, async () => {
+  const user = await createTestUser();
+  const { ticket } = (await requestTicket(user)).body;
+
+  const ticketRows = await query('SELECT ticket_hash, ip, used_at FROM ws_tickets WHERE user_id = ?', [
+    user.id,
+  ]);
+  assert.equal(ticketRows.length, 1);
+  assert.equal(ticketRows[0].ticket_hash, hashTicket(ticket));
+  assert.equal(ticketRows[0].used_at, null);
+  assert.match(ticketRows[0].ip, /127\.0\.0\.1/); // supertest gọi từ chính máy này
+});
+
+test('Bắt tay: vé từ IP khác bị từ chối và bị đốt luôn', { skip }, async () => {
+  const user = await createTestUser();
+  const { ticket } = (await requestTicket(user)).body;
+  // Giả như vé được xin từ máy khác (203.0.113.5 là dải IP dành cho tài liệu, không có thật)
+  await query('UPDATE ws_tickets SET ip = ? WHERE ticket_hash = ?', ['203.0.113.5', hashTicket(ticket)]);
+
+  assert.deepEqual(await openWebSocket(ticket), { rejectedStatus: 401 });
+  const [ticketRow] = await query('SELECT used_at FROM ws_tickets WHERE ticket_hash = ?', [
+    hashTicket(ticket),
+  ]);
+  assert.notEqual(ticketRow.used_at, null); // vé đã lộ thì không còn lần thử thứ hai
+});
+
+test('Bắt tay: vé hết hạn hoặc tài khoản vừa bị vô hiệu hóa đều bị từ chối', { skip }, async () => {
+  const expiredUser = await createTestUser();
+  const expiredTicket = (await requestTicket(expiredUser)).body.ticket;
+  await query(
+    'UPDATE ws_tickets SET expires_at = CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE ticket_hash = ?',
+    [hashTicket(expiredTicket)],
+  );
+  assert.deepEqual(await openWebSocket(expiredTicket), { rejectedStatus: 401 });
+
+  const disabledUser = await createTestUser();
+  const disabledTicket = (await requestTicket(disabledUser)).body.ticket;
+  await query("UPDATE users SET status = 'DISABLED' WHERE id = ?", [disabledUser.id]);
+  assert.deepEqual(await openWebSocket(disabledTicket), { rejectedStatus: 401 });
+});
+
+test('Bắt tay: hai kết nối cùng dùng một vé một lúc thì chỉ một bên vào được', { skip }, async () => {
+  const user = await createTestUser();
+  const { ticket } = (await requestTicket(user)).body;
+
+  const attempts = await Promise.all([openWebSocket(ticket), openWebSocket(ticket)]);
+
+  assert.equal(attempts.filter(attempt => attempt.webSocket).length, 1);
+  assert.equal(attempts.filter(attempt => attempt.rejectedStatus === 401).length, 1);
+  attempts.find(attempt => attempt.webSocket).webSocket.close();
 });
 
 test('Chat: hai client nhận tin của nhau, senderId là người gửi thật', { skip }, async () => {

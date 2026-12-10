@@ -2,14 +2,20 @@
 // requireAuth của M02 kiểm phiên còn sống và tài khoản đã thiết lập xong, nên chỉ người dùng hợp lệ
 // mới có vé. Đây là bước DUY NHẤT dùng cookie; kết nối WebSocket sau đó chỉ tin vào vé.
 import { Router } from 'express';
-import { requireAuth } from '../auth/index.js';
-import { issueTicket, TICKET_LIFETIME_MS } from '../ws/tickets.js';
+import { requireAuth, asyncHandler } from '../auth/index.js';
+import { issueTicket, TICKET_LIFETIME_SECONDS } from '../ws/tickets.js';
 
 export const wsTicketRouter = Router();
 
-wsTicketRouter.get('/', requireAuth, (req, res) => {
-  const ticket = issueTicket(req.user);
-  // no-store: vé không được nằm lại trong bộ nhớ đệm của trình duyệt hay proxy
-  res.set('Cache-Control', 'no-store');
-  res.json({ ticket, expiresInSeconds: TICKET_LIFETIME_MS / 1000 });
-});
+wsTicketRouter.get(
+  '/',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    // req.ip: app.js đặt trust proxy = false, nên đây là IP thật của kết nối TCP, không đọc
+    // X-Forwarded-For (header đó client tự ghi gì cũng được).
+    const ticket = await issueTicket(req.user, req.ip);
+    // no-store: vé không được nằm lại trong bộ nhớ đệm của trình duyệt hay proxy
+    res.set('Cache-Control', 'no-store');
+    res.json({ ticket, expiresInSeconds: TICKET_LIFETIME_SECONDS });
+  }),
+);

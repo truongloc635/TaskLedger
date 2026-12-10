@@ -1,20 +1,23 @@
-// WebSocket server (gói M08), BẢN THÔ GĐ1: chạy chung cổng với HTTPS, đường dẫn /ws.
+// WebSocket server (gói M08): chạy chung cổng với HTTPS, đường dẫn /ws.
 //
-// Luồng một kết nối:
-//   1. Trình duyệt gửi yêu cầu HTTP "Upgrade: websocket" tới /ws?ticket=<vé>.
-//   2. Server đổi vé lấy danh tính (tickets.js). Vé sai thì trả HTTP 401 và KHÔNG nâng cấp:
-//      từ chối ngay ở bước bắt tay rẻ hơn nhiều so với mở kết nối rồi mới đóng.
-//   3. Vé đúng thì nâng cấp, gắn ctx = { connId, userId, role, ip } cho kết nối. Từ đây mọi tin
-//      nhắn đều được xử lý với danh tính trong ctx, KHÔNG BAO GIỜ tin danh tính do client tự khai.
+// Luồng bắt tay (mục 9.1), kiểm theo thứ tự, sai bước nào thì trả HTTP lỗi và KHÔNG nâng cấp:
+//   1. Đúng đường dẫn /ws, nếu không thì 404.
+//   2. Header Origin thuộc ALLOWED_ORIGINS, nếu không thì 403. Origin do TRÌNH DUYỆT tự gắn, trang
+//      web không sửa được: đây là lớp chặn trang web lạ mở kết nối thay người dùng (A7).
+//   3. Vé hợp lệ, chưa dùng, cùng IP (tickets.js), nếu không thì 401.
+//   (M09 chèn thêm: IP bị chặn, giới hạn số kết nối.)
+// Từ chối ở bước bắt tay rẻ hơn nhiều so với mở kết nối rồi mới đóng.
+// Qua hết thì nâng cấp, gắn ctx = { connId, userId, role, ip } cho kết nối. Từ đây mọi tin nhắn đều
+// được xử lý với danh tính trong ctx, KHÔNG BAO GIỜ tin danh tính do client tự khai.
 //
-// GĐ1 cố ý còn thiếu (các GĐ sau sửa):
+// Còn thiếu (các GĐ sau sửa):
 //   - chưa có phòng: tin gửi tới MỌI kết nối, kể cả người không thuộc nhiệm vụ (GĐ4);
 //   - chưa kiểm schema, chưa giới hạn kích thước frame (GĐ3);
-//   - chưa lưu tin vào database (GĐ4), chưa có ping/pong (GĐ6);
-//   - chưa kiểm Origin và IP của vé (GĐ2).
+//   - chưa lưu tin vào database (GĐ4), chưa có ping/pong (GĐ6).
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { consumeTicket } from './tickets.js';
+import { config } from '../config.js';
 
 /** Mọi kết nối đang mở. GĐ1 phát tin cho tất cả (GĐ4 thay bằng phòng theo nhiệm vụ). */
 const openConnections = new Set();
@@ -28,22 +31,37 @@ export function attachWebSocket(server) {
   // noServer: thư viện ws không tự nghe cổng; ta tự quyết định nâng cấp hay từ chối trong sự kiện upgrade
   const webSocketServer = new WebSocketServer({ noServer: true });
 
-  server.on('upgrade', (request, socket, head) => {
-    const requestUrl = new URL(request.url, 'http://localhost'); // chỉ để tách path và query
-    if (requestUrl.pathname !== '/ws') return rejectUpgrade(socket, 404, 'Not Found');
+  server.on('upgrade', async (request, socket, head) => {
+    try {
+      const requestUrl = new URL(request.url, 'http://localhost'); // chỉ để tách path và query
+      if (requestUrl.pathname !== '/ws') return rejectUpgrade(socket, 404, 'Not Found');
 
-    const ticketOwner = consumeTicket(requestUrl.searchParams.get('ticket'));
-    if (!ticketOwner) return rejectUpgrade(socket, 401, 'Unauthorized');
+      // Thiếu Origin cũng bị chặn: trình duyệt luôn gửi header này khi mở WebSocket
+      if (!config.allowedOrigins.includes(request.headers.origin)) {
+        return rejectUpgrade(socket, 403, 'Forbidden');
+      }
 
-    webSocketServer.handleUpgrade(request, socket, head, webSocket => {
-      const ctx = {
-        connId: randomUUID(), // mã kết nối: một người mở 2 tab là 2 kết nối khác nhau
-        userId: ticketOwner.userId,
-        role: ticketOwner.role,
-        ip: request.socket.remoteAddress,
-      };
-      handleConnection(webSocket, ctx);
-    });
+      // IP lấy từ kết nối TCP, giống req.ip lúc xin vé (app.js đặt trust proxy = false),
+      // nên cùng một máy thì hai bên khớp nhau.
+      const clientIp = request.socket.remoteAddress;
+      const ticketOwner = await consumeTicket(requestUrl.searchParams.get('ticket'), clientIp);
+      if (!ticketOwner) return rejectUpgrade(socket, 401, 'Unauthorized');
+
+      webSocketServer.handleUpgrade(request, socket, head, webSocket => {
+        const ctx = {
+          connId: randomUUID(), // mã kết nối: một người mở 2 tab là 2 kết nối khác nhau
+          userId: ticketOwner.userId,
+          role: ticketOwner.role,
+          ip: clientIp,
+        };
+        handleConnection(webSocket, ctx);
+      });
+    } catch (error) {
+      // Database lỗi khi đổi vé: trả 503 chung chung, không lộ chi tiết nội bộ cho client.
+      // Không có try/catch thì lỗi trong hàm async này thành "unhandled rejection" và socket treo mãi.
+      console.error('Lỗi khi bắt tay WebSocket:', error);
+      rejectUpgrade(socket, 503, 'Service Unavailable');
+    }
   });
 
   return webSocketServer;
