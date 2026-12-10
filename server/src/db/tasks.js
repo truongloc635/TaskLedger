@@ -140,3 +140,34 @@ export async function listTasksForStaff({ userId, clearance, status, page }) {
   ]);
   return { taskRows, total: Number(total) };
 }
+
+// ---------- Dùng cho M02: chặn hạ cấp mật (M05-R12, R-ACL-04) ----------
+
+/**
+ * Nhiệm vụ CHƯA KẾT THÚC mà người này đang tham gia và có cấp mật CAO HƠN `level`.
+ * Quản trị viên định hạ cấp mật một người xuống `level`: có kết quả thì phải từ chối (409).
+ *
+ * "Tham gia" gồm HAI trường hợp, nối bằng OR:
+ *   - là thành viên (có dòng trong task_members), hoặc
+ *   - là Lãnh đạo đã tạo nhiệm vụ (tasks.leader_id).
+ * Vì sao tính cả Lãnh đạo: Lãnh đạo bị hạ từ Tuyệt mật xuống Mật mà vẫn giữ việc Tuyệt mật đang chạy
+ * thì người cấp Mật đang điều hành việc Tuyệt mật, trái với R-ACL-02.
+ *
+ * "Chưa kết thúc" gồm cả PENDING_CHAIN: nhiệm vụ đó sắp được giao, cho hạ cấp mật lúc này thì vài
+ * giây sau người cấp thấp đã ở trong nhiệm vụ cấp cao.
+ *
+ * LEFT JOIN thay cho JOIN: JOIN thường sẽ bỏ mất các nhiệm vụ người này tạo nhưng không là thành
+ * viên (Lãnh đạo không bao giờ có dòng trong task_members).
+ */
+export async function findOpenTasksAbove(userId, level) {
+  return query(
+    `SELECT tasks.id, tasks.classification, tasks.status
+     FROM tasks
+     LEFT JOIN task_members ON task_members.task_id = tasks.id AND task_members.user_id = ?
+     WHERE (tasks.leader_id = ? OR task_members.user_id IS NOT NULL)
+       AND tasks.classification > ?
+       AND tasks.status NOT IN ('COMPLETED', 'CANCELLED')
+     ORDER BY tasks.created_at, tasks.id`,
+    [userId, userId, level],
+  );
+}

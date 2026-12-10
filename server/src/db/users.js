@@ -79,6 +79,22 @@ export async function findTaskMemberCandidate(userId) {
   return candidateRows[0] || null;
 }
 
+/**
+ * Nhân viên Lãnh đạo có thể chọn khi giao nhiệm vụ (M05-R03, R-ACL-03). Điều kiện:
+ *   - vai trò STAFF, đang ACTIVE;
+ *   - đã liên kết ví: mọi hành động trên nhiệm vụ là giao dịch ký bằng ví;
+ *   - đã có khóa công khai: trình duyệt Lãnh đạo cần khóa này để BỌC khóa nhiệm vụ cho người đó.
+ *     Chưa có khóa thì không bọc được, giao cho họ thì họ không bao giờ đọc được nhiệm vụ;
+ *   - cấp mật >= minClearance (cấp mật của nhiệm vụ sắp giao).
+ * Chỉ lấy đúng các cột cần, không bao giờ lấy password_hash, bí mật 2FA hay khóa bí mật đã bọc.
+ */
+export async function listStaffForAssignment(minClearance) {
+  return query(
+    "SELECT id, display_name, clearance, wallet_address, public_key FROM users WHERE role = 'STAFF' AND status = 'ACTIVE' AND wallet_address IS NOT NULL AND public_key IS NOT NULL AND clearance >= ? ORDER BY display_name, id",
+    [minClearance],
+  );
+}
+
 // ---------- Quản trị tài khoản (M02-R11) ----------
 
 export const ADMIN_PAGE_SIZE = 50;

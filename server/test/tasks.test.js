@@ -39,16 +39,31 @@ const randomWallet = () => '0x' + randomBytes(20).toString('hex');
  * Tạo tài khoản đã xong thiết lập (coi như đã đổi mật khẩu tạm và bật 2FA), có ví, rồi tạo sẵn phiên
  * đăng nhập, để test đi thẳng vào API nhiệm vụ mà không phải đăng nhập 2 bước mỗi lần.
  */
-async function createTestUser({ role = 'STAFF', clearance = 1, status = 'ACTIVE', hasWallet = true } = {}) {
+async function createTestUser({
+  role = 'STAFF',
+  clearance = 1,
+  status = 'ACTIVE',
+  hasWallet = true,
+  hasPublicKey = true,
+} = {}) {
   const user = {
     id: randomUUID(),
     username: `m05x_${RUN_ID}${userCounter++}`,
     role,
     wallet: hasWallet ? randomWallet() : null,
+    publicKey: hasPublicKey ? fakeEphemeralPublicKey() : null,
   };
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, wallet_address) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?)",
-    [user.id, user.username, role, clearance, status, user.wallet],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, wallet_address, public_key) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?, ?)",
+    [
+      user.id,
+      user.username,
+      role,
+      clearance,
+      status,
+      user.wallet,
+      user.publicKey && JSON.stringify(user.publicKey),
+    ],
   );
   const session = await createSession(user.id);
   user.cookie = `tl_at=${session.access}`;
@@ -494,3 +509,86 @@ test(
     assert.ok(leaderDetail.body.encDescription); // Lãnh đạo vẫn có đủ trong kho của mình
   },
 );
+
+// ---------- GĐ4: danh sách nhân viên để giao việc, chặn hạ cấp mật ----------
+
+const listStaff = (user, queryString) =>
+  request(app).get(`/api/v1/users/staff${queryString}`).set('Cookie', user.cookie);
+
+test('GET /users/staff: chỉ Nhân viên đang hoạt động, có ví, có khóa, đủ cấp mật', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const eligibleStaff = await createTestUser({ clearance: 2 });
+  const notEligible = {
+    'thiếu cấp mật': await createTestUser({ clearance: 1 }),
+    'chưa có ví': await createTestUser({ clearance: 3, hasWallet: false }),
+    'chưa có khóa': await createTestUser({ clearance: 3, hasPublicKey: false }),
+    'bị vô hiệu hóa': await createTestUser({ clearance: 3, status: 'DISABLED' }),
+    'là Lãnh đạo': await createLeader(),
+  };
+
+  const response = await listStaff(leaderUser, '?minClearance=2');
+
+  assert.equal(response.status, 200);
+  const returnedIds = response.body.items.map(item => item.id);
+  assert.ok(returnedIds.includes(eligibleStaff.id));
+  for (const [caseName, user] of Object.entries(notEligible)) {
+    assert.ok(!returnedIds.includes(user.id), caseName);
+  }
+  const eligibleItem = response.body.items.find(item => item.id === eligibleStaff.id);
+  assert.deepEqual(Object.keys(eligibleItem).sort(), [
+    'clearance',
+    'displayName',
+    'id',
+    'publicKey',
+    'wallet',
+  ]);
+  assert.deepEqual(eligibleItem.publicKey, eligibleStaff.publicKey);
+});
+
+test('GET /users/staff: Nhân viên gọi 403, thiếu hoặc sai minClearance 400', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+
+  assert.equal((await listStaff(staffUser, '?minClearance=1')).status, 403);
+  assert.equal((await listStaff(leaderUser, '')).status, 400);
+  assert.equal((await listStaff(leaderUser, '?minClearance=4')).status, 400);
+});
+
+test('findOpenTasksAbove: tính cả thành viên lẫn Lãnh đạo, bỏ nhiệm vụ đã kết thúc', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask(); // nhiệm vụ cấp 2
+  const { findOpenTasksAbove } = await import('../src/db/tasks.js');
+
+  const forMemberAtLevel1 = await findOpenTasksAbove(staffUsers[0].id, 1);
+  const forMemberAtLevel2 = await findOpenTasksAbove(staffUsers[0].id, 2);
+  const forLeaderAtLevel1 = await findOpenTasksAbove(leaderUser.id, 1);
+  await setTaskStatus(taskBody.id, 'COMPLETED');
+  const afterCompleted = await findOpenTasksAbove(staffUsers[0].id, 1);
+
+  assert.deepEqual(forMemberAtLevel1, [{ id: taskBody.id, classification: 2, status: 'ASSIGNED' }]);
+  assert.deepEqual(forMemberAtLevel2, []); // hạ xuống cấp 2 vẫn đủ cho nhiệm vụ cấp 2
+  assert.deepEqual(
+    forLeaderAtLevel1.map(task => task.id),
+    [taskBody.id],
+  );
+  assert.deepEqual(afterCompleted, []);
+});
+
+test('Nối với M02: Quản trị viên hạ cấp mật thành viên đang làm việc cấp cao thì 409', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+  const demote = () =>
+    request(app)
+      .patch(`/api/v1/admin/users/${staffUsers[0].id}`)
+      .set('Cookie', adminUser.cookie)
+      .send({ clearance: 1 });
+
+  const blockedResponse = await demote();
+  assert.equal(blockedResponse.status, 409);
+  assert.deepEqual(
+    blockedResponse.body.error.tasks.map(task => task.id),
+    [taskBody.id],
+  );
+
+  await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
+  assert.equal((await demote()).status, 200);
+});

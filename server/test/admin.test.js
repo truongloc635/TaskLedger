@@ -242,7 +242,7 @@ test(
 
 test('hạ cấp mật khi còn nhiệm vụ mật cao hơn: 409 kèm danh sách, không đổi gì (R12)', { skip }, async () => {
   const u = await newUser({ clearance: 3 });
-  const tasks = [{ id: randomUUID(), title: 'Kế hoạch tuyệt mật', classification: 3 }];
+  const tasks = [{ id: randomUUID(), classification: 3, status: 'IN_PROGRESS' }];
   spyIntegrations({ openTasks: tasks });
   const res = await as().patch(`/users/${u.id}`, { clearance: 1 }).expect(409);
   assert.equal(res.body.error.code, 'OPEN_TASKS_ABOVE_CLEARANCE');
