@@ -13,6 +13,7 @@ import { config } from '../src/config.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
+import { integrations } from '../src/integrations/index.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -24,7 +25,9 @@ let serverPort;
 
 before(async () => {
   httpServer = http.createServer(app);
-  attachWebSocket(httpServer);
+  // Rút ngắn nhịp tim (ping 200 ms, chờ pong 200 ms) để test được việc đóng kết nối chết mà không phải
+  // chờ 40 giây. Client ws bình thường tự trả lời pong nên các test khác không bị ảnh hưởng.
+  attachWebSocket(httpServer, { heartbeat: { pingIntervalMs: 200, pongTimeoutMs: 200 } });
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve)); // cổng 0: hệ điều hành chọn cổng trống
   serverPort = httpServer.address().port;
 });
@@ -122,12 +125,12 @@ const ALLOWED_ORIGIN = config.allowedOrigins[0]; // giả làm trình duyệt m�
  * Mở WebSocket bằng vé. Trả { webSocket } khi nâng cấp thành công, hoặc { rejectedStatus } khi
  * server từ chối ở bước bắt tay (401, 403...). origin = null nghĩa là không gửi header Origin.
  */
-function openWebSocket(ticket, { origin = ALLOWED_ORIGIN } = {}) {
+function openWebSocket(ticket, { origin = ALLOWED_ORIGIN, autoPong = true } = {}) {
   return new Promise(resolve => {
-    const webSocket = new WebSocket(
-      `ws://127.0.0.1:${serverPort}/ws?ticket=${encodeURIComponent(ticket)}`,
-      origin ? { origin } : {},
-    );
+    const webSocket = new WebSocket(`ws://127.0.0.1:${serverPort}/ws?ticket=${encodeURIComponent(ticket)}`, {
+      ...(origin && { origin }),
+      autoPong, // false: giả làm kết nối "chết lặng", không trả lời ping
+    });
     webSocket.once('open', () => resolve({ webSocket }));
     webSocket.once('unexpected-response', (_request, response) =>
       resolve({ rejectedStatus: response.statusCode }),
@@ -489,3 +492,59 @@ test(
     staffSocket.close();
   },
 );
+
+// ---------- GĐ6: nhịp tim, hàm xuất cho gói khác ----------
+
+/** Chờ kết nối đóng; trả mã đóng. */
+const waitForClose = webSocket =>
+  new Promise(resolve => webSocket.once('close', closeCode => resolve(closeCode)));
+
+test(
+  'Nhịp tim: client không trả lời ping thì bị server cắt; client bình thường vẫn sống',
+  { skip },
+  async () => {
+    const silentUser = await createTestUser();
+    const { webSocket: silentSocket } = await openWebSocket((await requestTicket(silentUser)).body.ticket, {
+      autoPong: false,
+    });
+    const normalSocket = await connectAs(await createTestUser());
+
+    const silentCloseCode = await waitForClose(silentSocket); // sau khoảng 400 ms
+    assert.equal(silentCloseCode, 1006); // 1006: bị cắt đột ngột, không có khung đóng (terminate)
+    assert.equal(normalSocket.readyState, WebSocket.OPEN);
+    normalSocket.close();
+  },
+);
+
+test('Vô hiệu hóa tài khoản: integrations.disconnectUser đóng mọi tab với mã 4001', { skip }, async () => {
+  const user = await createTestUser();
+  const [firstTab, secondTab] = [await connectAs(user), await connectAs(user)];
+  const closeCodes = Promise.all([waitForClose(firstTab), waitForClose(secondTab)]);
+
+  await integrations.disconnectUser(user.id);
+
+  assert.deepEqual(await closeCodes, [4001, 4001]);
+});
+
+test('M05 gọi broadcastToTask và notifyUser: tin tới đúng phòng và đúng người', { skip }, async () => {
+  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+  const staffUser = await createTestUser();
+  const taskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+  const [leaderSocket, staffSocket] = [await connectAs(leaderUser), await connectAs(staffUser)];
+  await joinRoomAs(staffSocket, taskId); // chỉ Nhân viên mở phòng
+
+  const staffReceived = nextMessage(staffSocket);
+  const leaderReceived = nextMessage(leaderSocket);
+  await integrations.broadcastToTask(taskId, {
+    type: 'task.updated',
+    taskId,
+    status: 'IN_PROGRESS',
+    hasFeedback: false,
+  });
+  await integrations.notifyUser(leaderUser.id, { type: 'notify', kind: 'SUBMITTED', taskId });
+
+  assert.equal((await staffReceived).type, 'task.updated');
+  assert.deepEqual(await leaderReceived, { type: 'notify', kind: 'SUBMITTED', taskId }); // không nhận task.updated
+  leaderSocket.close();
+  staffSocket.close();
+});

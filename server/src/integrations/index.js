@@ -8,38 +8,37 @@
 //        cấp mật đủ để Quản trị viên báo Lãnh đạo xử lý nhiệm vụ đó.
 //   M04  syncMember(userId)     → đồng bộ vai trò, cấp mật, trạng thái lên contract (setMember)
 //                                 nếu người này đã liên kết ví.
-//   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này.
+//   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này. (ĐÃ CÓ BẢN THẬT)
 //   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
 //        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
 //        32 byte 0. M05 gọi trước khi Lãnh đạo Hoàn thành hoặc Hủy nhiệm vụ.
 //   M08  purgeChat(connection, taskId) → xóa VĨNH VIỄN mọi tin nhắn của nhiệm vụ (BR-06). Nhận
 //        connection để chạy trong CÙNG transaction với việc đóng nhiệm vụ: đóng lỗi thì chat còn nguyên.
-//   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở nhiệm vụ.
-//   M08  notifyUser(userId, notification) → gửi thông báo cho một người.
+//   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở phòng của nhiệm vụ.
+//   M08  notifyUser(userId, notification) → gửi thông báo cho một người, trên mọi tab đang mở.
+//   M08  broadcastToAdmins(message) → gửi tới mọi kết nối của Quản trị viên (M09 dùng).
+//   Ba hàm trên ĐÃ CÓ BẢN THẬT (M08 GĐ6).
 //
 // Route gọi qua object này (integrations.syncMember(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
 import { ZERO_HASH } from '@taskledger/shared';
 import { findOpenTasksAbove } from '../db/tasks.js';
+import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
+import { broadcastToRoom } from '../ws/rooms.js';
 
 export const integrations = {
   findOpenTasksAbove,
   async syncMember(_userId) {
     // TODO M04
   },
-  async disconnectUser(_userId) {
-    // TODO M08
-  },
+  disconnectUser,
   async computeChatDigest(_taskId) {
     return { chatDigest: ZERO_HASH, chatCount: 0 }; // TODO M08: hàm giả coi như chưa có tin nhắn nào
   },
   async purgeChat(_connection, _taskId) {
     // TODO M08
   },
-  async broadcastToTask(_taskId, _message) {
-    // TODO M08
-  },
-  async notifyUser(_userId, _notification) {
-    // TODO M08
-  },
+  broadcastToTask: broadcastToRoom,
+  notifyUser,
+  broadcastToAdmins,
 };

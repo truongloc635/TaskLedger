@@ -133,10 +133,12 @@ adminRouter.patch(
     if (changed.length) {
       await updateRoleClearanceStatus(user.id, { role, clearance, status });
       // M02-R13: vô hiệu hóa → kết thúc mọi phiên và đóng kết nối chat ngay
-      if (status === 'DISABLED' && user.status !== 'DISABLED') {
-        await endAllSessions(user.id);
-        await integrations.disconnectUser(user.id);
-      }
+      const isNewlyDisabled = status === 'DISABLED' && user.status !== 'DISABLED';
+      if (isNewlyDisabled) await endAllSessions(user.id);
+      // Đổi vai trò cũng đóng kết nối chat (M08 GĐ6): vai trò của một kết nối được đọc MỘT LẦN lúc bắt
+      // tay. Không đóng thì người vừa bị bỏ quyền Quản trị viên vẫn nhận cảnh báo an ninh trên kết nối
+      // cũ. Phiên đăng nhập vẫn giữ: giao diện tự xin vé mới và nối lại với vai trò mới.
+      if (isNewlyDisabled || role !== user.role) await integrations.disconnectUser(user.id);
       await integrations.syncMember(user.id);
       await logAccess(
         'ADMIN_USER_CHANGED',

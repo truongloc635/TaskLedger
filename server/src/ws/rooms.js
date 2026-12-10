@@ -39,7 +39,10 @@ export function leaveAllRooms(webSocket) {
 
 export const isInRoom = (taskId, webSocket) => joinedTaskIdsOf(webSocket).has(taskId);
 
-/** Gửi một tin tới mọi kết nối trong phòng. */
+/**
+ * Gửi một tin tới mọi kết nối trong phòng. Gói khác gọi hàm này dưới tên broadcastToTask
+ * (M08-R08), ví dụ M05 phát task.updated khi trạng thái nhiệm vụ đổi.
+ */
 export function broadcastToRoom(taskId, message) {
   for (const webSocket of roomMembersByTaskId.get(taskId) ?? []) sendJson(webSocket, message);
 }

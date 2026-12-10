@@ -12,7 +12,7 @@
 //
 // Mỗi frame client gửi lên đi qua pipeline (pipeline.js) rồi mới tới handler theo type (handlers/).
 //
-// Còn thiếu (các GĐ sau sửa): ping/pong (GĐ6).
+// Nhịp tim ping/pong: heartbeat.js.
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { WS_MAX_FRAME_BYTES } from '@taskledger/shared';
@@ -21,6 +21,7 @@ import { runPipeline } from './pipeline.js';
 import { messageHandlers } from './handlers/index.js';
 import { openConnections, sendJson } from './connections.js';
 import { leaveAllRooms } from './rooms.js';
+import { startHeartbeat } from './heartbeat.js';
 import { config } from '../config.js';
 
 /** Từ chối ở bước bắt tay: viết thẳng một response HTTP vào socket rồi đóng. */
@@ -28,7 +29,10 @@ function rejectUpgrade(socket, statusCode, statusText) {
   socket.end(`HTTP/1.1 ${statusCode} ${statusText}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-export function attachWebSocket(server) {
+/**
+ * Gắn WebSocket vào server HTTPS. options.heartbeat chỉ để test rút ngắn thời gian ping/pong.
+ */
+export function attachWebSocket(server, options = {}) {
   // noServer: thư viện ws không tự nghe cổng; ta tự quyết định nâng cấp hay từ chối trong sự kiện upgrade
   const webSocketServer = new WebSocketServer({
     noServer: true,
@@ -64,6 +68,7 @@ export function attachWebSocket(server) {
           displayName: ticketOwner.displayName, // tên người gửi, gắn vào chat.message (GĐ4)
         };
         handleConnection(webSocket, ctx);
+        startHeartbeat(webSocket, options.heartbeat);
       });
     } catch (error) {
       // Database lỗi khi đổi vé: trả 503 chung chung, không lộ chi tiết nội bộ cho client.

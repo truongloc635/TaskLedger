@@ -298,6 +298,7 @@ test('đổi vai trò: sang ADMIN thì bỏ cấp mật; từ ADMIN sang STAFF p
   spyIntegrations();
   const toAdmin = await as().patch(`/users/${u.id}`, { role: 'ADMIN' }).expect(200);
   assert.equal(toAdmin.body.user.clearance, null);
+  assert.deepEqual(calls.disconnectUser, [[u.id]]); // kết nối chat cũ mang vai trò cũ: phải đóng
   assert.deepEqual(calls.findOpenTasksAbove, [[u.id, 0]], 'Quản trị viên không tham gia nhiệm vụ nào');
 
   await as().patch(`/users/${u.id}`, { role: 'STAFF' }).expect(400);
