@@ -12,7 +12,7 @@
 //
 // Mỗi frame client gửi lên đi qua pipeline (pipeline.js) rồi mới tới handler theo type (handlers/).
 //
-// Còn thiếu (các GĐ sau sửa): lịch sử chat (GĐ5), ping/pong (GĐ6).
+// Còn thiếu (các GĐ sau sửa): ping/pong (GĐ6).
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { WS_MAX_FRAME_BYTES } from '@taskledger/shared';

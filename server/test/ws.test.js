@@ -64,7 +64,7 @@ async function createTestTask({ leaderUser, memberUsers, classification = 1, sta
   const taskId = randomUUID();
   const fakeJson = JSON.stringify({ ct: 'AAAA', iv: 'AAAA' });
   await query(
-    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3) + INTERVAL 7 DAY, ?)',
+    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY, ?)',
     [
       taskId,
       leaderUser.id,
@@ -243,7 +243,7 @@ test('Bắt tay: vé hết hạn hoặc tài khoản vừa bị vô hiệu hóa 
   const expiredUser = await createTestUser();
   const expiredTicket = (await requestTicket(expiredUser)).body.ticket;
   await query(
-    'UPDATE ws_tickets SET expires_at = CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE ticket_hash = ?',
+    'UPDATE ws_tickets SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE ticket_hash = ?',
     [hashTicket(expiredTicket)],
   );
   assert.deepEqual(await openWebSocket(expiredTicket), { rejectedStatus: 401 });
@@ -396,5 +396,96 @@ test(
     const closeEvent = new Promise(resolve => webSocket.once('close', closeCode => resolve(closeCode)));
     webSocket.send('x'.repeat(16 * 1024 + 1));
     assert.equal(await closeEvent, 1009);
+  },
+);
+
+// ---------- GĐ5: lịch sử chat ----------
+
+/**
+ * Chèn thẳng messageCount tin vào database. Cứ 3 tin liền nhau CÙNG created_at tới mili giây, để
+ * kiểm phân trang không bỏ sót hay lặp tin khi created_at trùng nhau.
+ * Trả danh sách id theo đúng thứ tự cũ đến mới mà server phải trả về.
+ */
+async function insertTestMessages(taskId, senderId, messageCount) {
+  const insertedMessages = [];
+  const baseTime = Date.now() - 60 * 60 * 1000;
+  for (let index = 0; index < messageCount; index++) {
+    const messageId = randomUUID();
+    const createdAt = new Date(baseTime + Math.floor(index / 3));
+    await query(
+      "INSERT INTO messages (id, task_id, sender_id, ts, nonce, ct, iv, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'USER', ?)",
+      [
+        messageId,
+        taskId,
+        senderId,
+        createdAt.getTime(),
+        randomBytes(16).toString('base64'),
+        randomBytes(40).toString('base64'),
+        randomBytes(12).toString('base64'),
+        createdAt,
+      ],
+    );
+    insertedMessages.push({ id: messageId, createdAt: createdAt.getTime() });
+  }
+  // Thứ tự server phải trả: created_at tăng dần, trùng thì id tăng dần (so chuỗi, như MySQL so CHAR)
+  insertedMessages.sort(
+    (first, second) => first.createdAt - second.createdAt || (first.id < second.id ? -1 : 1),
+  );
+  return insertedMessages.map(insertedMessage => insertedMessage.id);
+}
+
+/** Gửi chat.history và trả tin server trả lời. */
+async function requestHistory(webSocket, taskId, before) {
+  const reply = nextMessage(webSocket);
+  webSocket.send(JSON.stringify({ ...buildClientFrame('chat.history', taskId), ...(before && { before }) }));
+  return reply;
+}
+
+test('Lịch sử: 60 tin chia 2 trang 50 + 10, cũ trước mới sau, không sót không lặp', { skip }, async () => {
+  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+  const staffUser = await createTestUser();
+  const taskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+  const expectedIds = await insertTestMessages(taskId, staffUser.id, 60);
+  const staffSocket = await connectAs(staffUser);
+  await joinRoomAs(staffSocket, taskId);
+
+  const firstPage = await requestHistory(staffSocket, taskId);
+  assert.equal(firstPage.type, 'chat.history');
+  assert.equal(firstPage.hasMore, true);
+  assert.deepEqual(
+    firstPage.messages.map(historyMessage => historyMessage.id),
+    expectedIds.slice(10),
+  ); // 50 tin mới nhất
+  assert.equal(firstPage.messages[0].senderId, staffUser.id);
+  assert.equal(firstPage.messages[0].senderName, 'Người thử chat');
+  assert.equal(typeof firstPage.messages[0].ts, 'number');
+
+  const secondPage = await requestHistory(staffSocket, taskId, firstPage.messages[0].id);
+  assert.equal(secondPage.hasMore, false);
+  assert.deepEqual(
+    secondPage.messages.map(historyMessage => historyMessage.id),
+    expectedIds.slice(0, 10),
+  );
+  staffSocket.close();
+});
+
+test(
+  'Lịch sử: chưa join thì bị từ chối; mốc là tin của phòng khác thì INVALID_CURSOR',
+  { skip },
+  async () => {
+    const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+    const staffUser = await createTestUser();
+    const myTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+    const otherTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+    const [otherTaskMessageId] = await insertTestMessages(otherTaskId, staffUser.id, 1);
+    const staffSocket = await connectAs(staffUser);
+
+    assert.equal((await requestHistory(staffSocket, myTaskId)).code, 'NOT_IN_ROOM');
+    await joinRoomAs(staffSocket, myTaskId);
+    assert.equal((await requestHistory(staffSocket, myTaskId, otherTaskMessageId)).code, 'INVALID_CURSOR');
+
+    const emptyPage = await requestHistory(staffSocket, myTaskId);
+    assert.deepEqual(emptyPage, { type: 'chat.history', taskId: myTaskId, messages: [], hasMore: false });
+    staffSocket.close();
   },
 );

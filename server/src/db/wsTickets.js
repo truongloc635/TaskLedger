@@ -4,12 +4,12 @@
 import { query } from './pool.js';
 
 /**
- * Lưu vé mới. Hạn 30 giây tính bằng đồng hồ của DATABASE (CURRENT_TIMESTAMP), cùng đồng hồ với lúc
+ * Lưu vé mới. Hạn 30 giây tính bằng đồng hồ của DATABASE (UTC_TIMESTAMP), cùng đồng hồ với lúc
  * kiểm tra trong claimWsTicket, nên không bị lệch giờ giữa máy chạy Node và máy chạy MySQL.
  */
 export function insertWsTicket({ ticketHash, userId, ip, lifetimeSeconds }) {
   return query(
-    'INSERT INTO ws_tickets (ticket_hash, user_id, ip, expires_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP(3) + INTERVAL ? SECOND)',
+    'INSERT INTO ws_tickets (ticket_hash, user_id, ip, expires_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL ? SECOND)',
     [ticketHash, userId, ip, lifetimeSeconds],
   );
 }
@@ -23,7 +23,7 @@ export function insertWsTicket({ ticketHash, userId, ip, lifetimeSeconds }) {
  */
 export async function claimWsTicket(ticketHash) {
   const result = await query(
-    'UPDATE ws_tickets SET used_at = CURRENT_TIMESTAMP(3) WHERE ticket_hash = ? AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP(3)',
+    'UPDATE ws_tickets SET used_at = UTC_TIMESTAMP(3) WHERE ticket_hash = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(3)',
     [ticketHash],
   );
   return result.affectedRows === 1;
