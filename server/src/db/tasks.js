@@ -347,3 +347,25 @@ export async function findFeedbackReasonHashes(taskId, userId) {
   );
   return feedbackRows.map(feedbackRow => feedbackRow.reason_hash);
 }
+
+// ---------- M04 listener và reconcile: tìm nhiệm vụ trong database từ một sự kiện trên chain ----------
+
+/**
+ * Nhiệm vụ có formHash này, kèm ví của Lãnh đạo. Sự kiện Create chưa có số nhiệm vụ nào trong
+ * database để tra, nên phải tìm theo formHash: hash này tính từ bản mã có iv ngẫu nhiên nên coi như
+ * duy nhất. Lấy cả nhiệm vụ đã ASSIGNED: confirm-tx có thể đã áp dụng trước, khi đó applyChainEvent
+ * trả DUPLICATE chứ không báo lỗi.
+ */
+export async function findTaskByFormHash(formHash) {
+  const taskRows = await query(
+    'SELECT tasks.*, users.wallet_address AS leader_wallet FROM tasks JOIN users ON users.id = tasks.leader_id WHERE tasks.form_hash = ? ORDER BY tasks.created_at LIMIT 1',
+    [formHash],
+  );
+  return taskRows[0] || null;
+}
+
+/** Nhiệm vụ theo số chain đã cấp (sau Create). */
+export async function findTaskByChainTaskId(chainTaskId) {
+  const taskRows = await query('SELECT * FROM tasks WHERE chain_task_id = ?', [chainTaskId]);
+  return taskRows[0] || null;
+}

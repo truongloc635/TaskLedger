@@ -1,5 +1,6 @@
-// Test M04 GĐ4: POST /tasks/:id/confirm-tx đi trọn luồng thật ở mục 8:
-//   API M05 lưu bản mã, trả tham số → ký giao dịch trên node Hardhat → confirm-tx → database đổi trạng thái.
+// Test M04: luồng nhiệm vụ thật qua blockchain (node Hardhat riêng của file test).
+//   GĐ4 confirm-tx: API M05 lưu bản mã, trả tham số → ký giao dịch → confirm-tx → database đổi trạng thái.
+//   GĐ5 listener: server tự đọc sự kiện từ node; chạy cùng confirm-tx thì trạng thái chỉ đổi một lần.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
@@ -10,6 +11,7 @@ import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 import { syncMember } from '../src/chain/registrar.js';
+import { createListener } from '../src/chain/listener.js';
 import { startTestChain } from './chainHelpers.js';
 
 const isDatabaseUp = await ping();
@@ -17,7 +19,7 @@ const skip = !isDatabaseUp && 'MySQL chưa chạy';
 const RUN_ID = Date.now().toString(36);
 let userCounter = 0;
 let testChain;
-let leader, submitter, otherStaff, stranger;
+let leader, submitter, otherStaff, stranger, otherLeader;
 
 before(async () => {
   if (!isDatabaseUp) return;
@@ -27,6 +29,7 @@ before(async () => {
   submitter = await createChainUser({ role: 'STAFF', clearance: 3, walletIndex: 7 });
   otherStaff = await createChainUser({ role: 'STAFF', clearance: 3, walletIndex: 8 });
   stranger = await createChainUser({ role: 'STAFF', clearance: 3, walletIndex: 9 });
+  otherLeader = await createChainUser({ role: 'LEADER', clearance: 3, walletIndex: 19 });
 });
 
 after(async () => {
@@ -313,3 +316,134 @@ test('người ngoài nhiệm vụ nhận 404; body sai định dạng nhận 40
     assert.equal((await confirmTx(leader, taskId, badBody)).status, 400);
   }
 });
+
+// ---------- GĐ5: listener ----------
+
+/** Listener bắt đầu nghe từ block hiện tại. Test gọi pollOnce() để chạy đúng một vòng, không chờ đồng hồ. */
+const createTestListener = async () =>
+  createListener({ startBlock: await testChain.provider.getBlockNumber() });
+
+test(
+  'người dùng đóng tab (không gọi confirm-tx): listener vẫn đưa database theo chain',
+  { skip },
+  async () => {
+    const listener = await createTestListener();
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+
+    await signCreateTask(createTaskArgs); // ký xong, KHÔNG báo txHash về server
+    await listener.pollOnce();
+    const assignedTask = await readTask(taskId);
+    assert.equal(assignedTask.status, 'ASSIGNED');
+
+    const acceptTransaction = await submitter.ledger.accept(assignedTask.chain_task_id);
+    await acceptTransaction.wait();
+    await listener.pollOnce();
+    assert.equal((await readTask(taskId)).status, 'IN_PROGRESS');
+  },
+);
+
+test(
+  'Nghiệm thu 2: confirm-tx và listener nhận cùng một sự kiện cùng lúc: trạng thái chỉ đổi một lần',
+  { skip },
+  async () => {
+    const listener = await createTestListener();
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+    const createTxHash = await signCreateTask(createTaskArgs);
+
+    // Hai đường chạy song song, như ngoài đời: trình duyệt báo về đúng lúc listener đọc được sự kiện.
+    const [confirmResponse] = await Promise.all([
+      confirmTx(leader, taskId, { txHash: createTxHash, action: 'Create' }),
+      listener.pollOnce(),
+    ]);
+
+    assert.equal(confirmResponse.status, 200, JSON.stringify(confirmResponse.body));
+    assert.equal((await readTask(taskId)).status, 'ASSIGNED');
+    const [{ eventCount }] = await query(
+      'SELECT COUNT(*) AS eventCount FROM chain_events WHERE tx_hash = ?',
+      [createTxHash],
+    );
+    assert.equal(eventCount, 1, 'chỉ một biên nhận cho một giao dịch');
+
+    // Thứ tự ngược lại: listener áp dụng trước, trình duyệt báo về sau thì nhận duplicate, không lỗi.
+    const chainTaskId = (await readTask(taskId)).chain_task_id;
+    const acceptTransaction = await submitter.ledger.accept(chainTaskId);
+    await acceptTransaction.wait();
+    await listener.pollOnce();
+    const lateConfirm = await confirmTx(submitter, taskId, {
+      txHash: acceptTransaction.hash,
+      action: 'Accept',
+    });
+    assert.equal(lateConfirm.status, 200);
+    assert.equal(lateConfirm.body.duplicate, true);
+    assert.equal(lateConfirm.body.applied, false);
+    assert.equal((await readTask(taskId)).status, 'IN_PROGRESS');
+  },
+);
+
+test(
+  'Lãnh đạo khác tự tạo nhiệm vụ trên chain với formHash đã lộ: listener không gắn vào nhiệm vụ thật',
+  { skip },
+  async () => {
+    const listener = await createTestListener();
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+
+    // otherLeader dùng đúng formHash và đúng tham số, nhưng ký bằng ví của mình.
+    const frontRunTransaction = await otherLeader.ledger.createTask(
+      createTaskArgs.formHash,
+      createTaskArgs.classification,
+      createTaskArgs.members,
+      createTaskArgs.submitter,
+      createTaskArgs.deadline,
+    );
+    await frontRunTransaction.wait();
+    await listener.pollOnce();
+
+    assert.equal((await readTask(taskId)).status, 'PENDING_CHAIN');
+    const [{ eventCount }] = await query(
+      'SELECT COUNT(*) AS eventCount FROM chain_events WHERE task_id = ?',
+      [taskId],
+    );
+    assert.equal(eventCount, 0);
+  },
+);
+
+test(
+  'sự kiện không có trong database bị bỏ qua, các sự kiện sau trong cùng vòng vẫn được áp dụng',
+  { skip },
+  async () => {
+    const listener = await createTestListener();
+    // Nhiệm vụ tạo thẳng trên chain, không qua server: database không có bản mã nào cho nó.
+    const latestBlock = await testChain.provider.getBlock('latest');
+    await (
+      await leader.ledger.createTask(
+        keccakOfText('nhiệm vụ ngoài hệ thống'),
+        1,
+        [submitter.wallet],
+        submitter.wallet,
+        latestBlock.timestamp + 3600,
+      )
+    ).wait();
+    // Ngay sau đó là một nhiệm vụ thật.
+    const { taskId, createTaskArgs } = await createTaskThroughApi();
+    await signCreateTask(createTaskArgs);
+
+    await listener.pollOnce(); // một vòng đọc cả hai sự kiện
+
+    assert.equal((await readTask(taskId)).status, 'ASSIGNED');
+  },
+);
+
+test(
+  'pollOnce gọi chồng nhau thì vòng sau bỏ qua; block đã xử lý tiến lên sau mỗi vòng',
+  { skip },
+  async () => {
+    const listener = await createTestListener();
+    const startBlock = listener.lastProcessedBlock;
+    const { createTaskArgs } = await createTaskThroughApi();
+    await signCreateTask(createTaskArgs);
+
+    await Promise.all([listener.pollOnce(), listener.pollOnce()]);
+    assert.equal(listener.lastProcessedBlock, await testChain.provider.getBlockNumber());
+    assert.ok(listener.lastProcessedBlock > startBlock);
+  },
+);

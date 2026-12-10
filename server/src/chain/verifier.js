@@ -23,10 +23,29 @@ const rejectTransaction = (code, message) => httpError(422, code, message);
  *   'string'       → phải trùng đúng chuỗi này;
  *   ['a', 'b'...]  → phải là một trong các hash này (ví dụ các phản hồi đang chờ xác nhận).
  */
-function isExpectedDataHash(actualDataHash, expectedDataHash) {
+export function isExpectedDataHash(actualDataHash, expectedDataHash) {
   if (expectedDataHash === null || expectedDataHash === undefined) return true;
   const allowedHashes = Array.isArray(expectedDataHash) ? expectedDataHash : [expectedDataHash];
   return allowedHashes.some(allowedHash => allowedHash.toLowerCase() === actualDataHash.toLowerCase());
+}
+
+/**
+ * Đổi một sự kiện TaskEvent đã giải mã (ethers parseLog) sang dạng applyChainEvent (M05) nhận.
+ * Dùng chung cho verifyTx (đọc từ receipt) và listener (đọc từ queryFilter), để hai đường cho ra
+ * đúng một dạng dữ liệu: cùng chữ thường, cùng kiểu số, cùng kiểu Date.
+ */
+export function decodeTaskEvent(parsedTaskEvent, { txHash, blockNumber }) {
+  const eventArgs = parsedTaskEvent.args;
+  return {
+    txHash: txHash.toLowerCase(),
+    taskId: Number(eventArgs.taskId),
+    action: CHAIN_ACTIONS[Number(eventArgs.action)],
+    actor: eventArgs.actor.toLowerCase(),
+    dataHash: eventArgs.dataHash.toLowerCase(),
+    block: blockNumber,
+    // getValue('at'): args.at trùng tên hàm .at() có sẵn của mảng (xem test M03).
+    at: new Date(Number(eventArgs.getValue('at')) * 1000),
+  };
 }
 
 /**
@@ -73,17 +92,10 @@ export async function verifyTx(txHash, expected, { timeoutMs = RECEIPT_TIMEOUT_M
   if (taskEvents.length > 1)
     throw rejectTransaction('MULTIPLE_EVENTS', 'Giao dịch có nhiều hơn một sự kiện.');
 
-  const eventArgs = taskEvents[0].args;
-  const chainEvent = {
+  const chainEvent = decodeTaskEvent(taskEvents[0], {
     txHash: receipt.hash,
-    taskId: Number(eventArgs.taskId),
-    action: CHAIN_ACTIONS[Number(eventArgs.action)],
-    actor: eventArgs.actor.toLowerCase(),
-    dataHash: eventArgs.dataHash.toLowerCase(),
-    block: receipt.blockNumber,
-    // getValue('at'): args.at trùng tên hàm .at() có sẵn của mảng (xem test M03).
-    at: new Date(Number(eventArgs.getValue('at')) * 1000),
-  };
+    blockNumber: receipt.blockNumber,
+  });
 
   // Bước 5: sự kiện phải đúng cái server đang chờ.
   if (chainEvent.action !== expected.action) {

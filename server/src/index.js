@@ -7,6 +7,7 @@ import { ping } from './db/pool.js';
 import { chainStatus } from './chain/provider.js';
 import { attachWebSocket } from './ws/server.js';
 import { startOverdueJob } from './jobs/overdue.js';
+import { createListener } from './chain/listener.js';
 
 if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
   console.error('Chưa có chứng chỉ HTTPS. Chạy: npm run certs');
@@ -28,4 +29,11 @@ server.listen(config.port, async () => {
   console.log(`  Contract: ${chain.contract ? chain.address : 'chưa deploy (npm run deploy)'}`);
   console.log(`  Chế độ demo: ${config.demoMode ? 'BẬT' : 'tắt'}`);
   startOverdueJob(); // M05: báo nhiệm vụ quá hạn mỗi 5 phút
+
+  // M04: nghe sự kiện TaskEvent để database theo kịp chain kể cả khi người dùng đóng tab trước khi
+  // báo txHash. Chưa có node hay contract thì bỏ qua; server vẫn chạy phần không cần chain.
+  if (chain.node && chain.contract) {
+    createListener({ startBlock: chain.block }).start();
+    console.log('  Listener sự kiện TaskEvent: đang chạy');
+  }
 });

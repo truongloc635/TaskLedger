@@ -9,11 +9,10 @@
 // dịch giả là qua, việc so sánh mất hết ý nghĩa.
 import { Router } from 'express';
 import { z } from 'zod';
-import { CHAIN_ACTIONS, ZERO_HASH } from '@taskledger/shared';
+import { CHAIN_ACTIONS } from '@taskledger/shared';
 import { asyncHandler, httpError } from '../auth/index.js';
-import { findFeedbackReasonHashes } from '../db/tasks.js';
-import { findSubmissionContentHashes } from '../db/submissions.js';
 import { verifyTx } from '../chain/verifier.js';
+import { findExpectedDataHash } from '../chain/expectedDataHash.js';
 import { applyChainEvent } from '../tasks/applyChainEvent.js';
 import { loadVisibleTask } from '../tasks/access.js';
 
@@ -25,31 +24,6 @@ const confirmTxSchema = z
     action: z.enum(CHAIN_ACTIONS),
   })
   .strict();
-
-/**
- * dataHash mà giao dịch PHẢI ghi lên chain, tính từ dữ liệu server đang lưu (bảng dataHash ở mục 8).
- *   Create            formHash server đã tự tính lúc tạo nhiệm vụ;
- *   Accept            32 byte 0 (nhận việc không kèm dữ liệu);
- *   Feedback          một trong các reasonHash người này đã gửi cho nhiệm vụ;
- *   Submit            một trong các hash bài nộp của nhiệm vụ;
- *   Rework            null: lý do làm lại không lưu ở bảng nào (M05 đăng thẳng vào chat), không có gì để so;
- *   Complete, Cancel  null ở đây: applyChainEvent tự tính chatDigest từ chat hiện có rồi so, ngay trong
- *                     transaction khóa nhiệm vụ (tính ở đây rồi mới khóa thì chat có thể đổi giữa chừng).
- */
-async function findExpectedDataHash(task, action, user) {
-  switch (action) {
-    case 'Create':
-      return task.form_hash;
-    case 'Accept':
-      return ZERO_HASH;
-    case 'Feedback':
-      return findFeedbackReasonHashes(task.id, user.id);
-    case 'Submit':
-      return findSubmissionContentHashes(task.id);
-    default:
-      return null;
-  }
-}
 
 chainTxRouter.post(
   '/:id/confirm-tx',
@@ -69,7 +43,8 @@ chainTxRouter.post(
       actor: req.user.wallet,
       // Create: chain cấp số ngay trong giao dịch này nên chưa có gì để so.
       taskId: action === 'Create' ? null : task.chain_task_id,
-      dataHash: await findExpectedDataHash(task, action, req.user),
+      // Giá trị kỳ vọng lấy từ database (chain/expectedDataHash.js), không bao giờ từ body.
+      dataHash: await findExpectedDataHash(task, action, req.user.id),
     });
 
     // applyChainEvent ném 422 kèm mã cụ thể nếu sai bảng chuyển trạng thái hay sai chatDigest; lỗi đó

@@ -213,3 +213,11 @@ export async function linkWalletToUser(userId, walletAddress) {
     throw error;
   }
 }
+
+/** Id tài khoản đang giữ ví này, hoặc null. Ví lưu chữ thường nên tra bằng chữ thường. */
+export async function findUserIdByWallet(walletAddress) {
+  const userRows = await query('SELECT id FROM users WHERE wallet_address = ?', [
+    walletAddress.toLowerCase(),
+  ]);
+  return userRows[0]?.id ?? null;
+}
