@@ -1255,3 +1255,49 @@ test('Quá hạn: hai lượt chạy cùng lúc vẫn chỉ báo một lần', {
 
   assert.deepEqual(claims.sort(), [false, true]);
 });
+
+// ---------- GĐ10: nghiệm thu ----------
+
+test(
+  'Nghiệm thu 5: câu đã nhập không xuất hiện ở bất kỳ bảng MySQL nào, chỉ có bản mã',
+  { skip },
+  async () => {
+    const { createCipheriv } = await import('node:crypto');
+    // Mã hóa thật bằng AES-256-GCM như trình duyệt (M06) sẽ làm: khóa nằm ở "trình duyệt" (biến cục
+    // bộ trong test), server không bao giờ nhận được khóa này.
+    const secretSentence = `Kế hoạch tuyệt mật số ${RUN_ID}`;
+    const browserKey = randomBytes(32);
+    const encryptLikeBrowser = plainText => {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', browserKey, iv);
+      const ct = Buffer.concat([cipher.update(plainText, 'utf8'), cipher.final(), cipher.getAuthTag()]);
+      return { ct: ct.toString('base64'), iv: iv.toString('base64') };
+    };
+    const leaderUser = await createLeader();
+    const staffUser = await createTestUser();
+    const taskBody = {
+      ...buildTaskBody({ staffUsers: [staffUser] }),
+      encTitle: encryptLikeBrowser(secretSentence),
+      encDescription: encryptLikeBrowser(`Mô tả: ${secretSentence}`),
+    };
+    assert.equal((await postTask(leaderUser, taskBody)).status, 201);
+
+    // Quét MỌI cột kiểu chữ và JSON của MỌI bảng trong database. Tên bảng, tên cột lấy từ
+    // information_schema (không phải dữ liệu người dùng) nên ghép vào câu SQL được; giá trị cần tìm
+    // vẫn truyền bằng dấu ?. Đây là file test, không thuộc server/src nên không vi phạm M05-R13.
+    const columnRows = await query(
+      "SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')",
+    );
+    assert.ok(columnRows.length > 10, 'phải quét được các cột của database');
+    const tablesContainingSecret = [];
+    for (const { table_name: tableName, column_name: columnName } of columnRows) {
+      const [{ total }] = await query(
+        'SELECT COUNT(*) AS total FROM `' + tableName + '` WHERE CAST(`' + columnName + '` AS CHAR) LIKE ?',
+        ['%' + secretSentence + '%'],
+      );
+      if (Number(total) > 0) tablesContainingSecret.push(`${tableName}.${columnName}`);
+    }
+
+    assert.deepEqual(tablesContainingSecret, []);
+  },
+);

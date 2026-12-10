@@ -72,3 +72,12 @@ test('submissionHash đúng công thức, và khác nhau khi chỉ đổi số p
     await computeSubmissionHash(submission),
   );
 });
+
+// Tiêu chí nghiệm thu 3 của M05: file mẫu dùng CHUNG với M06. Thư viện mật mã trình duyệt (M06) đọc
+// đúng file này và phải ra đúng expectedFormHash. Server và trình duyệt cùng khớp một đáp án cố định
+// thì chắc chắn khớp nhau. Nếu ai sửa công thức làm lệch hash, test này đỏ ngay.
+test('formHash khớp file mẫu dùng chung với M06 (test/fixtures/formHash.json)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const fixture = JSON.parse(await readFile(new URL('./fixtures/formHash.json', import.meta.url), 'utf8'));
+  assert.equal(await computeFormHash(fixture.input), fixture.expectedFormHash);
+});

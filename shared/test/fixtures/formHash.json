@@ -1,0 +1,25 @@
+{
+  "_note": "Dữ liệu mẫu dùng chung M05 (server) và M06 (trình duyệt): cùng input phải ra đúng expectedFormHash (tiêu chí nghiệm thu 3 của M05). Không sửa expectedFormHash bằng tay.",
+  "input": {
+    "encTitle": {
+      "ct": "q0n3cGF9yDxCvfr8n0Yj3KZ0n1lqvB7x9aX2QYbd",
+      "iv": "AAECAwQFBgcICQoL"
+    },
+    "encDescription": {
+      "ct": "M2bJx0dQwq1m8m4Xc2l6uE0Z7f2Kp9tR5sVvYw==",
+      "iv": "DA0ODxAREhMUFRYX"
+    },
+    "attachmentHashes": [
+      "0x2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "0x0b9c2625dc21ef05f6ad4ddf47c5f203837aa32c4c8a8e3f5b2f8b9c1f6d6f2a"
+    ],
+    "classification": 2,
+    "deadlineSeconds": 1900000000,
+    "memberWallets": [
+      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+    ],
+    "submitterWallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+  },
+  "expectedFormHash": "0x5952dd6e3fda592a036c915d9a32d6b8259bbcdcdbe8836ce668483b7c44738c"
+}

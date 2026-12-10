@@ -25,11 +25,11 @@ router.post('/tasks', requireAuth, requireRole('LEADER'), asyncHandler(...));
 
 ## Hàm giả chờ gói khác (`server/src/integrations/index.js`)
 
-| Hàm                                 | Gói | Gọi khi                                                        |
-| ----------------------------------- | --- | -------------------------------------------------------------- |
-| `findOpenTasksAbove(userId, level)` | M05 | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách |
-| `syncMember(userId)`                | M04 | Đổi vai trò, cấp mật, trạng thái                               |
-| `disconnectUser(userId)`            | M08 | Vô hiệu hóa tài khoản                                          |
+| Hàm                                 | Gói                  | Gọi khi                                                                                         |
+| ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| `findOpenTasksAbove(userId, level)` | M05 (đã có bản thật) | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
+| `syncMember(userId)`                | M04                  | Đổi vai trò, cấp mật, trạng thái                                                                |
+| `disconnectUser(userId)`            | M08                  | Vô hiệu hóa tài khoản                                                                           |
 
 Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ ký.
 
