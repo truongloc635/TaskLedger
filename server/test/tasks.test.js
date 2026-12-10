@@ -6,7 +6,7 @@ import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
-import { computeFormHash, computeReasonHash } from '@taskledger/shared';
+import { computeFormHash, computeReasonHash, serverMessageSchema } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
@@ -949,8 +949,11 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
     encContent: fakeEciesCiphertext(),
   });
   const notifications = [];
+  const roomBroadcasts = [];
   const realNotifyUser = integrations.notifyUser;
+  const realBroadcastToTask = integrations.broadcastToTask;
   integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
+  integrations.broadcastToTask = async (_taskId, message) => void roomBroadcasts.push(message);
 
   try {
     await applyChainEvent(
@@ -959,10 +962,18 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
     );
   } finally {
     integrations.notifyUser = realNotifyUser;
+    integrations.broadcastToTask = realBroadcastToTask;
   }
   assert.deepEqual(notifications, [
-    { userId: leaderUser.id, notification: { type: 'notify', kind: 'TASK_SUBMIT', taskId: taskBody.id } },
+    { userId: leaderUser.id, notification: { type: 'notify', kind: 'SUBMITTED', taskId: taskBody.id } },
   ]);
+  assert.deepEqual(roomBroadcasts, [
+    { type: 'task.updated', taskId: taskBody.id, status: 'SUBMITTED', hasFeedback: false },
+  ]);
+  // Đúng định dạng mục 9.3 mà giao diện (M07) dùng để đọc: schema dùng chung ở shared/wsSchemas.js
+  for (const sentMessage of [...notifications.map(({ notification }) => notification), ...roomBroadcasts]) {
+    assert.ok(serverMessageSchema.safeParse(sentMessage).success, JSON.stringify(sentMessage));
+  }
 });
 
 // ---------- GĐ7: Lãnh đạo xem bài nộp, kho lưu trữ ----------

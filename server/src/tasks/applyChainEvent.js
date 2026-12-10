@@ -180,26 +180,38 @@ async function applyTransitionChanges(connection, lockedTask, event) {
   }
 }
 
-// Ai cần được báo khi có sự kiện: người còn lại trong cuộc, không cần báo người vừa tự làm.
-const NOTIFY_LEADER = new Set(['Accept', 'Feedback', 'Submit']);
-const NOTIFY_MEMBERS = new Set(['Create', 'Rework', 'Complete', 'Cancel']);
+// Ai cần được báo khi có sự kiện, và loại thông báo (kind) đúng danh sách ở mục 9.3. Chỉ báo người
+// còn lại trong cuộc, không báo người vừa tự làm. Accept (Nhận việc) không có kind riêng trong mục 9.3:
+// Lãnh đạo thấy qua task.updated.
+const NOTIFY_RULES = Object.freeze({
+  Create: { kind: 'ASSIGNED', recipients: 'members' },
+  Feedback: { kind: 'FEEDBACK', recipients: 'leader' },
+  Submit: { kind: 'SUBMITTED', recipients: 'leader' },
+  Rework: { kind: 'REWORK', recipients: 'members' },
+  Complete: { kind: 'CLOSED', recipients: 'members' },
+  Cancel: { kind: 'CLOSED', recipients: 'members' },
+});
 
 /**
- * Gửi realtime qua M08. Chỉ gửi mã nhiệm vụ, hành động, trạng thái: KHÔNG BAO GIỜ gửi nội dung (dù là
- * bản mã), để thông báo có lọt ra đâu cũng không mang theo gì bí mật.
+ * Gửi realtime qua M08, đúng định dạng mục 9.3:
+ *   task.updated { taskId, status, hasFeedback } tới mọi người đang mở phòng của nhiệm vụ;
+ *   notify { kind, taskId } tới từng người cần báo, kể cả khi họ không mở nhiệm vụ.
+ * Chỉ gửi mã nhiệm vụ và trạng thái: KHÔNG BAO GIỜ gửi nội dung (dù là bản mã), để thông báo có lọt ra
+ * đâu cũng không mang theo gì bí mật.
  */
 async function notifyParticipants(taskId, action, status) {
   const task = await findTaskForPolicy(taskId);
-  await integrations.broadcastToTask(taskId, { type: 'task.updated', taskId, action, status });
+  await integrations.broadcastToTask(taskId, {
+    type: 'task.updated',
+    taskId,
+    status,
+    hasFeedback: Boolean(task.has_feedback), // cột BOOLEAN của MySQL trả về 0/1
+  });
 
-  const recipientIds = [];
-  if (NOTIFY_LEADER.has(action)) recipientIds.push(task.leader_id);
-  if (NOTIFY_MEMBERS.has(action)) recipientIds.push(...task.memberIds);
+  const notifyRule = NOTIFY_RULES[action];
+  if (!notifyRule) return;
+  const recipientIds = notifyRule.recipients === 'leader' ? [task.leader_id] : task.memberIds;
   for (const recipientId of recipientIds) {
-    await integrations.notifyUser(recipientId, {
-      type: 'notify',
-      kind: `TASK_${action.toUpperCase()}`,
-      taskId,
-    });
+    await integrations.notifyUser(recipientId, { type: 'notify', kind: notifyRule.kind, taskId });
   }
 }
