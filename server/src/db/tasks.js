@@ -334,3 +334,16 @@ export function findTaskParticipants(taskId) {
     [taskId, taskId],
   );
 }
+
+/**
+ * Hash lý do của mọi phản hồi một người đã gửi cho nhiệm vụ (M04 confirm-tx dùng làm giá trị kỳ vọng).
+ * Lấy CẢ phản hồi đã xác nhận: listener có thể đã áp dụng giao dịch trước khi trình duyệt báo về,
+ * khi đó vẫn phải nhận ra giao dịch là hợp lệ (rồi applyChainEvent trả DUPLICATE).
+ */
+export async function findFeedbackReasonHashes(taskId, userId) {
+  const feedbackRows = await query(
+    'SELECT reason_hash FROM task_feedbacks WHERE task_id = ? AND user_id = ?',
+    [taskId, userId],
+  );
+  return feedbackRows.map(feedbackRow => feedbackRow.reason_hash);
+}

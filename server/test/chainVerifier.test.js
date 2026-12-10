@@ -17,7 +17,7 @@ const SUBMISSION_HASH = keccakOfText('bài nộp mẫu cho verifyTx');
 
 let testChain;
 // Ba người dùng, mỗi người một tài khoản Hardhat, ký giao dịch như bấm xác nhận trên MetaMask.
-let leaderLedger, submitterLedger, otherStaffLedger;
+let leaderLedger, submitterLedger;
 let leaderAddress, submitterAddress, otherStaffAddress;
 
 /** Contract TaskLedger của hệ thống, nhưng ký giao dịch bằng tài khoản Hardhat số `index`. */
@@ -33,7 +33,7 @@ before(async () => {
   testChain = await startTestChain();
   ({ ledger: leaderLedger, address: leaderAddress } = await ledgerSignedBy(10));
   ({ ledger: submitterLedger, address: submitterAddress } = await ledgerSignedBy(11));
-  ({ ledger: otherStaffLedger, address: otherStaffAddress } = await ledgerSignedBy(12));
+  ({ address: otherStaffAddress } = await ledgerSignedBy(12)); // chỉ cần địa chỉ: người này không tự ký giao dịch
   await setMemberOnChain(leaderAddress, ROLE_INDEX.Leader, 3);
   await setMemberOnChain(submitterAddress, ROLE_INDEX.Staff, 3);
   await setMemberOnChain(otherStaffAddress, ROLE_INDEX.Staff, 3);

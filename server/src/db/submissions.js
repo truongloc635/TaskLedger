@@ -53,3 +53,9 @@ export async function markSubmissionConfirmed(connection, { taskId, contentHash,
     [txHash, taskId, contentHash],
   );
 }
+
+/** Hash nội dung của mọi phiên bản bài nộp (M04 confirm-tx dùng làm giá trị kỳ vọng của Submit). */
+export async function findSubmissionContentHashes(taskId) {
+  const submissionRows = await query('SELECT content_hash FROM submissions WHERE task_id = ?', [taskId]);
+  return submissionRows.map(submissionRow => submissionRow.content_hash);
+}
