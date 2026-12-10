@@ -12,9 +12,7 @@
 //
 // Mỗi frame client gửi lên đi qua pipeline (pipeline.js) rồi mới tới handler theo type (handlers/).
 //
-// Còn thiếu (các GĐ sau sửa):
-//   - chưa có phòng: tin gửi tới MỌI kết nối, kể cả người không thuộc nhiệm vụ (GĐ4);
-//   - chưa lưu tin vào database (GĐ4), chưa có ping/pong (GĐ6).
+// Còn thiếu (các GĐ sau sửa): lịch sử chat (GĐ5), ping/pong (GĐ6).
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { WS_MAX_FRAME_BYTES } from '@taskledger/shared';
@@ -22,6 +20,7 @@ import { consumeTicket } from './tickets.js';
 import { runPipeline } from './pipeline.js';
 import { messageHandlers } from './handlers/index.js';
 import { openConnections, sendJson } from './connections.js';
+import { leaveAllRooms } from './rooms.js';
 import { config } from '../config.js';
 
 /** Từ chối ở bước bắt tay: viết thẳng một response HTTP vào socket rồi đóng. */
@@ -62,6 +61,7 @@ export function attachWebSocket(server) {
           userId: ticketOwner.userId,
           role: ticketOwner.role,
           ip: clientIp,
+          displayName: ticketOwner.displayName, // tên người gửi, gắn vào chat.message (GĐ4)
         };
         handleConnection(webSocket, ctx);
       });
@@ -79,7 +79,10 @@ export function attachWebSocket(server) {
 function handleConnection(webSocket, ctx) {
   webSocket.ctx = ctx; // gắn danh tính vào kết nối, để GĐ sau tìm kết nối theo userId hay phòng
   openConnections.add(webSocket);
-  webSocket.on('close', () => openConnections.delete(webSocket));
+  webSocket.on('close', () => {
+    openConnections.delete(webSocket);
+    leaveAllRooms(webSocket); // không để kết nối đã chết nằm lại trong phòng
+  });
 
   webSocket.on('message', async (rawData, isBinary) => {
     try {

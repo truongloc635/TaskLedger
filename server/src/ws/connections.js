@@ -11,3 +11,6 @@ export const openConnections = new Set();
 export function sendJson(webSocket, message) {
   if (webSocket.readyState === webSocket.OPEN) webSocket.send(JSON.stringify(message));
 }
+
+/** Gửi tin lỗi theo đúng dạng mục 9.3: { type: 'error', code, message }. message tiếng Việt, chung chung. */
+export const sendError = (webSocket, code, message) => sendJson(webSocket, { type: 'error', code, message });

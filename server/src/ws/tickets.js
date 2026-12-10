@@ -34,7 +34,7 @@ export async function issueTicket(user, ip) {
 }
 
 /**
- * Đổi vé lấy danh tính. Trả { userId, role } hoặc null.
+ * Đổi vé lấy danh tính. Trả { userId, role, displayName } hoặc null.
  * Vé sai, hết hạn, đã dùng, khác IP hay tài khoản không còn ACTIVE đều trả null như nhau: kẻ dò vé
  * không biết mình sai ở bước nào.
  */
@@ -49,5 +49,5 @@ export async function consumeTicket(ticket, ip) {
 
   const ticketOwner = await findWsTicketOwner(ticketHash);
   if (!ticketOwner || ticketOwner.ip !== ip || ticketOwner.status !== 'ACTIVE') return null;
-  return { userId: ticketOwner.user_id, role: ticketOwner.role };
+  return { userId: ticketOwner.user_id, role: ticketOwner.role, displayName: ticketOwner.display_name };
 }

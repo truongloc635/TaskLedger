@@ -32,7 +32,13 @@ before(async () => {
 after(async () => {
   httpServer.closeAllConnections();
   await new Promise(resolve => httpServer.close(resolve));
-  if (isDatabaseUp) await query('DELETE FROM users WHERE username LIKE ?', ['m08x\\_%']);
+  if (isDatabaseUp) {
+    // Xóa nhiệm vụ trước (task_members, messages tự xóa theo, ON DELETE CASCADE), rồi mới xóa tài khoản
+    await query('DELETE FROM tasks WHERE leader_id IN (SELECT id FROM users WHERE username LIKE ?)', [
+      'm08x\\_%',
+    ]);
+    await query('DELETE FROM users WHERE username LIKE ?', ['m08x\\_%']);
+  }
   provider.destroy();
   await pool.end();
 });
@@ -48,6 +54,64 @@ async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
   );
   user.cookie = `tl_at=${(await createSession(user.id)).access}`;
   return user;
+}
+
+/**
+ * Tạo nhiệm vụ thẳng trong database (cách tạo qua API đã có test ở M05). Mặc định: đã được chain
+ * xác nhận (ASSIGNED), cấp mật 1, mọi thành viên đều đủ cấp mật.
+ */
+async function createTestTask({ leaderUser, memberUsers, classification = 1, status = 'ASSIGNED' }) {
+  const taskId = randomUUID();
+  const fakeJson = JSON.stringify({ ct: 'AAAA', iv: 'AAAA' });
+  await query(
+    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3) + INTERVAL 7 DAY, ?)',
+    [
+      taskId,
+      leaderUser.id,
+      memberUsers[0].id,
+      classification,
+      fakeJson,
+      fakeJson,
+      '0x' + '0'.repeat(64),
+      fakeJson,
+      status,
+    ],
+  );
+  for (const memberUser of memberUsers) {
+    await query('INSERT INTO task_members (task_id, user_id, key_wrap) VALUES (?, ?, ?)', [
+      taskId,
+      memberUser.id,
+      fakeJson,
+    ]);
+  }
+  return taskId;
+}
+
+/** Mở kết nối cho user (xin vé rồi bắt tay). */
+async function connectAs(user) {
+  const { webSocket } = await openWebSocket((await requestTicket(user)).body.ticket);
+  assert.ok(webSocket, 'phải mở được kết nối');
+  return webSocket;
+}
+
+/** Gửi room.join và trả tin server trả lời (room.joined hoặc error). */
+async function joinRoomAs(webSocket, taskId) {
+  const reply = nextMessage(webSocket);
+  webSocket.send(JSON.stringify(buildClientFrame('room.join', taskId)));
+  return reply;
+}
+
+/** Chờ xem trong khoảng waitMs có tin nào tới không; trả mảng tin đã nhận. */
+function collectMessagesFor(webSocket, waitMs) {
+  const received = [];
+  const onMessage = rawData => received.push(JSON.parse(rawData.toString()));
+  webSocket.on('message', onMessage);
+  return new Promise(resolve =>
+    setTimeout(() => {
+      webSocket.off('message', onMessage);
+      resolve(received);
+    }, waitMs),
+  );
 }
 
 const requestTicket = user => request(httpServer).get('/api/v1/ws-ticket').set('Cookie', user.cookie);
@@ -75,6 +139,16 @@ function openWebSocket(ticket, { origin = ALLOWED_ORIGIN } = {}) {
 /** Chờ tin nhắn tiếp theo (đã parse JSON). */
 const nextMessage = webSocket =>
   new Promise(resolve => webSocket.once('message', rawData => resolve(JSON.parse(rawData.toString()))));
+
+/** Frame client tối thiểu (room.join, room.leave...): phần chung của mục 9.2. */
+const buildClientFrame = (type, taskId) => ({
+  v: 1,
+  type,
+  id: randomUUID(),
+  ts: Date.now(),
+  nonce: randomBytes(16).toString('base64'),
+  taskId,
+});
 
 const buildChatSend = (taskId, extraFields = {}) => ({
   v: 1,
@@ -191,25 +265,118 @@ test('Bắt tay: hai kết nối cùng dùng một vé một lúc thì chỉ m�
   attempts.find(attempt => attempt.webSocket).webSocket.close();
 });
 
-test('Chat: hai client nhận tin của nhau, senderId là người gửi thật', { skip }, async () => {
-  const [firstUser, secondUser] = [await createTestUser(), await createTestUser()];
-  const { webSocket: firstSocket } = await openWebSocket((await requestTicket(firstUser)).body.ticket);
-  const { webSocket: secondSocket } = await openWebSocket((await requestTicket(secondUser)).body.ticket);
+test(
+  'Nghiệm thu 1 và 3: hai người cùng phòng nhận tin của nhau dưới 300 ms, senderId là người gửi thật',
+  { skip },
+  async () => {
+    const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+    const staffUser = await createTestUser();
+    const taskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+    const [leaderSocket, staffSocket] = [await connectAs(leaderUser), await connectAs(staffUser)];
 
-  const taskId = randomUUID();
-  // Kẻ gửi khai senderId của người khác: server phải bỏ qua và đóng dấu người gửi thật
-  const sentFrame = buildChatSend(taskId, { senderId: secondUser.id });
-  const receivedBySecond = nextMessage(secondSocket);
-  firstSocket.send(JSON.stringify(sentFrame));
-  const chatMessage = await receivedBySecond;
+    const joinedReply = await joinRoomAs(staffSocket, taskId);
+    assert.equal(joinedReply.type, 'room.joined');
+    assert.deepEqual(
+      joinedReply.members.map(member => member.id).sort(),
+      [leaderUser.id, staffUser.id].sort(),
+    );
+    assert.equal((await joinRoomAs(leaderSocket, taskId)).type, 'room.joined');
 
-  assert.equal(chatMessage.type, 'chat.message');
-  assert.equal(chatMessage.id, sentFrame.id);
-  assert.equal(chatMessage.senderId, firstUser.id);
-  assert.equal(chatMessage.ct, sentFrame.payload.ct);
-  firstSocket.close();
-  secondSocket.close();
+    // Nhân viên khai senderId là Lãnh đạo: server phải bỏ qua, đóng dấu người gửi thật
+    const sentFrame = buildChatSend(taskId, { senderId: leaderUser.id });
+    const receivedByLeader = nextMessage(leaderSocket);
+    const sentAt = performance.now();
+    staffSocket.send(JSON.stringify(sentFrame));
+    const chatMessage = await receivedByLeader;
+    const elapsedMs = performance.now() - sentAt;
+
+    assert.ok(elapsedMs < 300, `mất ${elapsedMs} ms`);
+    assert.equal(chatMessage.type, 'chat.message');
+    assert.equal(chatMessage.id, sentFrame.id);
+    assert.equal(chatMessage.senderId, staffUser.id);
+    assert.equal(chatMessage.senderName, 'Người thử chat');
+    assert.equal(chatMessage.ct, sentFrame.payload.ct);
+    // Database cũng lưu người gửi thật, chỉ có bản mã
+    const [storedRow] = await query('SELECT sender_id, task_id, ct FROM messages WHERE id = ?', [
+      sentFrame.id,
+    ]);
+    assert.deepEqual(storedRow, { sender_id: staffUser.id, task_id: taskId, ct: sentFrame.payload.ct });
+    leaderSocket.close();
+    staffSocket.close();
+  },
+);
+
+test(
+  'Nghiệm thu 2: người ngoài, thiếu cấp mật, Lãnh đạo khác, Quản trị viên đều không join được',
+  { skip },
+  async () => {
+    const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+    const memberUser = await createTestUser({ clearance: 1 });
+    const taskId = await createTestTask({ leaderUser, memberUsers: [memberUser], classification: 2 });
+    const outsiders = [
+      memberUser, // là thành viên nhưng cấp mật 1 < cấp mật nhiệm vụ 2
+      await createTestUser({ clearance: 3 }), // đủ cấp mật nhưng không phải thành viên
+      await createTestUser({ role: 'LEADER', clearance: 3 }), // Lãnh đạo khác
+      await createTestUser({ role: 'ADMIN', clearance: 3 }),
+    ];
+
+    for (const outsider of outsiders) {
+      const webSocket = await connectAs(outsider);
+      const reply = await joinRoomAs(webSocket, taskId);
+      assert.deepEqual(reply, { type: 'error', code: 'ROOM_NOT_FOUND', message: 'Không tìm thấy nhiệm vụ.' });
+      // Lỗi giống hệt khi nhiệm vụ không tồn tại: không lộ nhiệm vụ có thật hay không
+      assert.deepEqual(await joinRoomAs(webSocket, randomUUID()), reply);
+      webSocket.close();
+    }
+  },
+);
+
+test('Phòng: chưa join thì không gửi được, nhiệm vụ đã kết thúc thì không join được', { skip }, async () => {
+  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+  const staffUser = await createTestUser();
+  const openTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+  const closedTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser], status: 'COMPLETED' });
+  const staffSocket = await connectAs(staffUser);
+
+  const notInRoomReply = nextMessage(staffSocket);
+  staffSocket.send(JSON.stringify(buildChatSend(openTaskId)));
+  assert.equal((await notInRoomReply).code, 'NOT_IN_ROOM');
+  assert.equal((await joinRoomAs(staffSocket, closedTaskId)).code, 'TASK_CLOSED');
+  staffSocket.close();
 });
+
+test(
+  'Phòng: tin chỉ tới người trong phòng; rời phòng thì thôi nhận; gửi trùng id bị báo',
+  { skip },
+  async () => {
+    const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
+    const staffUser = await createTestUser();
+    const firstTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+    const secondTaskId = await createTestTask({ leaderUser, memberUsers: [staffUser] });
+    const [leaderSocket, staffSocket] = [await connectAs(leaderUser), await connectAs(staffUser)];
+    await joinRoomAs(leaderSocket, secondTaskId); // Lãnh đạo chỉ ở phòng thứ hai
+    await joinRoomAs(staffSocket, firstTaskId);
+
+    const leaderInbox = collectMessagesFor(leaderSocket, 200);
+    const sentFrame = buildChatSend(firstTaskId);
+    const staffEcho = nextMessage(staffSocket); // người gửi cũng nhận lại tin của mình
+    staffSocket.send(JSON.stringify(sentFrame));
+    assert.equal((await staffEcho).type, 'chat.message');
+    assert.deepEqual(await leaderInbox, []); // khác phòng thì không nhận, kể cả bản mã
+
+    const duplicateReply = nextMessage(staffSocket);
+    staffSocket.send(JSON.stringify(sentFrame));
+    assert.equal((await duplicateReply).code, 'DUPLICATE_MESSAGE');
+
+    staffSocket.send(JSON.stringify(buildClientFrame('room.leave', firstTaskId)));
+    await joinRoomAs(leaderSocket, firstTaskId);
+    const staffInbox = collectMessagesFor(staffSocket, 200);
+    leaderSocket.send(JSON.stringify(buildChatSend(firstTaskId)));
+    assert.deepEqual(await staffInbox, []); // đã rời phòng
+    leaderSocket.close();
+    staffSocket.close();
+  },
+);
 
 test(
   'Pipeline qua kết nối thật: frame sai nhận tin error, frame quá 16 KB bị đóng 1009',

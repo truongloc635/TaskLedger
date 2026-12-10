@@ -319,3 +319,18 @@ export async function claimOverdueNotification(taskId) {
   );
   return result.affectedRows === 1;
 }
+
+// ---------- Phòng chat (M08 GĐ4) ----------
+
+/**
+ * Những người trong phòng chat của nhiệm vụ: Lãnh đạo tạo nhiệm vụ và các thành viên, kèm tên hiển
+ * thị. Trả về cho room.joined để giao diện hiện tên người gửi. Chỉ id và tên, không có dữ liệu khác.
+ */
+export function findTaskParticipants(taskId) {
+  return query(
+    `SELECT users.id, users.display_name AS name FROM users
+     WHERE users.id = (SELECT leader_id FROM tasks WHERE id = ?)
+        OR users.id IN (SELECT user_id FROM task_members WHERE task_id = ?)`,
+    [taskId, taskId],
+  );
+}

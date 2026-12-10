@@ -32,10 +32,11 @@ export async function claimWsTicket(ticketHash) {
 /**
  * Chủ vé và IP lúc xin vé. Đọc lại role và status từ bảng users ngay lúc kết nối (không lưu sẵn
  * trong vé): tài khoản vừa bị vô hiệu hóa hay đổi vai trò trong 30 giây đó vẫn bị chặn đúng.
+ * display_name: tên người gửi gắn vào mỗi chat.message (GĐ4), đọc một lần lúc kết nối.
  */
 export async function findWsTicketOwner(ticketHash) {
   const rows = await query(
-    'SELECT ws_tickets.ip, users.id AS user_id, users.role, users.status FROM ws_tickets JOIN users ON users.id = ws_tickets.user_id WHERE ws_tickets.ticket_hash = ?',
+    'SELECT ws_tickets.ip, users.id AS user_id, users.role, users.status, users.display_name FROM ws_tickets JOIN users ON users.id = ws_tickets.user_id WHERE ws_tickets.ticket_hash = ?',
     [ticketHash],
   );
   return rows[0] || null;
