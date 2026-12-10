@@ -7,6 +7,7 @@ import { ping } from './db/pool.js';
 import { chainStatus } from './chain/provider.js';
 import { attachWebSocket } from './ws/server.js';
 import { startOverdueJob } from './jobs/overdue.js';
+import { startPendingChainCleanupJob } from './jobs/pendingChainCleanup.js';
 import { createListener } from './chain/listener.js';
 import { reconcileWithChain } from './chain/reconcile.js';
 
@@ -30,6 +31,7 @@ server.listen(config.port, async () => {
   console.log(`  Contract: ${chain.contract ? chain.address : 'chưa deploy (npm run deploy)'}`);
   console.log(`  Chế độ demo: ${config.demoMode ? 'BẬT' : 'tắt'}`);
   startOverdueJob(); // M05: báo nhiệm vụ quá hạn mỗi 5 phút
+  startPendingChainCleanupJob(); // M04: xóa nhiệm vụ PENDING_CHAIN quá 15 phút, mỗi phút một lần
 
   // M04: đối soát với chain (R07) rồi mới nghe sự kiện mới (R06). Đối soát TRƯỚC để database đã
   // đúng khi listener chạy; listener nghe từ block SAU block reconcile đã đọc, không sót, không trùng.

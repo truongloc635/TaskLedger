@@ -389,3 +389,40 @@ export async function overwriteTaskChainState(taskId, { status, reworkCount, has
     taskId,
   ]);
 }
+
+// ---------- M04-R08: dọn nhiệm vụ PENDING_CHAIN quá 15 phút ----------
+
+/** Id các nhiệm vụ đã tạo quá `minutes` phút mà vẫn chưa được blockchain xác nhận. */
+export async function findStalePendingTaskIds(minutes) {
+  const taskRows = await query(
+    "SELECT id FROM tasks WHERE status = 'PENDING_CHAIN' AND created_at < UTC_TIMESTAMP(3) - INTERVAL ? MINUTE",
+    [minutes],
+  );
+  return taskRows.map(taskRow => taskRow.id);
+}
+
+/**
+ * Khóa nhiệm vụ (FOR UPDATE) nếu nó VẪN còn PENDING_CHAIN và quá hạn, trong transaction của job.
+ * Kiểm lại điều kiện sau khi khóa: giữa lúc tìm và lúc khóa, giao dịch Create có thể vừa được xác nhận.
+ * applyChainEvent cũng khóa đúng dòng này, nên job và việc xác nhận không bao giờ chạy xen nhau.
+ */
+export async function lockStalePendingTask(connection, { taskId, minutes }) {
+  const [taskRows] = await connection.execute(
+    "SELECT id FROM tasks WHERE id = ? AND status = 'PENDING_CHAIN' AND created_at < UTC_TIMESTAMP(3) - INTERVAL ? MINUTE FOR UPDATE",
+    [taskId, minutes],
+  );
+  return taskRows.length === 1;
+}
+
+/** Tên file trên đĩa của mọi file đính kèm thuộc nhiệm vụ (form giao). */
+export async function findTaskAttachmentStorageKeys(connection, taskId) {
+  const [attachmentRows] = await connection.execute('SELECT storage_key FROM attachments WHERE task_id = ?', [
+    taskId,
+  ]);
+  return attachmentRows.map(attachmentRow => attachmentRow.storage_key);
+}
+
+/** Xóa nhiệm vụ; task_members, attachments... tự xóa theo nhờ ON DELETE CASCADE. */
+export async function deleteTask(connection, taskId) {
+  await connection.execute('DELETE FROM tasks WHERE id = ?', [taskId]);
+}
