@@ -6,7 +6,7 @@ pragma solidity ^0.8.24;
 ///         Chỉ lưu hash và địa chỉ ví, không bao giờ lưu nội dung mật.
 ///         Contract tự kiểm vai trò, cấp mật và trạng thái, nên kể cả server bị chiếm quyền
 ///         cũng không giả được lịch sử (BR-09).
-///         Đang làm dở: mới có T1, T2, T4, T6; T3, T5, T7 còn revert NotImplemented.
+///         Đủ T1 đến T7. Mỗi hàm đổi trạng thái phát đúng một TaskEvent (M03-R05).
 /// @dev Không đổi thứ tự enum: shared/src/constants.js dựa vào thứ tự này.
 contract TaskLedger {
     enum Role { None, Leader, Staff }
@@ -38,7 +38,6 @@ contract TaskLedger {
     event MemberSet(address indexed wallet, Role role, uint8 clearance);
     event TaskEvent(uint256 indexed taskId, Action action, address indexed actor, bytes32 dataHash, uint64 at);
 
-    error NotImplemented();
     error NotRegistrar();
     error NotLeader();
     error NotSubmitter();
@@ -141,33 +140,40 @@ contract TaskLedger {
 
         // Chain chỉ giữ hash của form giao, không giữ nội dung. Sau này ai cũng tự tính lại
         // hash từ bản mã để kiểm tra form có bị sửa không (US-22).
-        emit TaskEvent(taskId, Action.Create, msg.sender, formHash, uint64(block.timestamp));
+        _emitTaskEvent(taskId, Action.Create, formHash);
     }
 
     /// @notice T2: Người nộp nhận nhiệm vụ (Assigned -> InProgress).
     function accept(uint256 taskId) external {
-        Task storage task = tasks[taskId];
         // Chỉ người nộp được nhận, vì người nộp là người chịu trách nhiệm nộp kết quả.
         // Thành viên khác chỉ hỗ trợ qua chat.
-        if (msg.sender != task.submitter) revert NotSubmitter();
+        Task storage task = _loadTaskAsSubmitter(taskId);
         // Kiểm trạng thái để không ai "nhận lại" một nhiệm vụ đang làm hay đã xong.
         if (task.status != Status.Assigned) revert BadStatus();
 
         task.status = Status.InProgress;
         // Hành động nhận không kèm dữ liệu nào nên dataHash là 0 (mục 8).
-        emit TaskEvent(taskId, Action.Accept, msg.sender, bytes32(0), uint64(block.timestamp));
+        _emitTaskEvent(taskId, Action.Accept, bytes32(0));
     }
 
-    /// @notice T3: Thành viên báo không thực hiện được. TODO M03.
+    /// @notice T3: Thành viên báo không thực hiện được, trạng thái giữ nguyên.
     function reportCannotDo(uint256 taskId, bytes32 reasonHash) external {
-        taskId; reasonHash;
-        revert NotImplemented();
+        Task storage task = tasks[taskId];
+        // Bất kỳ thành viên nào cũng báo được, không riêng người nộp: người hỗ trợ cũng có thể
+        // thấy việc không làm nổi (thiếu quyền truy cập, sai yêu cầu...).
+        if (!isMember[taskId][msg.sender]) revert NotMember();
+        // Chỉ khi việc còn đang mở và chưa nộp. Đã nộp thì Lãnh đạo đang xem bài, phản hồi lúc
+        // đó không còn ý nghĩa; đã kết thúc thì nhiệm vụ chỉ đọc (BR-08).
+        if (task.status != Status.Assigned && task.status != Status.InProgress) revert BadStatus();
+
+        // BR-04: KHÔNG đổi trạng thái, KHÔNG tự hủy. Chain chỉ ghi lại "đã có phản hồi" kèm hash
+        // lý do, để Lãnh đạo tự quyết định hủy (T7) hay trao đổi qua chat cho làm tiếp.
+        _emitTaskEvent(taskId, Action.Feedback, reasonHash);
     }
 
     /// @notice T4: Người nộp nộp kết quả (InProgress -> Submitted).
     function submit(uint256 taskId, bytes32 submissionHash) external {
-        Task storage task = tasks[taskId];
-        if (msg.sender != task.submitter) revert NotSubmitter();
+        Task storage task = _loadTaskAsSubmitter(taskId);
         // Chỉ nộp khi đang làm: chưa nhận thì chưa được nộp, đã nộp thì phải chờ Lãnh đạo xem.
         if (task.status != Status.InProgress) revert BadStatus();
 
@@ -175,33 +181,72 @@ contract TaskLedger {
         // Lưu hash bài nộp mới nhất để trình duyệt đọc thẳng từ chain mà so với bản mã
         // server đưa ra. Các phiên bản cũ vẫn còn trong lịch sử sự kiện Submit (BR-05).
         task.lastSubmissionHash = submissionHash;
-        emit TaskEvent(taskId, Action.Submit, msg.sender, submissionHash, uint64(block.timestamp));
+        _emitTaskEvent(taskId, Action.Submit, submissionHash);
     }
 
-    /// @notice T5: Lãnh đạo yêu cầu làm lại. TODO M03.
+    /// @notice T5: Lãnh đạo yêu cầu làm lại (Submitted -> InProgress).
     function requestRework(uint256 taskId, bytes32 reasonHash) external {
-        taskId; reasonHash;
-        revert NotImplemented();
+        Task storage task = _loadTaskAsLeader(taskId);
+        // Chỉ yêu cầu làm lại khi có bài nộp để chê.
+        if (task.status != Status.Submitted) revert BadStatus();
+
+        task.status = Status.InProgress;
+        // Đếm số lần làm lại để Lãnh đạo và người chấm thấy nhiệm vụ đã qua mấy vòng.
+        // Không reset lastSubmissionHash: hash bài cũ vẫn là bằng chứng bài đã bị trả lại.
+        task.reworkCount += 1;
+        _emitTaskEvent(taskId, Action.Rework, reasonHash);
     }
 
     /// @notice T6: Lãnh đạo ghi nhận hoàn thành (Submitted -> Completed).
     function complete(uint256 taskId, bytes32 chatDigest) external {
-        Task storage task = tasks[taskId];
-        // So với leader của CHÍNH nhiệm vụ này, không chỉ "có vai trò Leader": nếu không thì
-        // Lãnh đạo khác cũng đóng được nhiệm vụ không phải của mình.
-        if (msg.sender != task.leader) revert NotLeader();
+        Task storage task = _loadTaskAsLeader(taskId);
         // Chỉ hoàn thành khi đã có bài nộp để duyệt.
         if (task.status != Status.Submitted) revert BadStatus();
 
         task.status = Status.Completed;
         // Server xóa chat sau bước này (BR-06), nên dấu vân tay chat ghi ở đây là bằng chứng
         // duy nhất còn lại rằng cuộc trao đổi từng có và chưa bị sửa.
-        emit TaskEvent(taskId, Action.Complete, msg.sender, chatDigest, uint64(block.timestamp));
+        _emitTaskEvent(taskId, Action.Complete, chatDigest);
     }
 
-    /// @notice T7: Lãnh đạo hủy nhiệm vụ. TODO M03.
+    /// @notice T7: Lãnh đạo hủy nhiệm vụ (Assigned, InProgress hoặc Submitted -> Cancelled).
     function cancel(uint256 taskId, bytes32 chatDigest) external {
-        taskId; chatDigest;
-        revert NotImplemented();
+        Task storage task = _loadTaskAsLeader(taskId);
+        // Hủy được ở mọi trạng thái còn mở. Đã Completed hoặc Cancelled thì không mở lại được
+        // để hủy lần nữa (BR-08).
+        if (
+            task.status != Status.Assigned &&
+            task.status != Status.InProgress &&
+            task.status != Status.Submitted
+        ) revert BadStatus();
+
+        task.status = Status.Cancelled;
+        // Hủy cũng xóa chat như hoàn thành, nên cũng phải ghi dấu vân tay chat.
+        _emitTaskEvent(taskId, Action.Cancel, chatDigest);
+    }
+
+    // ---------- Hàm nội bộ dùng chung ----------
+    // Dấu gạch dưới đầu tên là quy ước Solidity cho hàm private: nhìn là biết không gọi từ ngoài.
+
+    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Lãnh đạo CỦA NHIỆM VỤ NÀY.
+    ///      So với task.leader chứ không chỉ "có vai trò Leader": nếu không thì Lãnh đạo khác
+    ///      cũng làm lại, hoàn thành, hủy được nhiệm vụ không phải của mình.
+    ///      Nhiệm vụ không tồn tại có leader = address(0), không ai trùng, nên cũng bị chặn.
+    function _loadTaskAsLeader(uint256 taskId) private view returns (Task storage task) {
+        task = tasks[taskId];
+        if (msg.sender != task.leader) revert NotLeader();
+    }
+
+    /// @dev Đọc nhiệm vụ và bắt người gọi phải là Người nộp của nhiệm vụ này.
+    function _loadTaskAsSubmitter(uint256 taskId) private view returns (Task storage task) {
+        task = tasks[taskId];
+        if (msg.sender != task.submitter) revert NotSubmitter();
+    }
+
+    /// @dev Phát TaskEvent theo một khuôn duy nhất. Gom vào một chỗ để không hàm nào quên ghi
+    ///      người thực hiện hay thời gian, và để mỗi hàm đổi trạng thái phát ĐÚNG MỘT sự kiện
+    ///      (M03-R05). Server (M04) dựa vào sự kiện này để cập nhật database.
+    function _emitTaskEvent(uint256 taskId, Action action, bytes32 dataHash) private {
+        emit TaskEvent(taskId, action, msg.sender, dataHash, uint64(block.timestamp));
     }
 }

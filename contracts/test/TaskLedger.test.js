@@ -349,3 +349,206 @@ describe('TaskLedger: createTask kiểm đủ điều kiện (M03-R04)', () => {
     expect(taskId).to.equal(1n);
   });
 });
+
+// Đưa nhiệm vụ vừa tạo (Assigned) tới trạng thái cần test bằng cách đi đúng đường hợp lệ,
+// không sửa thẳng storage, để test luôn phản ánh đúng những gì người dùng làm được.
+async function moveTaskTo(accounts, taskId, targetStatus) {
+  const { ledger, submitter } = accounts;
+  if (targetStatus === Status.Assigned) return;
+  await ledger.connect(submitter).accept(taskId);
+  if (targetStatus === Status.InProgress) return;
+  await ledger.connect(submitter).submit(taskId, SUBMISSION_HASH);
+}
+
+const REASON_HASH = ethers.id('lý do mẫu');
+const SECOND_SUBMISSION_HASH = ethers.id('bài nộp lần 2');
+
+describe('TaskLedger: T3 báo không thực hiện được', () => {
+  it('thành viên báo khi Assigned và khi InProgress: phát Feedback kèm reasonHash, trạng thái giữ nguyên', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, otherStaff } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+
+    // Người nộp báo lúc chưa nhận.
+    await expect(ledger.connect(submitter).reportCannotDo(taskId, REASON_HASH))
+      .to.emit(ledger, 'TaskEvent')
+      .withArgs(taskId, Action.Feedback, submitter.address, REASON_HASH, anyValue);
+    expect((await ledger.tasks(taskId)).status).to.equal(Status.Assigned);
+
+    // Thành viên khác (không phải người nộp) báo lúc đang làm.
+    await moveTaskTo(accounts, taskId, Status.InProgress);
+    await expect(ledger.connect(otherStaff).reportCannotDo(taskId, REASON_HASH))
+      .to.emit(ledger, 'TaskEvent')
+      .withArgs(taskId, Action.Feedback, otherStaff.address, REASON_HASH, anyValue);
+    expect((await ledger.tasks(taskId)).status).to.equal(Status.InProgress);
+  });
+
+  it('người ngoài nhiệm vụ (kể cả chính Lãnh đạo) bị revert NotMember', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader, stranger } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    // Lãnh đạo không nằm trong members: Lãnh đạo không "báo không làm được" với chính mình.
+    await expect(ledger.connect(leader).reportCannotDo(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotMember',
+    );
+    await expect(ledger.connect(stranger).reportCannotDo(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotMember',
+    );
+  });
+
+  it('đã nộp (Submitted) thì không báo được nữa: revert BadStatus', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, otherStaff } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+    await expect(
+      ledger.connect(otherStaff).reportCannotDo(taskId, REASON_HASH),
+    ).to.be.revertedWithCustomError(ledger, 'BadStatus');
+  });
+});
+
+describe('TaskLedger: T5 yêu cầu làm lại', () => {
+  it('Lãnh đạo trả bài: về InProgress, reworkCount tăng, phát Rework kèm reasonHash', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+
+    await expect(ledger.connect(leader).requestRework(taskId, REASON_HASH))
+      .to.emit(ledger, 'TaskEvent')
+      .withArgs(taskId, Action.Rework, leader.address, REASON_HASH, anyValue);
+
+    const reworkedTask = await ledger.tasks(taskId);
+    expect(reworkedTask.status).to.equal(Status.InProgress);
+    expect(reworkedTask.reworkCount).to.equal(1n);
+    // Hash bài bị trả lại vẫn giữ, chưa bị xóa.
+    expect(reworkedTask.lastSubmissionHash).to.equal(SUBMISSION_HASH);
+  });
+
+  it('vòng Nộp -> Làm lại -> Nộp lặp được nhiều lần, rồi hoàn thành', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader, submitter } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+
+    await ledger.connect(leader).requestRework(taskId, REASON_HASH);
+    await ledger.connect(submitter).submit(taskId, SECOND_SUBMISSION_HASH);
+    expect((await ledger.tasks(taskId)).lastSubmissionHash).to.equal(SECOND_SUBMISSION_HASH);
+
+    await ledger.connect(leader).requestRework(taskId, REASON_HASH);
+    expect((await ledger.tasks(taskId)).reworkCount).to.equal(2n);
+
+    await ledger.connect(submitter).submit(taskId, SUBMISSION_HASH);
+    await ledger.connect(leader).complete(taskId, CHAT_DIGEST);
+    expect((await ledger.tasks(taskId)).status).to.equal(Status.Completed);
+  });
+
+  it('người nộp, hoặc Lãnh đạo khác, yêu cầu làm lại bị revert NotLeader', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, stranger } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await moveTaskTo(accounts, taskId, Status.Submitted);
+    // stranger được đăng ký Lãnh đạo cấp cao nhất, nhưng không phải Lãnh đạo của nhiệm vụ này.
+    await ledger.setMember(stranger.address, Role.Leader, 3);
+
+    await expect(ledger.connect(submitter).requestRework(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+    await expect(ledger.connect(stranger).requestRework(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+  });
+
+  it('chưa nộp thì không yêu cầu làm lại được: revert BadStatus', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await moveTaskTo(accounts, taskId, Status.InProgress);
+    await expect(ledger.connect(leader).requestRework(taskId, REASON_HASH)).to.be.revertedWithCustomError(
+      ledger,
+      'BadStatus',
+    );
+  });
+});
+
+describe('TaskLedger: T7 hủy nhiệm vụ', () => {
+  // Hủy được ở cả 3 trạng thái còn mở: viết một test cho mỗi trạng thái bằng vòng lặp.
+  for (const [statusName, startStatus] of [
+    ['Assigned', Status.Assigned],
+    ['InProgress', Status.InProgress],
+    ['Submitted', Status.Submitted],
+  ]) {
+    it(`Lãnh đạo hủy được khi ${statusName}: về Cancelled, phát Cancel kèm chatDigest`, async () => {
+      const accounts = await loadFixture(deployWithMembersFixture);
+      const { ledger, leader } = accounts;
+      const { taskId } = await createDefaultTask(accounts);
+      await moveTaskTo(accounts, taskId, startStatus);
+
+      await expect(ledger.connect(leader).cancel(taskId, CHAT_DIGEST))
+        .to.emit(ledger, 'TaskEvent')
+        .withArgs(taskId, Action.Cancel, leader.address, CHAT_DIGEST, anyValue);
+      expect((await ledger.tasks(taskId)).status).to.equal(Status.Cancelled);
+    });
+  }
+
+  it('Lãnh đạo khác hoặc thành viên hủy bị revert NotLeader', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, stranger } = accounts;
+    const { taskId } = await createDefaultTask(accounts);
+    await ledger.setMember(stranger.address, Role.Leader, 3);
+
+    await expect(ledger.connect(stranger).cancel(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+    await expect(ledger.connect(submitter).cancel(taskId, CHAT_DIGEST)).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+  });
+});
+
+describe('Nghiệm thu 1: mỗi chuyển trạng thái T1 đến T7 phát đúng MỘT TaskEvent', () => {
+  // Đếm log trong receipt: phát thừa một sự kiện thì server (M04) sẽ áp dụng một hành động hai
+  // lần; thiếu thì database không bao giờ biết hành động đã xảy ra (M03-R05).
+  async function countTaskEvents(ledger, transactionPromise) {
+    const receipt = await (await transactionPromise).wait();
+    return receipt.logs.filter(log => ledger.interface.parseLog(log)?.name === 'TaskEvent').length;
+  }
+
+  it('T1, T2, T3, T4, T5, T4, T6 và T7 mỗi giao dịch đúng 1 sự kiện', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader, submitter, otherStaff } = accounts;
+    const deadline = (await time.latest()) + ONE_DAY_SECONDS;
+    const members = [submitter.address, otherStaff.address];
+
+    const createTransaction = ledger
+      .connect(leader)
+      .createTask(FORM_HASH, 1, members, submitter.address, deadline);
+    expect(await countTaskEvents(ledger, createTransaction)).to.equal(1);
+    const taskId = 1n;
+
+    expect(await countTaskEvents(ledger, ledger.connect(submitter).accept(taskId))).to.equal(1);
+    expect(
+      await countTaskEvents(ledger, ledger.connect(otherStaff).reportCannotDo(taskId, REASON_HASH)),
+    ).to.equal(1);
+    expect(await countTaskEvents(ledger, ledger.connect(submitter).submit(taskId, SUBMISSION_HASH))).to.equal(
+      1,
+    );
+    expect(await countTaskEvents(ledger, ledger.connect(leader).requestRework(taskId, REASON_HASH))).to.equal(
+      1,
+    );
+    expect(await countTaskEvents(ledger, ledger.connect(submitter).submit(taskId, SUBMISSION_HASH))).to.equal(
+      1,
+    );
+    expect(await countTaskEvents(ledger, ledger.connect(leader).complete(taskId, CHAT_DIGEST))).to.equal(1);
+
+    // T7 trên một nhiệm vụ thứ hai.
+    await ledger.connect(leader).createTask(FORM_HASH, 1, members, submitter.address, deadline);
+    expect(await countTaskEvents(ledger, ledger.connect(leader).cancel(2n, CHAT_DIGEST))).to.equal(1);
+  });
+});
