@@ -72,10 +72,14 @@ export async function findMemberKeyWrap(taskId, userId) {
   return memberRows[0]?.key_wrap ?? null;
 }
 
-/** Các phản hồi "không thực hiện được" (T3), cũ trước mới sau. Lý do vẫn là bản mã. */
+/**
+ * Các phản hồi "không thực hiện được" (T3), cũ trước mới sau. Lý do vẫn là bản mã.
+ * Chỉ lấy phản hồi ĐÃ ĐƯỢC BLOCKCHAIN XÁC NHẬN (tx_hash có giá trị, do applyChainEvent điền ở GĐ6).
+ * Phản hồi đã lưu mà người gửi chưa ký giao dịch thì coi như chưa gửi (BR-09).
+ */
 export async function findTaskFeedbacks(taskId) {
   return query(
-    'SELECT id, user_id, enc_reason, reason_hash, created_at FROM task_feedbacks WHERE task_id = ? ORDER BY created_at, id',
+    'SELECT id, user_id, enc_reason, reason_hash, created_at FROM task_feedbacks WHERE task_id = ? AND tx_hash IS NOT NULL ORDER BY created_at, id',
     [taskId],
   );
 }
@@ -198,4 +202,52 @@ export async function insertFeedback({ taskId, userId, encReason, reasonHash }) 
     [taskId, userId, JSON.stringify(encReason), reasonHash],
   );
   return result.insertId;
+}
+
+// ---------- Cập nhật sau khi blockchain xác nhận (GĐ6, applyChainEvent) ----------
+//
+// Mỗi kiểu thay đổi là MỘT hàm riêng với câu SQL cố định, thay vì một hàm "sửa cột bất kỳ" ghép câu
+// SQL theo tham số: ghép SQL động dễ sinh lỗi và khó kiểm tra (M05-R13). Mọi hàm chạy trong
+// transaction của applyChainEvent nên đều nhận `connection`.
+
+/** T1: nhiệm vụ đã lên chain. Lưu số nhiệm vụ do contract cấp và chuyển sang ASSIGNED. */
+export async function markTaskAssigned(connection, { taskId, chainTaskId }) {
+  await connection.execute("UPDATE tasks SET status = 'ASSIGNED', chain_task_id = ? WHERE id = ?", [
+    chainTaskId,
+    taskId,
+  ]);
+}
+
+/** T2, T4: chỉ đổi trạng thái. */
+export async function updateTaskStatus(connection, { taskId, status }) {
+  await connection.execute('UPDATE tasks SET status = ? WHERE id = ?', [status, taskId]);
+}
+
+/** T3: bật cờ "Có phản hồi". Trạng thái giữ nguyên (BR-04). */
+export async function markTaskHasFeedback(connection, taskId) {
+  await connection.execute('UPDATE tasks SET has_feedback = TRUE WHERE id = ?', [taskId]);
+}
+
+/** T5: quay về IN_PROGRESS và tăng số lần làm lại. Cộng ngay trong SQL (rework_count + 1), không đọc ra rồi ghi vào. */
+export async function markTaskReworked(connection, taskId) {
+  await connection.execute(
+    "UPDATE tasks SET status = 'IN_PROGRESS', rework_count = rework_count + 1 WHERE id = ?",
+    [taskId],
+  );
+}
+
+/** T6, T7: kết thúc nhiệm vụ, lưu dấu vân tay chat và thời điểm kết thúc. */
+export async function closeTask(connection, { taskId, status, chatDigest, chatCount }) {
+  await connection.execute(
+    'UPDATE tasks SET status = ?, chat_digest = ?, chat_count = ?, closed_at = CURRENT_TIMESTAMP(3) WHERE id = ?',
+    [status, chatDigest, chatCount, taskId],
+  );
+}
+
+/** Đánh dấu phản hồi khớp reasonHash là đã lên chain (điền tx_hash). */
+export async function markFeedbackConfirmed(connection, { taskId, reasonHash, txHash }) {
+  await connection.execute(
+    'UPDATE task_feedbacks SET tx_hash = ? WHERE task_id = ? AND reason_hash = ? AND tx_hash IS NULL',
+    [txHash, taskId, reasonHash],
+  );
 }

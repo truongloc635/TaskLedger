@@ -9,6 +9,8 @@ import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
+import { applyChainEvent } from '../src/tasks/applyChainEvent.js';
+import { integrations } from '../src/integrations/index.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -742,4 +744,212 @@ test('Nhiệm vụ đã kết thúc: mọi hành động đều bị từ chối
     409,
   );
   assert.equal((await getChatDigest(leaderUser, taskBody.id)).status, 409);
+});
+
+// ---------- GĐ6: máy trạng thái applyChainEvent ----------
+
+/**
+ * Sự kiện TaskEvent giả, đúng dạng M04 truyền vào sau khi đã xác minh giao dịch trên chain.
+ * Mỗi sự kiện một txHash ngẫu nhiên, như mỗi giao dịch thật có một mã riêng.
+ */
+function buildChainEvent({ action, chainTaskId, dataHash = '0x' + '0'.repeat(64), actor = randomWallet() }) {
+  return {
+    txHash: '0x' + randomBytes(32).toString('hex'),
+    taskId: chainTaskId,
+    action,
+    actor,
+    dataHash,
+    block: 1,
+    at: new Date(),
+  };
+}
+
+async function findTaskRow(taskId) {
+  const [taskRow] = await query('SELECT * FROM tasks WHERE id = ?', [taskId]);
+  return taskRow;
+}
+
+/** Nhiệm vụ vừa tạo (PENDING_CHAIN) kèm formHash server đã tính. */
+async function createPendingTask() {
+  const leaderUser = await createLeader();
+  const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 2 })];
+  const taskBody = buildTaskBody({ staffUsers, classification: 2 });
+  const response = await postTask(leaderUser, taskBody);
+  return { leaderUser, staffUsers, taskBody, formHash: response.body.formHash };
+}
+
+test('Vòng đời đầy đủ: Giao, Nhận, Nộp, Làm lại, Nộp lại, Hoàn thành', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody, formHash } = await createPendingTask();
+  const submitter = staffUsers[0];
+  const task = { id: taskBody.id };
+  const chainTaskId = fakeChainTaskId++;
+
+  await applyChainEvent(task, buildChainEvent({ action: 'Create', chainTaskId, dataHash: formHash }));
+  assert.equal((await findTaskRow(task.id)).status, 'ASSIGNED');
+
+  await applyChainEvent(task, buildChainEvent({ action: 'Accept', chainTaskId }));
+  assert.equal((await findTaskRow(task.id)).status, 'IN_PROGRESS');
+
+  const firstSubmission = await postAction(submitter, task.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+  });
+  const submitEvent = buildChainEvent({
+    action: 'Submit',
+    chainTaskId,
+    dataHash: firstSubmission.body.submissionHash,
+  });
+  await applyChainEvent(task, submitEvent);
+  assert.equal((await findTaskRow(task.id)).status, 'SUBMITTED');
+  const [confirmedSubmission] = await query('SELECT tx_hash FROM submissions WHERE id = ?', [
+    firstSubmission.body.submissionId,
+  ]);
+  assert.equal(confirmedSubmission.tx_hash, submitEvent.txHash); // bài nộp đã gắn với giao dịch
+
+  await applyChainEvent(task, buildChainEvent({ action: 'Rework', chainTaskId }));
+  const afterRework = await findTaskRow(task.id);
+  assert.equal(afterRework.status, 'IN_PROGRESS');
+  assert.equal(afterRework.rework_count, 1);
+
+  const secondSubmission = await postAction(submitter, task.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+  });
+  assert.equal(secondSubmission.body.version, 2);
+  await applyChainEvent(
+    task,
+    buildChainEvent({ action: 'Submit', chainTaskId, dataHash: secondSubmission.body.submissionHash }),
+  );
+
+  const digestResponse = await getChatDigest(leaderUser, task.id);
+  await applyChainEvent(
+    task,
+    buildChainEvent({ action: 'Complete', chainTaskId, dataHash: digestResponse.body.chatDigest }),
+  );
+  const closedTask = await findTaskRow(task.id);
+  assert.equal(closedTask.status, 'COMPLETED');
+  assert.ok(closedTask.closed_at);
+  assert.equal(closedTask.chat_digest, digestResponse.body.chatDigest);
+  const chainEventRows = await query(
+    'SELECT action FROM chain_events WHERE task_id = ? ORDER BY applied_at',
+    [task.id],
+  );
+  assert.equal(chainEventRows.length, 6); // 6 giao dịch, mỗi giao dịch một biên nhận
+});
+
+test('Nghiệm thu 4: chuyển sai bảng bị từ chối, không đổi gì, không ghi biên nhận', { skip }, async () => {
+  const { taskBody } = await createAssignedTask();
+  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
+
+  await assert.rejects(
+    applyChainEvent({ id: taskBody.id }, buildChainEvent({ action: 'Complete', chainTaskId })),
+    error => error.status === 422 && error.code === 'INVALID_TRANSITION',
+  );
+  assert.equal((await findTaskRow(taskBody.id)).status, 'ASSIGNED');
+  assert.equal((await query('SELECT tx_hash FROM chain_events WHERE task_id = ?', [taskBody.id])).length, 0);
+});
+
+test('Cùng một giao dịch tới hai lần (confirm-tx và listener): chỉ áp dụng một lần', { skip }, async () => {
+  const { taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'SUBMITTED');
+  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
+  const reworkEvent = buildChainEvent({ action: 'Rework', chainTaskId });
+
+  // Gửi hai lần CÙNG LÚC: FOR UPDATE buộc lần sau chờ lần trước xong, rồi thấy biên nhận và bỏ qua.
+  const results = await Promise.all([
+    applyChainEvent({ id: taskBody.id }, reworkEvent),
+    applyChainEvent({ id: taskBody.id }, reworkEvent),
+  ]);
+
+  assert.deepEqual(results.map(result => result.applied).sort(), [false, true]);
+  assert.equal((await findTaskRow(taskBody.id)).rework_count, 1); // không bị cộng 2 lần
+});
+
+test('T1: hash trên chain khác formHash server đã tính thì không nhận', { skip }, async () => {
+  const { taskBody } = await createPendingTask();
+  const wrongHash = '0x' + 'f'.repeat(64);
+
+  await assert.rejects(
+    applyChainEvent(
+      { id: taskBody.id },
+      buildChainEvent({ action: 'Create', chainTaskId: fakeChainTaskId++, dataHash: wrongHash }),
+    ),
+    error => error.code === 'HASH_MISMATCH',
+  );
+  assert.equal((await findTaskRow(taskBody.id)).status, 'PENDING_CHAIN');
+});
+
+test('Sự kiện của nhiệm vụ khác trên chain thì không nhận', { skip }, async () => {
+  const { taskBody } = await createAssignedTask();
+
+  await assert.rejects(
+    applyChainEvent({ id: taskBody.id }, buildChainEvent({ action: 'Accept', chainTaskId: -1 })),
+    error => error.code === 'TASK_MISMATCH',
+  );
+});
+
+test('T3: phản hồi chỉ hiện sau khi blockchain xác nhận, kèm cờ hasFeedback', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
+  const feedbackResponse = await postAction(staffUsers[1], taskBody.id, 'feedback', {
+    encReason: fakeCiphertext(),
+  });
+
+  const beforeConfirm = await getTask(leaderUser, taskBody.id);
+  await applyChainEvent(
+    { id: taskBody.id },
+    buildChainEvent({ action: 'Feedback', chainTaskId, dataHash: feedbackResponse.body.reasonHash }),
+  );
+  const afterConfirm = await getTask(leaderUser, taskBody.id);
+
+  assert.equal(beforeConfirm.body.feedbacks.length, 0);
+  assert.equal(beforeConfirm.body.hasFeedback, false);
+  assert.equal(afterConfirm.body.feedbacks.length, 1);
+  assert.equal(afterConfirm.body.hasFeedback, true);
+  assert.equal(afterConfirm.body.status, 'ASSIGNED'); // trạng thái không đổi (BR-04)
+});
+
+test('Hoàn thành: dấu vân tay chat không khớp thì không đóng, không xóa chat', { skip }, async () => {
+  const { taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'SUBMITTED');
+  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
+  const purgedTaskIds = [];
+  const realPurgeChat = integrations.purgeChat;
+  integrations.purgeChat = async (_connection, taskId) => void purgedTaskIds.push(taskId);
+
+  try {
+    await assert.rejects(
+      applyChainEvent(
+        { id: taskBody.id },
+        buildChainEvent({ action: 'Complete', chainTaskId, dataHash: '0x' + '1'.repeat(64) }),
+      ),
+      error => error.code === 'CHAT_DIGEST_MISMATCH',
+    );
+  } finally {
+    integrations.purgeChat = realPurgeChat;
+  }
+  assert.deepEqual(purgedTaskIds, []);
+  assert.equal((await findTaskRow(taskBody.id)).status, 'SUBMITTED');
+});
+
+test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, không gửi nội dung', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
+  const submission = await postAction(staffUsers[0], taskBody.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+  });
+  const notifications = [];
+  const realNotifyUser = integrations.notifyUser;
+  integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
+
+  try {
+    await applyChainEvent(
+      { id: taskBody.id },
+      buildChainEvent({ action: 'Submit', chainTaskId, dataHash: submission.body.submissionHash }),
+    );
+  } finally {
+    integrations.notifyUser = realNotifyUser;
+  }
+  assert.deepEqual(notifications, [
+    { userId: leaderUser.id, notification: { type: 'notify', kind: 'TASK_SUBMIT', taskId: taskBody.id } },
+  ]);
 });

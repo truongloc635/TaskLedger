@@ -12,6 +12,10 @@
 //   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
 //        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
 //        32 byte 0. M05 gọi trước khi Lãnh đạo Hoàn thành hoặc Hủy nhiệm vụ.
+//   M08  purgeChat(connection, taskId) → xóa VĨNH VIỄN mọi tin nhắn của nhiệm vụ (BR-06). Nhận
+//        connection để chạy trong CÙNG transaction với việc đóng nhiệm vụ: đóng lỗi thì chat còn nguyên.
+//   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở nhiệm vụ.
+//   M08  notifyUser(userId, notification) → gửi thông báo cho một người.
 //
 // Route gọi qua object này (integrations.syncMember(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
@@ -28,5 +32,14 @@ export const integrations = {
   },
   async computeChatDigest(_taskId) {
     return { chatDigest: ZERO_HASH, chatCount: 0 }; // TODO M08: hàm giả coi như chưa có tin nhắn nào
+  },
+  async purgeChat(_connection, _taskId) {
+    // TODO M08
+  },
+  async broadcastToTask(_taskId, _message) {
+    // TODO M08
+  },
+  async notifyUser(_userId, _notification) {
+    // TODO M08
   },
 };

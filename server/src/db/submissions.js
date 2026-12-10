@@ -41,3 +41,11 @@ export async function findTaskSubmissions(taskId) {
     [taskId],
   );
 }
+
+/** Đánh dấu phiên bản bài nộp khớp submissionHash là đã lên chain (điền tx_hash). Không đụng nội dung. */
+export async function markSubmissionConfirmed(connection, { taskId, contentHash, txHash }) {
+  await connection.execute(
+    'UPDATE submissions SET tx_hash = ? WHERE task_id = ? AND content_hash = ? AND tx_hash IS NULL',
+    [txHash, taskId, contentHash],
+  );
+}
