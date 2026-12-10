@@ -98,3 +98,15 @@ export function isAllowedInStatus(task, action) {
 export function canActOnTask(user, task, action) {
   return isActorFor(user, task, action) && isAllowedInStatus(task, action);
 }
+
+// ---------- Ai được xem bài nộp (M05-R08) ----------
+
+/**
+ * Chỉ Lãnh đạo của nhiệm vụ được xem danh sách bài nộp. Các thành viên khác, kể cả Người nộp, đều
+ * không: bài nộp mã hóa bằng khóa công khai của Lãnh đạo nên có lấy được cũng không đọc được
+ * (R-ACL-05). Server vẫn chặn, để ngay cả "có bao nhiêu phiên bản, nộp lúc nào" cũng không lộ ra.
+ * Đây là phòng thủ HAI LỚP: mật mã chặn đọc nội dung, kiểm quyền chặn lấy dữ liệu.
+ */
+export function canViewSubmissions(user, task) {
+  return isLeaderOfTask(user, task);
+}

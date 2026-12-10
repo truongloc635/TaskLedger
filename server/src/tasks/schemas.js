@@ -145,3 +145,16 @@ export const submissionSchema = z
   .refine(body => new Set(body.attachmentIds).size === body.attachmentIds.length, {
     message: 'File đính kèm bị lặp',
   });
+
+// ---------- GET /archive?status=&month=&page= (GĐ7) ----------
+
+export const archiveQuerySchema = z
+  .object({
+    status: z.enum(['COMPLETED', 'CANCELLED']).optional(), // kho chỉ có nhiệm vụ đã kết thúc
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Tháng có dạng YYYY-MM, ví dụ 2026-12')
+      .optional(),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+  })
+  .strict();

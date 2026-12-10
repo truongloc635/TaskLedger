@@ -251,3 +251,29 @@ export async function markFeedbackConfirmed(connection, { taskId, reasonHash, tx
     [txHash, taskId, reasonHash],
   );
 }
+
+// ---------- Kho lưu trữ của Lãnh đạo (M05-R08, BR-07) ----------
+
+/**
+ * Nhiệm vụ ĐÃ KẾT THÚC (Hoàn thành hoặc Đã hủy) của một Lãnh đạo, mới kết thúc trước.
+ * Lọc theo tháng bằng khoảng [monthStart, monthEnd): từ 0 giờ ngày 1 tháng này tới TRƯỚC 0 giờ ngày 1
+ * tháng sau. Dùng khoảng thay vì MONTH(closed_at) = ?: so sánh thẳng trên cột thì MySQL dùng được
+ * chỉ mục, còn bọc cột trong hàm MONTH() thì phải quét từng dòng.
+ * Truyền null cho status hay monthStart, monthEnd là bỏ lọc (cùng kiểu ? IS NULL OR như danh sách).
+ */
+export async function listArchivedTasks({ leaderId, status, monthStart, monthEnd, page }) {
+  const whereClause =
+    "WHERE leader_id = ? AND status IN ('COMPLETED', 'CANCELLED') AND (? IS NULL OR status = ?) " +
+    'AND (? IS NULL OR closed_at >= ?) AND (? IS NULL OR closed_at < ?)';
+  const filterParams = [leaderId, status, status, monthStart, monthStart, monthEnd, monthEnd];
+  const [taskRows, [{ total }]] = await Promise.all([
+    query(
+      'SELECT id, enc_title, status, classification, rework_count, chat_digest, chat_count, closed_at, leader_key_wrap FROM tasks ' +
+        whereClause +
+        ' ORDER BY closed_at DESC, id LIMIT ? OFFSET ?',
+      [...filterParams, ...pagingParams(page)],
+    ),
+    query('SELECT COUNT(*) AS total FROM tasks ' + whereClause, filterParams),
+  ]);
+  return { taskRows, total: Number(total) };
+}

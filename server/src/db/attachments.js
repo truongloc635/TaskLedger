@@ -59,3 +59,10 @@ export async function attachToSubmission(connection, { attachmentId, submissionI
     attachmentId,
   ]);
 }
+
+/** File đính kèm của một phiên bản bài nộp. enc_meta (tên gốc, kiểu file) vẫn là bản mã. */
+export async function findSubmissionAttachments(submissionId) {
+  return query('SELECT id, sha256, size_bytes, enc_meta FROM attachments WHERE submission_id = ?', [
+    submissionId,
+  ]);
+}

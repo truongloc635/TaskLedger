@@ -34,10 +34,14 @@ export async function insertSubmission(connection, submission) {
   );
 }
 
-/** Mọi phiên bản bài nộp của một nhiệm vụ, cũ trước mới sau (Lãnh đạo xem ở GĐ7). */
-export async function findTaskSubmissions(taskId) {
+/**
+ * Các phiên bản bài nộp ĐÃ ĐƯỢC BLOCKCHAIN XÁC NHẬN (tx_hash có giá trị), cũ trước mới sau.
+ * Bài đã lưu mà Người nộp chưa ký giao dịch thì coi như chưa nộp (BR-09), giống cách xử lý phản hồi.
+ * Vì vậy số phiên bản Lãnh đạo thấy có thể nhảy cóc (v1, v3): v2 đã lưu nhưng không được ký.
+ */
+export async function findConfirmedSubmissions(taskId) {
   return query(
-    'SELECT id, version, submitter_id, enc_content, content_hash, tx_hash, created_at FROM submissions WHERE task_id = ? ORDER BY version',
+    'SELECT id, version, submitter_id, enc_content, content_hash, tx_hash, created_at FROM submissions WHERE task_id = ? AND tx_hash IS NOT NULL ORDER BY version',
     [taskId],
   );
 }

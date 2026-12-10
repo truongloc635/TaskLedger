@@ -953,3 +953,121 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
     { userId: leaderUser.id, notification: { type: 'notify', kind: 'TASK_SUBMIT', taskId: taskBody.id } },
   ]);
 });
+
+// ---------- GĐ7: Lãnh đạo xem bài nộp, kho lưu trữ ----------
+
+const getSubmissions = (user, taskId) =>
+  request(app).get(`/api/v1/tasks/${taskId}/submissions`).set('Cookie', user.cookie);
+const getArchive = (user, queryString = '') =>
+  request(app).get(`/api/v1/archive${queryString}`).set('Cookie', user.cookie);
+
+/** Nhiệm vụ đang làm, Người nộp đã nộp và chain đã xác nhận một phiên bản. */
+async function createTaskWithConfirmedSubmission() {
+  const assigned = await createAssignedTask();
+  await setTaskStatus(assigned.taskBody.id, 'IN_PROGRESS');
+  const { chain_task_id: chainTaskId } = await findTaskRow(assigned.taskBody.id);
+  const attachmentId = await createSubmissionAttachment(assigned.staffUsers[0]);
+  const submission = await postAction(assigned.staffUsers[0], assigned.taskBody.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+    attachmentIds: [attachmentId],
+  });
+  await applyChainEvent(
+    { id: assigned.taskBody.id },
+    buildChainEvent({ action: 'Submit', chainTaskId, dataHash: submission.body.submissionHash }),
+  );
+  return { ...assigned, submission: submission.body, attachmentId, chainTaskId };
+}
+
+test('Lãnh đạo xem bài nộp đã lên chain, kèm file, có ghi SUBMISSION_OPENED', { skip }, async () => {
+  const { leaderUser, taskBody, submission, attachmentId } = await createTaskWithConfirmedSubmission();
+
+  const response = await getSubmissions(leaderUser, taskBody.id);
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.items.length, 1);
+  assert.equal(response.body.items[0].version, 1);
+  assert.equal(response.body.items[0].submissionHash, submission.submissionHash);
+  assert.deepEqual(
+    response.body.items[0].attachments.map(attachment => attachment.id),
+    [attachmentId],
+  );
+  const logRows = await query(
+    "SELECT target FROM access_logs WHERE user_id = ? AND event = 'SUBMISSION_OPENED'",
+    [leaderUser.id],
+  );
+  assert.deepEqual(
+    logRows.map(logRow => logRow.target),
+    [taskBody.id],
+  );
+});
+
+test('Bài nộp chưa ký giao dịch thì Lãnh đạo chưa thấy', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createTaskWithConfirmedSubmission();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS'); // giả sử Lãnh đạo đã cho làm lại
+  await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() }); // v2, chưa ký
+
+  const response = await getSubmissions(leaderUser, taskBody.id);
+
+  assert.deepEqual(
+    response.body.items.map(item => item.version),
+    [1],
+  );
+});
+
+test('Người nộp, thành viên khác, Lãnh đạo khác xem bài nộp: 404', { skip }, async () => {
+  const { staffUsers, taskBody } = await createTaskWithConfirmedSubmission();
+  const otherLeader = await createLeader();
+
+  for (const viewer of [staffUsers[0], staffUsers[1], otherLeader]) {
+    assert.equal((await getSubmissions(viewer, taskBody.id)).status, 404);
+  }
+});
+
+test(
+  'Kho lưu trữ: chỉ nhiệm vụ đã kết thúc của chính mình, lọc theo trạng thái và tháng',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const staffUser = await createTestUser();
+    const taskIds = [];
+    for (let taskNumber = 0; taskNumber < 3; taskNumber++) {
+      const taskBody = buildTaskBody({ staffUsers: [staffUser] });
+      await postTask(leaderUser, taskBody);
+      taskIds.push(taskBody.id);
+    }
+    await setTaskStatus(taskIds[0], 'COMPLETED');
+    await setTaskStatus(taskIds[1], 'CANCELLED');
+    await setTaskStatus(taskIds[2], 'IN_PROGRESS'); // chưa kết thúc: không nằm trong kho
+    await query("UPDATE tasks SET closed_at = '2026-01-15 10:00:00' WHERE id = ?", [taskIds[1]]);
+    const currentMonth = new Date().toISOString().slice(0, 7);
+
+    const allArchived = await getArchive(leaderUser);
+    const completedOnly = await getArchive(leaderUser, '?status=COMPLETED');
+    const january = await getArchive(leaderUser, '?month=2026-01');
+    const thisMonth = await getArchive(leaderUser, `?month=${currentMonth}`);
+
+    assert.deepEqual(allArchived.body.items.map(item => item.id).sort(), [taskIds[0], taskIds[1]].sort());
+    assert.deepEqual(
+      completedOnly.body.items.map(item => item.id),
+      [taskIds[0]],
+    );
+    assert.deepEqual(
+      january.body.items.map(item => item.id),
+      [taskIds[1]],
+    );
+    assert.deepEqual(
+      thisMonth.body.items.map(item => item.id),
+      [taskIds[0]],
+    );
+    assert.equal((await getArchive(await createLeader())).body.total, 0); // Lãnh đạo khác: kho trống
+  },
+);
+
+test('Kho lưu trữ: Nhân viên 403, tham số sai 400', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser();
+
+  assert.equal((await getArchive(staffUser)).status, 403);
+  assert.equal((await getArchive(leaderUser, '?month=2026-13')).status, 400);
+  assert.equal((await getArchive(leaderUser, '?status=IN_PROGRESS')).status, 400);
+});

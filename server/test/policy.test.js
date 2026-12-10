@@ -8,6 +8,7 @@ import {
   canActOnTask,
   isActorFor,
   isAllowedInStatus,
+  canViewSubmissions,
 } from '../src/policy.js';
 
 const leaderA = { id: 'leader-a', role: 'LEADER', clearance: 3 };
@@ -113,4 +114,13 @@ test('Thành viên mất quyền xem (bị hạ cấp mật) thì cũng mất qu
 
 test('Hành động không có trong bảng thì luôn bị từ chối', () => {
   assert.equal(canActOnTask(leaderA, buildTask(), 'xoaNhiemVu'), false);
+});
+
+// ---------- GĐ7: ai được xem bài nộp ----------
+
+test('Bài nộp: chỉ Lãnh đạo của nhiệm vụ; Người nộp, thành viên khác, Lãnh đạo khác đều không', () => {
+  assert.equal(canViewSubmissions(leaderA, buildTask()), true);
+  for (const viewer of [staffInTask, otherMember, leaderB, admin]) {
+    assert.equal(canViewSubmissions(viewer, buildTask()), false, viewer.id);
+  }
 });

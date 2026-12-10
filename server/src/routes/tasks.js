@@ -19,6 +19,7 @@
 //   - Thêm GET /tasks có danh sách và phân trang; nhiệm vụ đã kết thúc thì Nhân viên chỉ thấy bản tóm tắt.
 //   - Mở chi tiết nhiệm vụ thì ghi nhật ký TASK_OPENED.
 // GĐ5: các hành động phản hồi, nộp bài, làm lại, lấy dấu vân tay chat nằm ở routes/taskActions.js.
+// GĐ7: Lãnh đạo xem các phiên bản bài nộp (GET /tasks/:id/submissions); kho lưu trữ ở routes/archive.js.
 import { Router } from 'express';
 import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
@@ -33,7 +34,9 @@ import {
 } from '../db/tasks.js';
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
 import { findTaskMemberCandidate } from '../db/users.js';
-import { seesOnlyClosedSummary } from '../policy.js';
+import { seesOnlyClosedSummary, canViewSubmissions } from '../policy.js';
+import { findConfirmedSubmissions } from '../db/submissions.js';
+import { findSubmissionAttachments } from '../db/attachments.js';
 import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
 import { taskActionsRouter } from './taskActions.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
@@ -312,6 +315,51 @@ tasksRouter.get(
         createdAt: feedbackRow.created_at,
       })),
     });
+  }),
+);
+
+// ---------- GET /tasks/:id/submissions: Lãnh đạo xem mọi phiên bản bài nộp (M05-R08) ----------
+tasksRouter.get(
+  '/:id/submissions',
+  asyncHandler(async (req, res) => {
+    const viewer = req.user;
+    const task = await loadVisibleTask(viewer, req.params.id);
+
+    // Thành viên (kể cả Người nộp) cũng nhận 404 như người ngoài: số phiên bản và thời điểm nộp là
+    // thông tin chỉ dành cho Lãnh đạo (xem canViewSubmissions trong policy.js).
+    if (!canViewSubmissions(viewer, task)) {
+      throw httpError(404, 'NOT_FOUND', 'Không tìm thấy.');
+    }
+
+    // Ghi nhật ký TRƯỚC khi trả dữ liệu, giống TASK_OPENED: mở bài nộp là thao tác nhạy cảm, phải để
+    // lại dấu vết ai mở, lúc nào.
+    await logAccess(
+      'SUBMISSION_OPENED',
+      { userId: viewer.id, username: viewer.username, targetId: task.id },
+      req,
+    );
+
+    const submissionRows = await findConfirmedSubmissions(task.id);
+    const items = [];
+    for (const submissionRow of submissionRows) {
+      const attachmentRows = await findSubmissionAttachments(submissionRow.id);
+      items.push({
+        id: submissionRow.id,
+        version: submissionRow.version,
+        encContent: submissionRow.enc_content, // bản mã ECIES, chỉ khóa bí mật của Lãnh đạo mở được
+        submissionHash: submissionRow.content_hash,
+        txHash: submissionRow.tx_hash, // để Lãnh đạo tự đối chiếu trên blockchain (US-22)
+        createdAt: submissionRow.created_at,
+        attachments: attachmentRows.map(attachmentRow => ({
+          id: attachmentRow.id,
+          sha256: attachmentRow.sha256,
+          sizeBytes: attachmentRow.size_bytes,
+          encMeta: attachmentRow.enc_meta,
+        })),
+      });
+    }
+
+    res.json({ items });
   }),
 );
 
