@@ -171,3 +171,31 @@ export async function findOpenTasksAbove(userId, level) {
     [userId, userId, level],
   );
 }
+
+// ---------- Dùng trong transaction của các hành động (GĐ5) ----------
+
+/**
+ * Khóa dòng nhiệm vụ tới hết transaction (SELECT ... FOR UPDATE) và trả về trạng thái MỚI NHẤT.
+ * Vì sao phải đọc lại trong transaction dù đã đọc lúc kiểm quyền: giữa lúc kiểm và lúc ghi, một
+ * request khác có thể đã đổi trạng thái (ví dụ bài vừa được nộp). Kiểm theo dữ liệu đã khóa thì
+ * không ai chen vào giữa được.
+ */
+export async function lockTaskRow(connection, taskId) {
+  const [taskRows] = await connection.execute(
+    'SELECT id, status, chain_task_id FROM tasks WHERE id = ? FOR UPDATE',
+    [taskId],
+  );
+  return taskRows[0] || null;
+}
+
+/**
+ * Lưu một phản hồi "không thực hiện được" (T3). tx_hash để trống: sẽ được điền khi blockchain xác
+ * nhận giao dịch reportCannotDo (GĐ6).
+ */
+export async function insertFeedback({ taskId, userId, encReason, reasonHash }) {
+  const result = await query(
+    'INSERT INTO task_feedbacks (task_id, user_id, enc_reason, reason_hash) VALUES (?, ?, ?, ?)',
+    [taskId, userId, JSON.stringify(encReason), reasonHash],
+  );
+  return result.insertId;
+}

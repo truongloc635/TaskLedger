@@ -4,6 +4,7 @@
 //   1. Lãnh đạo upload file trước (POST /attachments, GĐ8). Lúc này task_id = NULL: file "chưa
 //      thuộc nhiệm vụ nào".
 //   2. Lãnh đạo tạo nhiệm vụ, gửi kèm attachmentIds. Server gắn task_id cho các file đó.
+// File của bài nộp cũng vậy, chỉ khác là gắn submission_id (khi Người nộp gửi bài, GĐ5).
 // Hàm ở đây phục vụ bước 2.
 import { query } from './pool.js';
 
@@ -35,4 +36,26 @@ export async function attachToTask(connection, { attachmentId, taskId }) {
 
 export async function findTaskAttachments(taskId) {
   return query('SELECT id, sha256, size_bytes, enc_meta FROM attachments WHERE task_id = ?', [taskId]);
+}
+
+/**
+ * Giống lockUnusedTaskFormAttachment nhưng cho file của BÀI NỘP: purpose = 'SUBMISSION', chủ file là
+ * Người nộp, và file chưa thuộc bài nộp nào (submission_id IS NULL). Một file không thể vừa nằm
+ * trong bài v1 vừa nằm trong bài v2: mỗi phiên bản giữ nguyên bộ file của riêng nó (BR-05).
+ */
+export async function lockUnusedSubmissionAttachment(connection, { attachmentId, ownerId }) {
+  const [attachmentRows] = await connection.execute(
+    `SELECT id, sha256 FROM attachments
+     WHERE id = ? AND owner_id = ? AND purpose = 'SUBMISSION' AND submission_id IS NULL
+     FOR UPDATE`,
+    [attachmentId, ownerId],
+  );
+  return attachmentRows[0] || null;
+}
+
+export async function attachToSubmission(connection, { attachmentId, submissionId }) {
+  await connection.execute('UPDATE attachments SET submission_id = ? WHERE id = ?', [
+    submissionId,
+    attachmentId,
+  ]);
 }

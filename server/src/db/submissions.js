@@ -1,0 +1,43 @@
+// Truy vấn bảng submissions: các phiên bản bài nộp (gói M05-R01, R07, BR-05).
+//
+// Nguyên tắc BR-05: mỗi lần nộp là một dòng MỚI với version tăng dần (v1, v2, ...). File này CHỈ có
+// INSERT và SELECT, cố ý không có hàm UPDATE hay DELETE nội dung bài nộp: bản cũ không bao giờ bị
+// ghi đè. Muốn biết Người nộp đã sửa gì giữa v1 và v2, Lãnh đạo luôn còn đủ cả hai.
+// Database chặn thêm một lớp nữa: UNIQUE (task_id, version) trong 01_schema.sql.
+import { query } from './pool.js';
+
+/**
+ * Số phiên bản tiếp theo của bài nộp: lớn nhất hiện có + 1 (chưa có bài nào thì là 1).
+ * Phải gọi SAU KHI đã khóa dòng nhiệm vụ bằng FOR UPDATE (lockTaskRow), trong cùng transaction.
+ * Nếu không khóa: hai lần nộp gửi cùng lúc cùng đọc "lớn nhất là 2", cùng định ghi v3. Có khóa thì
+ * lần sau phải chờ lần trước ghi xong v3, rồi mới đọc ra 3 và ghi v4.
+ */
+export async function findNextSubmissionVersion(connection, taskId) {
+  const [versionRows] = await connection.execute(
+    'SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM submissions WHERE task_id = ?',
+    [taskId],
+  );
+  return Number(versionRows[0].next_version);
+}
+
+export async function insertSubmission(connection, submission) {
+  await connection.execute(
+    'INSERT INTO submissions (id, task_id, version, submitter_id, enc_content, content_hash) VALUES (?, ?, ?, ?, ?, ?)',
+    [
+      submission.id,
+      submission.taskId,
+      submission.version,
+      submission.submitterId,
+      JSON.stringify(submission.encContent),
+      submission.contentHash,
+    ],
+  );
+}
+
+/** Mọi phiên bản bài nộp của một nhiệm vụ, cũ trước mới sau (Lãnh đạo xem ở GĐ7). */
+export async function findTaskSubmissions(taskId) {
+  return query(
+    'SELECT id, version, submitter_id, enc_content, content_hash, tx_hash, created_at FROM submissions WHERE task_id = ? ORDER BY version',
+    [taskId],
+  );
+}

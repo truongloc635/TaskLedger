@@ -9,9 +9,13 @@
 //   M04  syncMember(userId)     → đồng bộ vai trò, cấp mật, trạng thái lên contract (setMember)
 //                                 nếu người này đã liên kết ví.
 //   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này.
+//   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
+//        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
+//        32 byte 0. M05 gọi trước khi Lãnh đạo Hoàn thành hoặc Hủy nhiệm vụ.
 //
 // Route gọi qua object này (integrations.syncMember(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
+import { ZERO_HASH } from '@taskledger/shared';
 import { findOpenTasksAbove } from '../db/tasks.js';
 
 export const integrations = {
@@ -21,5 +25,8 @@ export const integrations = {
   },
   async disconnectUser(_userId) {
     // TODO M08
+  },
+  async computeChatDigest(_taskId) {
+    return { chatDigest: ZERO_HASH, chatCount: 0 }; // TODO M08: hàm giả coi như chưa có tin nhắn nào
   },
 };

@@ -50,3 +50,32 @@ export function computeFormHash({
   };
   return sha256Hex(canonicalJson(hashInput));
 }
+
+/**
+ * reasonHash = SHA-256 của chuỗi ct NỐI VỚI iv (mục 8), dùng cho lý do "không thực hiện được" (T3)
+ * và lý do yêu cầu làm lại (T5).
+ * Vì sao băm cả iv: cùng một nội dung mã hóa với iv khác nhau cho ra ct khác nhau. Băm cả hai thì
+ * hash xác định DUY NHẤT một bản mã; đổi iv hay đổi ct đều làm hash đổi.
+ */
+export function computeReasonHash({ ct, iv }) {
+  return sha256Hex(ct + iv);
+}
+
+/**
+ * submissionHash = SHA-256 của JSON chuẩn:
+ *   { v: 1, chainTaskId, version, encContent, attachments: sha256 đã sắp xếp }
+ *
+ * Vì sao có chainTaskId và version trong hash: nếu chỉ băm nội dung, người nộp có thể nộp lại Y HỆT
+ * bài v1 làm bài v3, hay đem bài của nhiệm vụ này nộp cho nhiệm vụ khác, mà hash vẫn trùng. Gắn mã
+ * nhiệm vụ và số phiên bản vào hash thì mỗi lần nộp có một dấu vân tay riêng, không thể dùng lại.
+ */
+export function computeSubmissionHash({ chainTaskId, version, encContent, attachmentHashes }) {
+  const hashInput = {
+    v: 1,
+    chainTaskId,
+    version,
+    encContent,
+    attachments: sortedCopy(attachmentHashes.map(hash => hash.toLowerCase())),
+  };
+  return sha256Hex(canonicalJson(hashInput));
+}

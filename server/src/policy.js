@@ -53,3 +53,48 @@ export function canViewTask(user, task) {
 export function seesOnlyClosedSummary(user, task) {
   return user.role === ROLE.STAFF && isClosed(task.status);
 }
+
+// ---------- Ai được LÀM gì, ở trạng thái nào (M05-R02, bảng T2 đến T7) ----------
+//
+// Viết thành BẢNG thay vì một chuỗi if/else: mỗi dòng ứng với đúng một dòng của bảng chuyển trạng
+// thái trong tài liệu thiết kế, nên so với tài liệu là thấy ngay đúng hay sai. Thêm hành động mới
+// chỉ cần thêm một dòng.
+//
+//   actor          ai được làm: 'submitter' (người nộp), 'member' (thành viên bất kỳ), 'leader'
+//   fromStatuses   trạng thái hiện tại cho phép làm hành động này
+//
+// T1 (tạo nhiệm vụ) không có ở đây: lúc đó chưa có nhiệm vụ để kiểm, POST /tasks đã kiểm riêng.
+export const TASK_ACTION_RULES = Object.freeze({
+  accept: { actor: 'submitter', fromStatuses: [TASK_STATUS.ASSIGNED] }, // T2 nhận việc
+  feedback: { actor: 'member', fromStatuses: [TASK_STATUS.ASSIGNED, TASK_STATUS.IN_PROGRESS] }, // T3
+  submit: { actor: 'submitter', fromStatuses: [TASK_STATUS.IN_PROGRESS] }, // T4 nộp bài
+  rework: { actor: 'leader', fromStatuses: [TASK_STATUS.SUBMITTED] }, // T5 yêu cầu làm lại
+  complete: { actor: 'leader', fromStatuses: [TASK_STATUS.SUBMITTED] }, // T6 hoàn thành
+  cancel: {
+    actor: 'leader',
+    fromStatuses: [TASK_STATUS.ASSIGNED, TASK_STATUS.IN_PROGRESS, TASK_STATUS.SUBMITTED], // T7 hủy
+  },
+});
+
+/** Người dùng có đúng VAI trong nhiệm vụ để làm hành động này không (chưa xét trạng thái). */
+export function isActorFor(user, task, action) {
+  const rule = TASK_ACTION_RULES[action];
+  if (!rule || !canViewTask(user, task)) return false;
+
+  if (rule.actor === 'leader') return isLeaderOfTask(user, task);
+  if (rule.actor === 'submitter') return isMemberOfTask(user, task) && task.submitter_id === user.id;
+  return isMemberOfTask(user, task); // 'member'
+}
+
+/** Trạng thái hiện tại của nhiệm vụ có cho phép hành động này không. */
+export function isAllowedInStatus(task, action) {
+  return TASK_ACTION_RULES[action]?.fromStatuses.includes(task.status) ?? false;
+}
+
+/**
+ * Được làm hành động này không = đúng vai VÀ đúng trạng thái. Tách được hai ý trên để route báo lỗi
+ * rõ ràng ("bạn không phải người nộp" khác với "nhiệm vụ đã nộp rồi"), còn M04, M08 chỉ cần hỏi gộp.
+ */
+export function canActOnTask(user, task, action) {
+  return isActorFor(user, task, action) && isAllowedInStatus(task, action);
+}

@@ -13,20 +13,19 @@
 // ===== Tiến độ theo giai đoạn =====
 // GĐ1: bản thô, tạo và xem được nhiệm vụ.
 // GĐ2: tách SQL sang db/, kiểm tra body bằng zod, transaction, server tự tính formHash.
-// GĐ3 (bản này) đã vá lỗ hổng IDOR:
+// GĐ3: vá lỗ hổng IDOR:
 //   - Mọi quyền xem đi qua policy.js. Không có quyền thì trả 404 y như nhiệm vụ không tồn tại.
 //   - Chỉ trả keyWrap của chính người gọi.
 //   - Thêm GET /tasks có danh sách và phân trang; nhiệm vụ đã kết thúc thì Nhân viên chỉ thấy bản tóm tắt.
 //   - Mở chi tiết nhiệm vụ thì ghi nhật ký TASK_OPENED.
+// GĐ5: các hành động phản hồi, nộp bài, làm lại, lấy dấu vân tay chat nằm ở routes/taskActions.js.
 import { Router } from 'express';
-import { ROLE, TASK_STATUS, computeFormHash, isUuidV4 } from '@taskledger/shared';
+import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
 import { withTransaction } from '../db/pool.js';
 import {
   insertTask,
   insertTaskMember,
-  findTaskForPolicy,
-  findMemberKeyWrap,
   findTaskFeedbacks,
   listTasksForLeader,
   listTasksForStaff,
@@ -34,7 +33,9 @@ import {
 } from '../db/tasks.js';
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
 import { findTaskMemberCandidate } from '../db/users.js';
-import { canViewTask, seesOnlyClosedSummary } from '../policy.js';
+import { seesOnlyClosedSummary } from '../policy.js';
+import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
+import { taskActionsRouter } from './taskActions.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
@@ -79,36 +80,6 @@ function toClosedSummaryResponse(taskRow) {
     status: taskRow.status,
     closedAt: taskRow.closed_at,
   };
-}
-
-/**
- * Lỗi trả về khi KHÔNG ĐƯỢC XEM nhiệm vụ, và cũng chính là lỗi khi nhiệm vụ KHÔNG TỒN TẠI.
- *
- * Vì sao trả 404 mà không trả 403 "Không có quyền" (M05-R02): nếu trả 403, kẻ dò thử từng id sẽ
- * phân biệt được "id này có nhiệm vụ, chỉ là tôi không được xem" (403) với "id này trống" (404).
- * Như vậy là đã lộ thông tin: có một nhiệm vụ mật tồn tại, được tạo lúc nào... Trả CÙNG một lỗi cho
- * cả hai trường hợp thì từ bên ngoài không phân biệt được.
- */
-const taskNotFound = () => httpError(404, 'NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
-
-/**
- * Lấy nhiệm vụ mà người gọi ĐƯỢC XEM; không được xem hoặc không tồn tại thì ném 404.
- * Các API làm việc trên một nhiệm vụ cụ thể (xem, phản hồi, nộp bài ở GĐ5...) đều bắt đầu bằng hàm
- * này, nên không API nào quên được bước kiểm quyền.
- */
-async function loadVisibleTask(user, taskId) {
-  // id sai định dạng thì chắc chắn không có nhiệm vụ: trả 404 luôn, khỏi hỏi database.
-  if (!isUuidV4(taskId)) throw taskNotFound();
-
-  const task = await findTaskForPolicy(taskId);
-  if (!task || !canViewTask(user, task)) throw taskNotFound();
-  return task;
-}
-
-/** Khóa nhiệm vụ đã bọc cho chính người gọi: Lãnh đạo lấy ở bảng tasks, Nhân viên ở task_members. */
-async function findCallerKeyWrap(user, task) {
-  if (user.role === ROLE.LEADER) return task.leader_key_wrap;
-  return findMemberKeyWrap(task.id, user.id);
 }
 
 const nowInSeconds = () => Math.floor(Date.now() / 1000);
@@ -343,3 +314,7 @@ tasksRouter.get(
     });
   }),
 );
+
+// Các API hành động trên một nhiệm vụ (/tasks/:id/feedback, /submissions, /rework, /chat-digest).
+// Đặt ở file riêng cho dễ đọc; vẫn nằm dưới /api/v1/tasks và vẫn qua requireAuth ở đầu file này.
+tasksRouter.use(taskActionsRouter);

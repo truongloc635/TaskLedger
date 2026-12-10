@@ -2,7 +2,13 @@
 // Mỗi test là một dòng trong bảng quyền R-ACL-01, R-ACL-02, R-ACL-06, BR-07.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canViewTask, seesOnlyClosedSummary } from '../src/policy.js';
+import {
+  canViewTask,
+  seesOnlyClosedSummary,
+  canActOnTask,
+  isActorFor,
+  isAllowedInStatus,
+} from '../src/policy.js';
 
 const leaderA = { id: 'leader-a', role: 'LEADER', clearance: 3 };
 const leaderB = { id: 'leader-b', role: 'LEADER', clearance: 3 };
@@ -14,9 +20,10 @@ const staffOutsideTask = { id: 'staff-9', role: 'STAFF', clearance: 3 };
 const buildTask = (overrides = {}) => ({
   id: 'task-1',
   leader_id: 'leader-a',
+  submitter_id: 'staff-1',
   classification: 2,
   status: 'IN_PROGRESS',
-  memberIds: ['staff-1'],
+  memberIds: ['staff-1', 'staff-2'],
   ...overrides,
 });
 
@@ -57,4 +64,53 @@ test('Nhiệm vụ đã kết thúc: Nhân viên chỉ thấy bản tóm tắt, 
     assert.equal(seesOnlyClosedSummary(leaderA, closedTask), false, closedStatus);
   }
   assert.equal(seesOnlyClosedSummary(staffInTask, buildTask({ status: 'SUBMITTED' })), false);
+});
+
+// ---------- GĐ5: ai được làm gì, ở trạng thái nào (bảng T2 đến T7) ----------
+
+const otherMember = { id: 'staff-2', role: 'STAFF', clearance: 2 };
+
+test('T4 nộp bài: chỉ Người nộp, chỉ khi IN_PROGRESS', () => {
+  assert.equal(canActOnTask(staffInTask, buildTask({ status: 'IN_PROGRESS' }), 'submit'), true);
+  assert.equal(isActorFor(otherMember, buildTask(), 'submit'), false); // thành viên nhưng không phải Người nộp
+  assert.equal(isActorFor(leaderA, buildTask(), 'submit'), false); // Lãnh đạo không nộp hộ
+  for (const status of ['ASSIGNED', 'SUBMITTED', 'COMPLETED', 'CANCELLED']) {
+    assert.equal(isAllowedInStatus(buildTask({ status }), 'submit'), false, status);
+  }
+});
+
+test('T3 báo không làm được: thành viên bất kỳ, khi ASSIGNED hoặc IN_PROGRESS', () => {
+  for (const status of ['ASSIGNED', 'IN_PROGRESS']) {
+    assert.equal(canActOnTask(otherMember, buildTask({ status }), 'feedback'), true, status);
+  }
+  assert.equal(canActOnTask(otherMember, buildTask({ status: 'SUBMITTED' }), 'feedback'), false);
+  assert.equal(isActorFor(leaderA, buildTask(), 'feedback'), false);
+});
+
+test('T5, T6, T7: chỉ Lãnh đạo của nhiệm vụ, đúng trạng thái', () => {
+  const submittedTask = buildTask({ status: 'SUBMITTED' });
+  for (const action of ['rework', 'complete', 'cancel']) {
+    assert.equal(canActOnTask(leaderA, submittedTask, action), true, action);
+    assert.equal(canActOnTask(leaderB, submittedTask, action), false, action); // Lãnh đạo khác
+    assert.equal(canActOnTask(staffInTask, submittedTask, action), false, action);
+  }
+  assert.equal(canActOnTask(leaderA, buildTask({ status: 'IN_PROGRESS' }), 'complete'), false);
+  assert.equal(canActOnTask(leaderA, buildTask({ status: 'IN_PROGRESS' }), 'cancel'), true);
+});
+
+test('Nhiệm vụ đã kết thúc thì không ai làm được gì nữa (BR-08)', () => {
+  for (const status of ['COMPLETED', 'CANCELLED']) {
+    for (const action of ['accept', 'feedback', 'submit', 'rework', 'complete', 'cancel']) {
+      assert.equal(isAllowedInStatus(buildTask({ status }), action), false, `${status} ${action}`);
+    }
+  }
+});
+
+test('Thành viên mất quyền xem (bị hạ cấp mật) thì cũng mất quyền hành động', () => {
+  const demotedSubmitter = { ...staffInTask, clearance: 1 };
+  assert.equal(canActOnTask(demotedSubmitter, buildTask({ status: 'IN_PROGRESS' }), 'submit'), false);
+});
+
+test('Hành động không có trong bảng thì luôn bị từ chối', () => {
+  assert.equal(canActOnTask(leaderA, buildTask(), 'xoaNhiemVu'), false);
 });

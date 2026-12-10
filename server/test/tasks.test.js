@@ -4,7 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import request from 'supertest';
-import { computeFormHash } from '@taskledger/shared';
+import { computeFormHash, computeReasonHash } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
@@ -347,9 +347,15 @@ test('Gửi trùng id nhiệm vụ: 409', { skip }, async () => {
  * Giả lập blockchain đã xác nhận giao dịch: đổi trạng thái thẳng trong database.
  * GĐ6 mới có applyChainEvent làm việc này đúng cách; test GĐ3 chỉ cần nhiệm vụ ở trạng thái mong muốn.
  */
+let fakeChainTaskId = Math.floor(Math.random() * 1_000_000_000); // tránh trùng giữa các lần chạy
+
 async function setTaskStatus(taskId, status) {
   const closedAt = ['COMPLETED', 'CANCELLED'].includes(status) ? new Date() : null;
-  await query('UPDATE tasks SET status = ?, closed_at = ? WHERE id = ?', [status, closedAt, taskId]);
+  // Đã qua PENDING_CHAIN tức là contract đã cấp số nhiệm vụ: gán một số giả nếu chưa có.
+  await query(
+    'UPDATE tasks SET status = ?, closed_at = ?, chain_task_id = COALESCE(chain_task_id, ?) WHERE id = ?',
+    [status, closedAt, fakeChainTaskId++, taskId],
+  );
 }
 
 /** Lãnh đạo tạo một nhiệm vụ cấp mật 2, đã được chain xác nhận (ASSIGNED). */
@@ -591,4 +597,149 @@ test('Nối với M02: Quản trị viên hạ cấp mật thành viên đang l�
 
   await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
   assert.equal((await demote()).status, 200);
+});
+
+// ---------- GĐ5: phản hồi, nộp bài, làm lại, dấu vân tay chat ----------
+
+/** Bài nộp mã hóa ECIES bằng khóa công khai của Lãnh đạo: có thêm ephPub. */
+const fakeEciesCiphertext = (plainBytes = 300) => ({
+  ...fakeCiphertext(plainBytes),
+  ephPub: fakeEphemeralPublicKey(),
+});
+
+const postAction = (user, taskId, action, body) =>
+  request(app).post(`/api/v1/tasks/${taskId}/${action}`).set('Cookie', user.cookie).send(body);
+const getChatDigest = (user, taskId) =>
+  request(app).get(`/api/v1/tasks/${taskId}/chat-digest`).set('Cookie', user.cookie);
+
+async function findTaskStatus(taskId) {
+  const [taskRow] = await query('SELECT status FROM tasks WHERE id = ?', [taskId]);
+  return taskRow.status;
+}
+
+/** Tạo file đính kèm loại SUBMISSION của một người (GĐ8 mới có API upload thật). */
+async function createSubmissionAttachment(ownerUser) {
+  const attachmentId = randomUUID();
+  await query(
+    "INSERT INTO attachments (id, owner_id, purpose, storage_key, enc_meta, size_bytes, sha256) VALUES (?, ?, 'SUBMISSION', ?, ?, 100, ?)",
+    [
+      attachmentId,
+      ownerUser.id,
+      randomBytes(32).toString('hex'),
+      JSON.stringify(fakeCiphertext()),
+      '0x' + randomBytes(32).toString('hex'),
+    ],
+  );
+  return attachmentId;
+}
+
+test('T3: thành viên báo không làm được, lưu bản mã, trạng thái KHÔNG đổi', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const encReason = fakeCiphertext(100);
+
+  const response = await postAction(staffUsers[1], taskBody.id, 'feedback', { encReason });
+
+  assert.equal(response.status, 201);
+  assert.equal(response.body.reasonHash, await computeReasonHash(encReason));
+  assert.equal(response.body.contractCall.method, 'reportCannotDo');
+  assert.equal(response.body.contractCall.args[1], response.body.reasonHash);
+  assert.equal(await findTaskStatus(taskBody.id), 'ASSIGNED'); // chờ blockchain (GĐ6)
+});
+
+test('T4: Người nộp nộp 2 lần ra v1, v2; bản cũ còn nguyên; trạng thái chưa đổi', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  const submitter = staffUsers[0];
+  const firstContent = fakeEciesCiphertext();
+
+  const firstResponse = await postAction(submitter, taskBody.id, 'submissions', { encContent: firstContent });
+  const secondResponse = await postAction(submitter, taskBody.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+  });
+
+  assert.equal(firstResponse.status, 201);
+  assert.equal(firstResponse.body.version, 1);
+  assert.equal(secondResponse.body.version, 2);
+  assert.notEqual(firstResponse.body.submissionHash, secondResponse.body.submissionHash);
+  assert.equal(firstResponse.body.contractCall.method, 'submit');
+  const savedRows = await query(
+    'SELECT version, enc_content FROM submissions WHERE task_id = ? ORDER BY version',
+    [taskBody.id],
+  );
+  assert.deepEqual(
+    savedRows.map(savedRow => savedRow.version),
+    [1, 2],
+  );
+  assert.deepEqual(savedRows[0].enc_content, firstContent); // v1 không bị ghi đè (BR-05)
+  assert.equal(await findTaskStatus(taskBody.id), 'IN_PROGRESS');
+});
+
+test('T4: thành viên khác nộp 403; nộp khi chưa nhận việc 409; người ngoài 404', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask(); // đang ASSIGNED
+  const outsider = await createTestUser({ clearance: 3 });
+  const body = { encContent: fakeEciesCiphertext() };
+
+  assert.equal((await postAction(staffUsers[0], taskBody.id, 'submissions', body)).status, 409);
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  assert.equal((await postAction(staffUsers[1], taskBody.id, 'submissions', body)).status, 403);
+  assert.equal((await postAction(outsider, taskBody.id, 'submissions', body)).status, 404);
+});
+
+test('T4: file đính kèm của người khác làm hỏng bài nộp thì không lưu gì', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  const ownAttachmentId = await createSubmissionAttachment(staffUsers[0]);
+  const othersAttachmentId = await createSubmissionAttachment(staffUsers[1]);
+
+  const response = await postAction(staffUsers[0], taskBody.id, 'submissions', {
+    encContent: fakeEciesCiphertext(),
+    attachmentIds: [ownAttachmentId, othersAttachmentId],
+  });
+
+  assert.equal(response.body.error.code, 'INVALID_ATTACHMENT');
+  assert.equal((await query('SELECT id FROM submissions WHERE task_id = ?', [taskBody.id])).length, 0);
+  const [ownAttachment] = await query('SELECT submission_id FROM attachments WHERE id = ?', [
+    ownAttachmentId,
+  ]);
+  assert.equal(ownAttachment.submission_id, null); // rollback trả file về như cũ
+});
+
+test('T5: Lãnh đạo yêu cầu làm lại khi đã nộp; Nhân viên thì 403', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'SUBMITTED');
+  const body = { encReason: fakeCiphertext(50) };
+
+  const leaderResponse = await postAction(leaderUser, taskBody.id, 'rework', body);
+  const staffResponse = await postAction(staffUsers[0], taskBody.id, 'rework', body);
+
+  assert.equal(leaderResponse.status, 200);
+  assert.equal(leaderResponse.body.contractCall.method, 'requestRework');
+  assert.equal(staffResponse.status, 403);
+  assert.equal(await findTaskStatus(taskBody.id), 'SUBMITTED');
+});
+
+test('chat-digest: chưa nộp thì chỉ Hủy được; đã nộp thì Hoàn thành hoặc Hủy', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+
+  const inProgressResponse = await getChatDigest(leaderUser, taskBody.id);
+  await setTaskStatus(taskBody.id, 'SUBMITTED');
+  const submittedResponse = await getChatDigest(leaderUser, taskBody.id);
+
+  assert.equal(inProgressResponse.status, 200);
+  assert.equal(inProgressResponse.body.contractCalls.complete, null);
+  assert.equal(inProgressResponse.body.contractCalls.cancel.method, 'cancel');
+  assert.equal(submittedResponse.body.contractCalls.complete.method, 'complete');
+  assert.equal((await getChatDigest(staffUsers[0], taskBody.id)).status, 403);
+});
+
+test('Nhiệm vụ đã kết thúc: mọi hành động đều bị từ chối (BR-08)', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'COMPLETED');
+
+  assert.equal(
+    (await postAction(staffUsers[0], taskBody.id, 'feedback', { encReason: fakeCiphertext() })).status,
+    409,
+  );
+  assert.equal((await getChatDigest(leaderUser, taskBody.id)).status, 409);
 });

@@ -110,3 +110,38 @@ export const listTasksQuerySchema = z
     page: z.coerce.number().int().min(1).max(10_000).default(1),
   })
   .strict();
+
+// ---------- Các hành động trên nhiệm vụ (GĐ5, M05-R07) ----------
+
+export const MAX_REASON_BYTES = 2 * 1024; // lý do "không làm được", lý do làm lại: tối đa 2 KB
+// Bài nộp: tối đa 32 KB. Giới hạn chung của express.json là 64 KB, và base64 làm dữ liệu dài thêm
+// khoảng 1/3, nên 32 KB dữ liệu thật vẫn lọt vừa. Nội dung lớn hơn thì đính kèm file (GĐ8).
+export const MAX_SUBMISSION_BYTES = 32 * 1024;
+
+/**
+ * Bản mã ECIES { ct, iv, ephPub }: mã hóa bằng khóa CÔNG KHAI của Lãnh đạo. Bài nộp dùng loại này,
+ * không dùng khóa nhiệm vụ như tiêu đề, mô tả. Hệ quả (R-ACL-05): chỉ Lãnh đạo giải mã được bài nộp;
+ * các thành viên khác cùng nhiệm vụ, dù có khóa nhiệm vụ, cũng không đọc được.
+ */
+const eciesCiphertextSchema = maxPlainBytes =>
+  z
+    .object({
+      ct: base64OfSize(16, maxPlainBytes + 16),
+      iv: base64OfSize(12, 12),
+      ephPub: publicKeySchema,
+    })
+    .strict();
+
+/** POST /tasks/:id/feedback (T3) và POST /tasks/:id/rework (T5): lý do mã hóa bằng khóa nhiệm vụ. */
+export const reasonSchema = z.object({ encReason: ciphertextSchema(MAX_REASON_BYTES) }).strict();
+
+/** POST /tasks/:id/submissions (T4). */
+export const submissionSchema = z
+  .object({
+    encContent: eciesCiphertextSchema(MAX_SUBMISSION_BYTES),
+    attachmentIds: z.array(uuidV4).max(MAX_ATTACHMENTS_PER_FORM).default([]),
+  })
+  .strict()
+  .refine(body => new Set(body.attachmentIds).size === body.attachmentIds.length, {
+    message: 'File đính kèm bị lặp',
+  });

@@ -1,7 +1,7 @@
 // Kiểm thử cách tính formHash (mục 8). Không cần database: chạy được ở mọi máy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeFormHash } from '../src/taskHashes.js';
+import { computeFormHash, computeReasonHash, computeSubmissionHash } from '../src/taskHashes.js';
 import { canonicalJson } from '../src/canonicalJson.js';
 import { sha256Hex } from '../src/hash.js';
 
@@ -50,4 +50,25 @@ test('không sửa mảng gốc của người gọi', async () => {
 
 test('canonicalJson dùng chung: object khác thứ tự khóa cho cùng chuỗi', () => {
   assert.equal(canonicalJson({ ct: 1, iv: 2 }), canonicalJson({ iv: 2, ct: 1 }));
+});
+
+test('reasonHash = SHA-256 của ct nối iv', async () => {
+  assert.equal(await computeReasonHash({ ct: 'Y3Q=', iv: 'aXY=' }), await sha256Hex('Y3Q=aXY='));
+});
+
+test('submissionHash đúng công thức, và khác nhau khi chỉ đổi số phiên bản', async () => {
+  const submission = {
+    chainTaskId: 7,
+    version: 1,
+    encContent: { ct: 'Y3Q=', iv: 'aXY=', ephPub: { kty: 'EC' } },
+    attachmentHashes: ['0x02', '0x01'],
+  };
+  const expectedJson =
+    '{"attachments":["0x01","0x02"],"chainTaskId":7,' +
+    '"encContent":{"ct":"Y3Q=","ephPub":{"kty":"EC"},"iv":"aXY="},"v":1,"version":1}';
+  assert.equal(await computeSubmissionHash(submission), await sha256Hex(expectedJson));
+  assert.notEqual(
+    await computeSubmissionHash({ ...submission, version: 2 }),
+    await computeSubmissionHash(submission),
+  );
 });
