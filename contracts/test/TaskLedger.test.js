@@ -189,3 +189,163 @@ describe('TaskLedger: đường đi chính T1 -> T2 -> T4 -> T6', () => {
     await expect(ledger.connect(submitter).accept(taskId)).to.be.revertedWithCustomError(ledger, 'BadStatus');
   });
 });
+
+describe('TaskLedger: createTask kiểm đủ điều kiện (M03-R04)', () => {
+  // Gọi createTask với bộ tham số hợp lệ, test nào cần sai chỗ nào thì ghi đè đúng chỗ đó.
+  // Nhờ vậy mỗi test chỉ sai MỘT điều kiện, revert chắc chắn do đúng điều kiện đang kiểm.
+  async function callCreateTask(accounts, overrides = {}) {
+    const { ledger, leader, submitter, otherStaff } = accounts;
+    const validArguments = {
+      caller: leader,
+      classification: 1,
+      members: [submitter.address, otherStaff.address],
+      submitterAddress: submitter.address,
+      deadline: (await time.latest()) + ONE_DAY_SECONDS,
+    };
+    const finalArguments = { ...validArguments, ...overrides };
+    return ledger
+      .connect(finalArguments.caller)
+      .createTask(
+        FORM_HASH,
+        finalArguments.classification,
+        finalArguments.members,
+        finalArguments.submitterAddress,
+        finalArguments.deadline,
+      );
+  }
+
+  // Đăng ký thêm `count` ví Nhân viên cấp mật 3, dùng cho test giới hạn 10 thành viên.
+  // Lấy từ tài khoản Hardhat số 10 trở đi để không đụng các ví đã dùng trong fixture.
+  async function registerExtraStaff(ledger, count) {
+    const allSigners = await ethers.getSigners();
+    const extraStaff = allSigners.slice(10, 10 + count);
+    for (const staffSigner of extraStaff) {
+      await ledger.setMember(staffSigner.address, Role.Staff, 3);
+    }
+    return extraStaff.map(staffSigner => staffSigner.address);
+  }
+
+  it('người gọi không phải Lãnh đạo (Nhân viên, ví chưa đăng ký) bị revert NotLeader', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, stranger } = accounts;
+    await expect(callCreateTask(accounts, { caller: submitter })).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+    await expect(callCreateTask(accounts, { caller: stranger })).to.be.revertedWithCustomError(
+      ledger,
+      'NotLeader',
+    );
+  });
+
+  it('classification ngoài 1 đến 3 bị revert BadClearance', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger } = accounts;
+    await expect(callCreateTask(accounts, { classification: 0 })).to.be.revertedWithCustomError(
+      ledger,
+      'BadClearance',
+    );
+    await expect(callCreateTask(accounts, { classification: 4 })).to.be.revertedWithCustomError(
+      ledger,
+      'BadClearance',
+    );
+  });
+
+  it('Lãnh đạo giao nhiệm vụ mật hơn cấp mật của mình bị revert ClearanceTooLow', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, stranger } = accounts;
+    // Biến stranger thành Lãnh đạo cấp Tối mật (2), rồi cho giao nhiệm vụ Tuyệt mật (3).
+    await ledger.setMember(stranger.address, Role.Leader, 2);
+    await expect(
+      callCreateTask(accounts, {
+        caller: stranger,
+        classification: 3,
+        members: [accounts.submitter.address],
+      }),
+    ).to.be.revertedWithCustomError(ledger, 'ClearanceTooLow');
+  });
+
+  it('hạn chót bằng hoặc trước thời điểm hiện tại bị revert BadDeadline', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger } = accounts;
+    // Block kế tiếp có thời gian >= latest + 1, nên deadline = latest là "đã qua".
+    const now = await time.latest();
+    await expect(callCreateTask(accounts, { deadline: now })).to.be.revertedWithCustomError(
+      ledger,
+      'BadDeadline',
+    );
+    await expect(callCreateTask(accounts, { deadline: now - ONE_DAY_SECONDS })).to.be.revertedWithCustomError(
+      ledger,
+      'BadDeadline',
+    );
+  });
+
+  it('không có thành viên nào bị revert BadMembers', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    await expect(callCreateTask(accounts, { members: [] })).to.be.revertedWithCustomError(
+      accounts.ledger,
+      'BadMembers',
+    );
+  });
+
+  it('đúng 10 thành viên thì được, 11 thành viên bị revert BadMembers', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter } = accounts;
+    const extraStaffAddresses = await registerExtraStaff(ledger, 10);
+
+    const tenMembers = [submitter.address, ...extraStaffAddresses.slice(0, 9)];
+    await expect(callCreateTask(accounts, { members: tenMembers })).to.emit(ledger, 'TaskEvent');
+
+    const elevenMembers = [submitter.address, ...extraStaffAddresses];
+    await expect(callCreateTask(accounts, { members: elevenMembers })).to.be.revertedWithCustomError(
+      ledger,
+      'BadMembers',
+    );
+  });
+
+  it('một ví xuất hiện hai lần trong danh sách bị revert BadMembers', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, otherStaff } = accounts;
+    await expect(
+      callCreateTask(accounts, { members: [submitter.address, otherStaff.address, submitter.address] }),
+    ).to.be.revertedWithCustomError(ledger, 'BadMembers');
+  });
+
+  it('thành viên là Lãnh đạo hoặc ví chưa đăng ký bị revert BadMembers', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, leader, submitter, stranger } = accounts;
+    await expect(
+      callCreateTask(accounts, { members: [submitter.address, leader.address] }),
+    ).to.be.revertedWithCustomError(ledger, 'BadMembers');
+    await expect(
+      callCreateTask(accounts, { members: [submitter.address, stranger.address] }),
+    ).to.be.revertedWithCustomError(ledger, 'BadMembers');
+  });
+
+  it('thành viên có cấp mật thấp hơn nhiệm vụ bị revert ClearanceTooLow', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    // otherStaff chỉ có cấp Tối mật (2), nhiệm vụ là Tuyệt mật (3).
+    await expect(callCreateTask(accounts, { classification: 3 })).to.be.revertedWithCustomError(
+      accounts.ledger,
+      'ClearanceTooLow',
+    );
+  });
+
+  it('người nộp không nằm trong danh sách thành viên bị revert BadMembers', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger, submitter, otherStaff } = accounts;
+    await expect(
+      callCreateTask(accounts, { members: [otherStaff.address], submitterAddress: submitter.address }),
+    ).to.be.revertedWithCustomError(ledger, 'BadMembers');
+  });
+
+  it('giao dịch bị revert không làm mất số thứ tự: nhiệm vụ hợp lệ kế tiếp vẫn có id 1', async () => {
+    const accounts = await loadFixture(deployWithMembersFixture);
+    const { ledger } = accounts;
+    await expect(callCreateTask(accounts, { members: [] })).to.be.reverted;
+
+    expect(await ledger.nextTaskId()).to.equal(1n);
+    const { taskId } = await createDefaultTask(accounts);
+    expect(taskId).to.equal(1n);
+  });
+});

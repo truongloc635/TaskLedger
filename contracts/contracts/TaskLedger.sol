@@ -6,7 +6,7 @@ pragma solidity ^0.8.24;
 ///         Chỉ lưu hash và địa chỉ ví, không bao giờ lưu nội dung mật.
 ///         Contract tự kiểm vai trò, cấp mật và trạng thái, nên kể cả server bị chiếm quyền
 ///         cũng không giả được lịch sử (BR-09).
-///         GĐ1 bản thô: mới có T1, T2, T4, T6; T3, T5, T7 còn revert NotImplemented.
+///         Đang làm dở: mới có T1, T2, T4, T6; T3, T5, T7 còn revert NotImplemented.
 /// @dev Không đổi thứ tự enum: shared/src/constants.js dựa vào thứ tự này.
 contract TaskLedger {
     enum Role { None, Leader, Staff }
@@ -23,6 +23,10 @@ contract TaskLedger {
         bytes32 formHash;
         bytes32 lastSubmissionHash;
     }
+
+    /// @dev BR-01: tối đa 10 Nhân viên mỗi nhiệm vụ. Để private: hằng số không tốn storage,
+    ///      và không sinh thêm hàm getter làm ABI khác với mục 8.
+    uint256 private constant MAX_MEMBERS = 10;
 
     address public immutable registrar;
     uint256 public nextTaskId = 1;
@@ -63,8 +67,10 @@ contract TaskLedger {
     }
 
     /// @notice T1: Lãnh đạo giao nhiệm vụ.
-    /// @dev GĐ1 bản thô: CHƯA kiểm vai trò, cấp mật, danh sách thành viên, hạn chót.
-    ///      Ai cũng tạo được nhiệm vụ, kể cả ví chưa đăng ký. GĐ2 sẽ chặn (M03-R04).
+    /// @dev Kiểm đủ bảng "Quy tắc contract phải kiểm tra" ở mục 8 (M03-R04). Server (M05) cũng
+    ///      kiểm các điều này, nhưng contract vẫn phải tự kiểm: người dùng có thể gọi contract
+    ///      thẳng bằng MetaMask, bỏ qua server; và server bị chiếm quyền cũng không được phép
+    ///      tạo nhiệm vụ trái quy tắc (BR-09).
     function createTask(
         bytes32 formHash,
         uint8 classification,
@@ -72,6 +78,26 @@ contract TaskLedger {
         address submitter,
         uint64 deadline
     ) external returns (uint256 taskId) {
+        // Kiểm các điều kiện rẻ trước (chỉ đọc vài ô nhớ), vòng lặp thành viên để sau cùng:
+        // giao dịch sai sẽ revert sớm, người gọi tốn ít gas hơn.
+
+        // Chỉ Lãnh đạo được giao việc. Ví bị thu hồi có role None nên cũng bị chặn ở đây (M03-R06).
+        if (roleOf[msg.sender] != Role.Leader) revert NotLeader();
+
+        // Cấp mật chỉ có 1, 2, 3. Thiếu dòng này thì classification = 0 lọt qua mọi phép so
+        // "clearance >= classification" bên dưới, thành nhiệm vụ "không mật" ai cũng nhận được.
+        if (classification < 1 || classification > 3) revert BadClearance();
+
+        // Lãnh đạo không được giao nhiệm vụ mật hơn mức mình được biết.
+        if (classification > clearanceOf[msg.sender]) revert ClearanceTooLow();
+
+        // Hạn chót phải ở tương lai theo giờ của chain, không theo giờ máy người gọi.
+        if (deadline <= block.timestamp) revert BadDeadline();
+
+        // BR-01: từ 1 đến 10 Nhân viên. Giới hạn trên còn chặn danh sách quá dài làm vòng lặp
+        // bên dưới tốn gas vượt giới hạn block.
+        if (members.length < 1 || members.length > MAX_MEMBERS) revert BadMembers();
+
         // Lấy số thứ tự rồi mới tăng: nhiệm vụ đầu tiên có id 1 (M03-R02).
         // Id 0 để dành nghĩa "không có": tasks[0].status luôn là None, nên server và
         // trình duyệt không bao giờ nhầm một id chưa gán với một nhiệm vụ thật.
@@ -91,8 +117,27 @@ contract TaskLedger {
         // Lưu danh sách thành viên dạng mapping chứ không phải mảng: các hàm sau chỉ cần hỏi
         // "ví này có phải thành viên không", mapping trả lời ngay, mảng phải duyệt từng phần tử.
         for (uint256 memberIndex = 0; memberIndex < members.length; memberIndex++) {
-            isMember[taskId][members[memberIndex]] = true;
+            address member = members[memberIndex];
+
+            // Phát hiện trùng nhờ chính mapping đang ghi: taskId mới nên mapping ban đầu trống,
+            // gặp lại một ví đã đánh dấu tức là ví đó xuất hiện hai lần. Không cần vòng lặp lồng.
+            if (isMember[taskId][member]) revert BadMembers();
+
+            // Thành viên phải là Nhân viên đang hoạt động. Chặn Lãnh đạo, ví chưa đăng ký và
+            // ví đã bị thu hồi (role None).
+            if (roleOf[member] != Role.Staff) revert BadMembers();
+
+            // Không ai được đọc nhiệm vụ mật hơn cấp mật của mình.
+            if (clearanceOf[member] < classification) revert ClearanceTooLow();
+
+            isMember[taskId][member] = true;
         }
+
+        // BR-01: Người nộp phải nằm trong danh sách thành viên. Kiểm sau vòng lặp vì lúc này
+        // mapping đã đủ, tra một lần là biết, không phải duyệt lại mảng.
+        if (!isMember[taskId][submitter]) revert BadMembers();
+        // Lưu ý: mọi lệnh revert ở trên hủy toàn bộ giao dịch, kể cả nextTaskId đã tăng và các
+        // dòng isMember đã ghi, nên không để lại nhiệm vụ "dở dang" nào trên chain.
 
         // Chain chỉ giữ hash của form giao, không giữ nội dung. Sau này ai cũng tự tính lại
         // hash từ bản mã để kiểm tra form có bị sửa không (US-22).
