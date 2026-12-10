@@ -185,8 +185,11 @@ export async function findOpenTasksAbove(userId, level) {
  * không ai chen vào giữa được.
  */
 export async function lockTaskRow(connection, taskId) {
+  // Phải đọc ĐỦ mọi cột applyChainEvent dùng. Thiếu form_hash thì lockedTask.form_hash là undefined,
+  // không bao giờ bằng hash trên chain: mọi sự kiện Create đều bị từ chối HASH_MISMATCH (lỗi này
+  // chỉ lộ ra khi chạy test với MySQL thật).
   const [taskRows] = await connection.execute(
-    'SELECT id, status, chain_task_id FROM tasks WHERE id = ? FOR UPDATE',
+    'SELECT id, status, chain_task_id, form_hash FROM tasks WHERE id = ? FOR UPDATE',
     [taskId],
   );
   return taskRows[0] || null;
