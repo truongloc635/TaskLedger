@@ -57,5 +57,8 @@ export const config = Object.freeze({
     registrarKey: process.env.REGISTRAR_PRIVATE_KEY,
     address: contract?.address || process.env.CONTRACT_ADDRESS || null,
     abi: contract?.abi || null,
+    // Block chứa giao dịch deploy (M03 ghi vào contract.json). Đọc sự kiện từ block này thay vì block 0:
+    // trước đó contract chưa tồn tại nên không thể có sự kiện nào.
+    deployBlock: contract?.deployBlock ?? 0,
   },
 });

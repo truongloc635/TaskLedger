@@ -592,25 +592,36 @@ test('findOpenTasksAbove: tính cả thành viên lẫn Lãnh đạo, bỏ nhi�
   assert.deepEqual(afterCompleted, []);
 });
 
-test('Nối với M02: Quản trị viên hạ cấp mật thành viên đang làm việc cấp cao thì 409', { skip }, async () => {
-  const { staffUsers, taskBody } = await createAssignedTask();
-  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
-  const demote = () =>
-    request(app)
-      .patch(`/api/v1/admin/users/${staffUsers[0].id}`)
-      .set('Cookie', adminUser.cookie)
-      .send({ clearance: 1 });
+test(
+  'Nối với M02: Quản trị viên hạ cấp mật thành viên đang làm việc cấp cao thì 409',
+  { skip },
+  async testContext => {
+    const { staffUsers, taskBody } = await createAssignedTask();
+    const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+    // Từ M04, đổi cấp mật sẽ gọi syncMember thật (ghi lên chain). Test này chỉ kiểm quy tắc 409 của
+    // M05 nên thay bằng hàm giả; ghi lên chain thật có test riêng trong chainRegistrar.test.js.
+    const realSyncMember = integrations.syncMember;
+    integrations.syncMember = async () => ({ synced: false });
+    testContext.after(() => {
+      integrations.syncMember = realSyncMember;
+    });
+    const demote = () =>
+      request(app)
+        .patch(`/api/v1/admin/users/${staffUsers[0].id}`)
+        .set('Cookie', adminUser.cookie)
+        .send({ clearance: 1 });
 
-  const blockedResponse = await demote();
-  assert.equal(blockedResponse.status, 409);
-  assert.deepEqual(
-    blockedResponse.body.error.tasks.map(task => task.id),
-    [taskBody.id],
-  );
+    const blockedResponse = await demote();
+    assert.equal(blockedResponse.status, 409);
+    assert.deepEqual(
+      blockedResponse.body.error.tasks.map(task => task.id),
+      [taskBody.id],
+    );
 
-  await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
-  assert.equal((await demote()).status, 200);
-});
+    await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
+    assert.equal((await demote()).status, 200);
+  },
+);
 
 // ---------- GĐ5: phản hồi, nộp bài, làm lại, dấu vân tay chat ----------
 

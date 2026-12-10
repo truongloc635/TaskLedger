@@ -7,7 +7,7 @@
 //        Không trả tiêu đề: tiêu đề là bản mã, Quản trị viên không có khóa để đọc (R-ACL-06). Id và
 //        cấp mật đủ để Quản trị viên báo Lãnh đạo xử lý nhiệm vụ đó.
 //   M04  syncMember(userId)     → đồng bộ vai trò, cấp mật, trạng thái lên contract (setMember)
-//                                 nếu người này đã liên kết ví.
+//                                 nếu người này đã liên kết ví. (ĐÃ CÓ BẢN THẬT, chain/registrar.js)
 //   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này. (ĐÃ CÓ BẢN THẬT)
 //   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
 //        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
@@ -25,12 +25,11 @@ import { findOpenTasksAbove } from '../db/tasks.js';
 import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
 import { broadcastToRoom } from '../ws/rooms.js';
 import { computeChatDigest, purgeChat } from '../ws/chatClosing.js';
+import { syncMember } from '../chain/registrar.js';
 
 export const integrations = {
   findOpenTasksAbove,
-  async syncMember(_userId) {
-    // TODO M04
-  },
+  syncMember,
   disconnectUser,
   computeChatDigest,
   purgeChat,
