@@ -24,18 +24,7 @@ import { TaskDetailPage } from './pages/TaskDetailPage.jsx';
 import { ArchivePage } from './pages/ArchivePage.jsx';
 import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
 import { AdminLogsPage } from './pages/AdminLogsPage.jsx';
-
-/** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
-function PlaceholderPage({ title }) {
-  return (
-    <div className="head">
-      <div>
-        <h1>{title}</h1>
-        <div className="muted">Màn hình đang được xây dựng.</div>
-      </div>
-    </div>
-  );
-}
+import { SecurityPage } from './pages/SecurityPage.jsx';
 
 function LoadingScreen() {
   return (
@@ -142,7 +131,7 @@ function AppRoutes() {
             path="/quan-tri/an-ninh"
             element={
               <RequireReady roles={['ADMIN']}>
-                <PlaceholderPage title="Giám sát an ninh" />
+                <SecurityPage />
               </RequireReady>
             }
           />
