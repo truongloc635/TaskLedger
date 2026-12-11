@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import request from 'supertest';
-import { Contract, id as keccakOfText } from 'ethers';
+import { Contract, Wallet, parseEther, id as keccakOfText } from 'ethers';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider } from '../src/chain/provider.js';
@@ -504,6 +504,27 @@ test(
     assert.equal(await stranger.ledger.roleOf(stranger.wallet), 0n); // đã thu hồi trên chain
     await query("UPDATE users SET status = 'ACTIVE' WHERE id = ?", [stranger.id]);
     await syncMember(stranger.id);
+  },
+);
+
+test(
+  'M07 GĐ14: chain mới (bật lại npm run dev), ví trình duyệt đã liên kết: reconcile đăng ký lại và nạp gas',
+  { skip },
+  async () => {
+    // Giống sau khi bật lại node: database có ví, chain chưa biết ví này và ví có 0 ETH.
+    const browserWallet = Wallet.createRandom();
+    const userId = randomUUID();
+    await query(
+      "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, wallet_address) VALUES (?, ?, 'Người thử ví trình duyệt', 'chua-dung-toi', FALSE, TRUE, 'STAFF', 2, ?)",
+      [userId, `m04c_${RUN_ID}${userCounter++}`, browserWallet.address.toLowerCase()],
+    );
+    assert.equal(await provider.getBalance(browserWallet.address), 0n);
+
+    await reconcileWithChain();
+
+    const ledgerReader = new Contract(testChain.address, testChain.abi, provider);
+    assert.equal(await ledgerReader.roleOf(browserWallet.address), 2n); // Staff
+    assert.equal(await provider.getBalance(browserWallet.address), parseEther('1'));
   },
 );
 

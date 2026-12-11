@@ -11,9 +11,11 @@
 //   1. Áp dụng mọi sự kiện chưa có trong chain_events, qua đúng đường kiểm của listener.
 //   2. So trạng thái, số lần làm lại, cờ phản hồi của từng nhiệm vụ với chain; lệch thì ghi đè theo chain.
 //   3. So vai trò, cấp mật của từng ví trên contract với database; lệch thì setMember lại.
+//      M07 GĐ14: ví sinh trong trình duyệt nên chain local mới (bật lại npm run dev) thì ví có 0 ETH:
+//      nạp lại gas luôn ở bước này (fundWalletForGas tự bỏ qua nếu không phải chain 31337 hay số dư đủ).
 import { contract, deployBlock, provider } from './provider.js';
 import { handleChainEvent, readTaskEvents } from './listener.js';
-import { chainMembershipFor, setMemberOnChain } from './registrar.js';
+import { chainMembershipFor, setMemberOnChain, fundWalletForGas } from './registrar.js';
 import { query } from '../db/pool.js';
 import { listTasksOnChain, overwriteTaskChainState } from '../db/tasks.js';
 import { listUsersWithWallet } from '../db/users.js';
@@ -95,6 +97,8 @@ async function fixDriftedMembers() {
   let fixedCount = 0;
   for (const user of await listUsersWithWallet()) {
     const expected = chainMembershipFor(user);
+    // Chỉ nạp cho người còn quyền trên chain: tài khoản bị thu hồi không cần gas.
+    if (expected.roleIndex !== 0) await fundWalletForGas(user.wallet_address);
     const [chainRole, chainClearance] = await Promise.all([
       contract.roleOf(user.wallet_address),
       contract.clearanceOf(user.wallet_address),
