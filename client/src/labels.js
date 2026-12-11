@@ -56,9 +56,12 @@ export const ZERO_HASH_TEXT = '0x' + '0'.repeat(64);
 
 export const isClosedStatus = status => status === 'COMPLETED' || status === 'CANCELLED';
 
-/** Quá hạn: chưa kết thúc mà đã qua hạn chót (BR-03: chỉ là nhãn, không tự đổi trạng thái). */
-export const isOverdue = task =>
-  !isClosedStatus(task.status) && new Date(task.deadline).getTime() < Date.now();
+/**
+ * Quá hạn: chưa kết thúc mà đã qua hạn chót (BR-03: chỉ là nhãn, không tự đổi trạng thái).
+ * deadline từ server tính bằng GIÂY (cùng đơn vị với contract), Date.now() tính bằng mili giây.
+ */
+export const isOverdue = (task, nowMs = Date.now()) =>
+  !isClosedStatus(task.status) && task.deadline * 1000 < nowMs;
 
 /** Ngày giờ kiểu Việt Nam: 15/12/2026 09:30. Nhận Date, chuỗi ISO hay số mili giây. */
 export const formatDateTime = value =>
@@ -71,6 +74,9 @@ export const formatDateTime = value =>
         hour: '2-digit',
         minute: '2-digit',
       });
+
+/** Hạn chót (giây Unix) ra chuỗi ngày giờ. */
+export const formatDeadline = deadlineSeconds => formatDateTime(deadlineSeconds * 1000);
 
 /** Rút gọn chuỗi dài (ví, hash): 0x7099…79c8. */
 export const shorten = (text, headLength = 6, tailLength = 4) =>
