@@ -4,7 +4,7 @@
 //   trình duyệt (M07) mã hóa nội dung bằng thư viện M06
 //     -> gọi API ở file này
 //     -> server kiểm tra, lưu BẢN MÃ vào MySQL, tự tính formHash
-//     -> trả tham số để trình duyệt gọi createTask trên blockchain qua MetaMask.
+//     -> trả tham số để trình duyệt gọi createTask trên blockchain bằng ví của Lãnh đạo.
 //
 // Điều cốt lõi: server KHÔNG BAO GIỜ thấy nội dung thật của nhiệm vụ. Tiêu đề, mô tả đến đây đã là
 // bản mã { ct, iv } (khóa nằm ở trình duyệt), nên dù hacker hay Quản trị viên đọc thẳng database
@@ -229,7 +229,7 @@ tasksRouter.post(
     }
 
     // Bước 5: trả tham số để trình duyệt gọi createTask(formHash, classification, members,
-    // submitter, deadline) trên contract qua MetaMask. Trạng thái vẫn là PENDING_CHAIN; chỉ khi
+    // submitter, deadline) trên contract bằng ví của mình. Trạng thái vẫn là PENDING_CHAIN; chỉ khi
     // giao dịch thành công thì mới thành ASSIGNED (GĐ6, BR-09).
     const memberWallets = [...walletByUserId.values()].map(wallet => wallet.toLowerCase()).sort();
     res.status(201).json({

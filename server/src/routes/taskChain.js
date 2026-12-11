@@ -5,7 +5,7 @@
 // ---------- confirm-tx { txHash, action }: trình duyệt báo "tôi vừa ký xong giao dịch" ----------
 //
 // Đây là bước 4, 5 của "luồng một hành động có ghi blockchain" (mục 8):
-//   trình duyệt ký giao dịch qua MetaMask → gửi txHash về đây → server tự đọc receipt từ node, so với
+//   trình duyệt ký giao dịch bằng ví của người dùng → gửi txHash về đây → server tự đọc receipt từ node, so với
 //   dữ liệu ĐANG LƯU trong database → đúng thì applyChainEvent (M05) đổi trạng thái.
 //
 // Điểm mấu chốt: giá trị kỳ vọng (expected) lấy từ DATABASE, không lấy từ body. Body chỉ có txHash và

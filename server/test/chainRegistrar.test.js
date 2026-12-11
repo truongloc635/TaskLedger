@@ -29,8 +29,8 @@ after(async () => {
 });
 
 /**
- * Tạo tài khoản có ví là tài khoản Hardhat số `walletIndex`. Dùng số 10 trở đi: tài khoản 1 đến 5
- * đã là ví của người dùng mẫu (04_seed_demo.sql), mà mỗi ví chỉ thuộc một tài khoản (UNIQUE).
+ * Tạo tài khoản có ví là tài khoản Hardhat số `walletIndex`. Dùng số 10 trở đi để không đụng các ví
+ * mà test khác hay script tấn công (M10) dùng, vì mỗi ví chỉ thuộc một tài khoản (UNIQUE).
  */
 async function createUserWithWallet({ role = 'STAFF', clearance = 2, status = 'ACTIVE', walletIndex } = {}) {
   const walletAddress =

@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { Wallet } from 'ethers';
+import { Wallet, parseEther } from 'ethers';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { provider, contract } from '../src/chain/provider.js';
@@ -238,6 +238,39 @@ test('đã có ví khác thì 409 WALLET_ALREADY_LINKED; liên kết lại đún
   assert.equal(relinkResponse.status, 200);
   assert.equal(await contract.roleOf(currentWallet.address), 2n); // Staff
 });
+
+test(
+  'M07 GĐ12: ví mới (0 ETH) được nạp 1 ETH thử làm gas khi liên kết; liên kết lại không nạp chồng',
+  { skip },
+  async () => {
+    const user = await createLoggedInUser({ role: 'LEADER', clearance: 3 });
+    const browserWallet = Wallet.createRandom(); // giống ví sinh trong trình duyệt: số dư 0
+    assert.equal(await provider.getBalance(browserWallet.address), 0n);
+
+    const firstSigned = await signLinkMessage(user, browserWallet);
+    const firstResponse = await postLink(user, {
+      address: browserWallet.address,
+      signature: firstSigned.signature,
+    });
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstResponse.body.gasFunded, true);
+    assert.equal(await provider.getBalance(browserWallet.address), parseEther('1'));
+
+    const secondSigned = await signLinkMessage(user, browserWallet);
+    const secondResponse = await postLink(user, {
+      address: browserWallet.address,
+      signature: secondSigned.signature,
+    });
+    assert.equal(secondResponse.status, 200);
+    assert.equal(secondResponse.body.gasFunded, false, 'số dư đã đủ thì không nạp thêm');
+    assert.equal(await provider.getBalance(browserWallet.address), parseEther('1'));
+
+    // Ví vừa nạp gas tự gửi được giao dịch: không còn cần MetaMask hay tài khoản Hardhat có sẵn tiền.
+    const connectedWallet = browserWallet.connect(provider);
+    const selfTransfer = await connectedWallet.sendTransaction({ to: browserWallet.address, value: 1n });
+    assert.equal((await selfTransfer.wait()).status, 1);
+  },
+);
 
 test('body sai định dạng hoặc thừa trường thì 400 VALIDATION_ERROR', { skip }, async () => {
   const user = await createLoggedInUser();

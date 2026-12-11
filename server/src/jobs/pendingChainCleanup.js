@@ -1,7 +1,7 @@
 // Job dọn nhiệm vụ PENDING_CHAIN quá 15 phút: chạy mỗi phút (M04-R08).
 //
 // PENDING_CHAIN là nhiệm vụ Lãnh đạo đã gửi bản mã lên server nhưng chưa ký giao dịch createTask (bấm
-// "Từ chối" trên MetaMask, đóng tab, hết tiền gas...). Nhiệm vụ đó chưa tồn tại trên chain nên chưa có
+// "Từ chối" trong hộp thoại ký, đóng tab, hết tiền gas...). Nhiệm vụ đó chưa tồn tại trên chain nên chưa có
 // hiệu lực, Nhân viên cũng không thấy. Để mãi thì database và thư mục upload đầy dần bản mã rác.
 //
 // 15 phút là đủ để ký một giao dịch kể cả khi mạng chậm; quá thời gian đó coi như bỏ.

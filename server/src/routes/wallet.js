@@ -1,4 +1,4 @@
-// Liên kết ví MetaMask với tài khoản (M04-R03, mục 10.1, US-04).
+// Liên kết ví với tài khoản (M04-R03, mục 10.1, US-04). Từ M07 GĐ12 ví sinh trong trình duyệt, không dùng MetaMask.
 //
 // Vì sao phải ký: chỉ gửi địa chỉ ví thì ai cũng khai được ví của người khác (địa chỉ ví là công khai).
 // Ký một thông điệp chứa nonce chứng minh người gửi đang GIỮ khóa bí mật của ví đó. Server không bao
@@ -6,10 +6,11 @@
 //
 // Luồng:
 //   1. GET  /wallet/nonce  → server cấp nonce 16 byte, sống 5 phút.
-//   2. Trình duyệt nhờ MetaMask ký thông điệp "Liên kết ví với tài khoản {username} trên TaskLedger.
+//   2. Trình duyệt ký bằng khóa ví của người dùng (mở bằng passphrase) thông điệp "Liên kết ví với tài khoản {username} trên TaskLedger.
 //      Nonce: {nonce}" (personal_sign).
 //   3. POST /wallet/link { address, signature } → server kiểm chữ ký, gắn ví, gọi syncMember để ghi
-//      vai trò và cấp mật lên contract. Xong bước này người dùng mới ký được giao dịch nhiệm vụ.
+//      vai trò và cấp mật lên contract, rồi nạp ETH thử làm phí gas (chỉ chain local).
+//      Xong bước này người dùng mới ký được giao dịch nhiệm vụ.
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { verifyMessage } from 'ethers';
@@ -67,7 +68,7 @@ walletRouter.post(
     if (!parsedBody.success) {
       throw httpError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0].message);
     }
-    // Lưu ví dạng chữ thường như cột wallet_address quy định. MetaMask có thể gửi dạng hoa thường
+    // Lưu ví dạng chữ thường như cột wallet_address quy định. Ví có thể gửi dạng hoa thường
     // lẫn lộn (checksum); không đưa về một dạng thì cùng một ví có thể lọt qua UNIQUE hai lần.
     const walletAddress = parsedBody.data.address.toLowerCase();
 
@@ -113,6 +114,13 @@ walletRouter.post(
     // Ghi lên contract SAU khi đã lưu database. Lỗi chain thì báo 503: ví đã lưu, người dùng liên kết
     // lại cùng ví này là gọi syncMember lần nữa (linkWalletToUser cho phép gửi lại đúng ví đã gắn).
     const syncResult = await integrations.syncMember(req.user.id);
-    res.json({ wallet: walletAddress, chainTxHash: syncResult.txHash ?? null });
+    // Ví sinh trong trình duyệt bắt đầu với 0 ETH: nạp gas để người dùng ký được giao dịch ngay (chỉ
+    // chain local). Gọi lại khi liên kết lại cùng ví thì hàm tự bỏ qua nếu số dư đã đủ.
+    const fundResult = await integrations.fundWalletForGas(walletAddress);
+    res.json({
+      wallet: walletAddress,
+      chainTxHash: syncResult.txHash ?? null,
+      gasFunded: fundResult.funded,
+    });
   }),
 );

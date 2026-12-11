@@ -7,7 +7,8 @@
 //   - lệch theo hướng ngược lại: người dùng hợp lệ bấm nút trên giao diện thì contract revert.
 // Vì vậy mọi chỗ đổi vai trò, cấp mật, trạng thái hay ví đều gọi syncMember (qua integrations).
 import { CHAIN_ROLES } from '@taskledger/shared';
-import { registrarContract } from './provider.js';
+import { parseEther } from 'ethers';
+import { registrarContract, provider } from './provider.js';
 import { findTaskMemberCandidate } from '../db/users.js';
 import { httpError } from '../auth/index.js';
 
@@ -73,6 +74,49 @@ export async function syncMember(userId) {
     if (chainError.status) throw chainError; // lỗi đã có mã (CHAIN_UNAVAILABLE) thì giữ nguyên
     // Node tắt, hết gas, contract revert... Không lộ chi tiết ra ngoài, chỉ ghi log phía server.
     console.error('syncMember: không ghi được lên blockchain', userId, chainError.shortMessage || chainError);
+    throw httpError(503, 'CHAIN_UNAVAILABLE', 'Chưa ghi được lên blockchain, vui lòng thử lại sau.');
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Nạp phí gas cho ví mới (M07 GĐ12, đi cùng việc bỏ MetaMask).
+//
+// Ví người dùng giờ sinh ngay trong trình duyệt nên số dư ban đầu là 0 ETH, chưa trả được phí gas để
+// gửi giao dịch. Trên chain local, registrar (tài khoản Hardhat số 0, có sẵn 10000 ETH thử) chuyển cho
+// ví đó một ít ETH lúc liên kết ví. Đây là ETH thử, không có giá trị thật.
+// CHỈ chạy trên chain 31337: trên mạng thật, tự ý gửi tiền thật là sai; ở đó cần một dịch vụ trả gas
+// hộ (paymaster, relayer). Đã ghi vào client/README.md phần lệch tài liệu.
+export const LOCAL_CHAIN_ID = 31337n;
+export const GAS_TOP_UP_AMOUNT = parseEther('1');
+// Còn dưới mức này mới nạp: gọi lại nhiều lần (liên kết lại cùng ví) không nạp chồng.
+export const GAS_MINIMUM_BALANCE = parseEther('0.5');
+
+/**
+ * @returns {Promise<{ funded: boolean, txHash?: string }>}
+ */
+export async function fundWalletForGas(walletAddress) {
+  if (!registrarContract) return { funded: false };
+  const { chainId } = await provider.getNetwork();
+  if (chainId !== LOCAL_CHAIN_ID) return { funded: false };
+
+  try {
+    // Chạy trong cùng hàng đợi với setMember: cùng một ví registrar, phải gửi lần lượt để khỏi trùng nonce.
+    return await runInRegistrarQueue(async () => {
+      const currentBalance = await provider.getBalance(walletAddress);
+      if (currentBalance >= GAS_MINIMUM_BALANCE) return { funded: false };
+      const transaction = await registrarContract.runner.sendTransaction({
+        to: walletAddress,
+        value: GAS_TOP_UP_AMOUNT,
+      });
+      await transaction.wait();
+      return { funded: true, txHash: transaction.hash };
+    });
+  } catch (chainError) {
+    console.error(
+      'fundWalletForGas: không nạp được gas',
+      walletAddress,
+      chainError.shortMessage || chainError,
+    );
     throw httpError(503, 'CHAIN_UNAVAILABLE', 'Chưa ghi được lên blockchain, vui lòng thử lại sau.');
   }
 }

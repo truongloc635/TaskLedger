@@ -8,6 +8,7 @@
 //        cấp mật đủ để Quản trị viên báo Lãnh đạo xử lý nhiệm vụ đó.
 //   M04  syncMember(userId)     → đồng bộ vai trò, cấp mật, trạng thái lên contract (setMember)
 //                                 nếu người này đã liên kết ví. (ĐÃ CÓ BẢN THẬT, chain/registrar.js)
+//   M07  fundWalletForGas(wallet) → chain local: nạp ETH thử cho ví mới sinh trong trình duyệt (GĐ12).
 //   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này. (ĐÃ CÓ BẢN THẬT)
 //   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
 //        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
@@ -25,11 +26,12 @@ import { findOpenTasksAbove } from '../db/tasks.js';
 import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
 import { broadcastToRoom } from '../ws/rooms.js';
 import { computeChatDigest, purgeChat } from '../ws/chatClosing.js';
-import { syncMember } from '../chain/registrar.js';
+import { syncMember, fundWalletForGas } from '../chain/registrar.js';
 
 export const integrations = {
   findOpenTasksAbove,
   syncMember,
+  fundWalletForGas,
   disconnectUser,
   computeChatDigest,
   purgeChat,

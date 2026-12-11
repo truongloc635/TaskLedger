@@ -1,4 +1,6 @@
-// Đăng ký ví mẫu lên contract, khớp database/04_seed_demo.sql. Chỉ dùng mạng local.
+// Đăng ký tài khoản Hardhat 1..5 lên contract. Chỉ dùng mạng local, khi cần thử contract trực tiếp.
+// Từ M07 GĐ12 database mẫu KHÔNG gắn các ví này nữa (người dùng có ví riêng sinh trong trình duyệt);
+// deploy chỉ gọi file này khi SEED_CHAIN=true.
 // Tài khoản Hardhat: số 0 là registrar (server), 1 đến 5 là người dùng mẫu (M03-R08).
 // Chỉ 5 tài khoản vì database mẫu chỉ có 5 người dùng có ví; Quản trị viên không có ví.
 // Phải khớp đúng ví và cấp mật trong database: lệch nhau thì server cho phép giao việc mà

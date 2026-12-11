@@ -83,5 +83,5 @@ Contract chỉ dùng custom error, không dùng chuỗi revert. Đọc tên lỗ
   - Kiểm lại cấp mật ở mỗi hành động là lớp thứ hai: M02 đã chặn hạ cấp mật khi người đó còn nhiệm vụ mở.
 - **`classification` phải từ 1 đến 3, nếu sai trả `BadClearance`.** Bảng ở mục 8 không ghi điều kiện này. Không chặn thì mức mật 0 lọt qua mọi phép so cấp mật.
 - **`setMember` với vai trò khác None mà `clearance = 0` cũng bị `BadClearance`.**
-- **Script đăng ký 5 ví mẫu (tài khoản Hardhat 1 đến 5), không phải 6.** `database/04_seed_demo.sql` chỉ có 5 người dùng có ví; Quản trị viên không có ví.
+- **Script đăng ký 5 ví mẫu (tài khoản Hardhat 1 đến 5) chỉ chạy khi `SEED_CHAIN=true`.** Từ M07 GĐ12 người dùng mẫu không có ví cố định: ví sinh trong trình duyệt và tự đăng ký lên contract lúc liên kết (server nạp sẵn 1 ETH thử làm gas).
 - **Bỏ lỗi `NotImplemented`** của bản khung M01, vì mọi hàm đã làm xong.

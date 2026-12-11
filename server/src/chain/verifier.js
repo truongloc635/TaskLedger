@@ -62,7 +62,7 @@ export async function verifyTx(txHash, expected, { timeoutMs = RECEIPT_TIMEOUT_M
     throw httpError(503, 'CHAIN_UNAVAILABLE', 'Chưa kết nối được blockchain, vui lòng thử lại sau.');
 
   // Bước 1: lấy receipt (biên nhận) của giao dịch, chờ tối đa 10 giây. Người dùng vừa bấm xác nhận
-  // trên MetaMask là trình duyệt báo về ngay, giao dịch có thể chưa kịp vào block.
+  // trong trình duyệt là trình duyệt báo về ngay, giao dịch có thể chưa kịp vào block.
   let receipt;
   try {
     receipt = await provider.waitForTransaction(txHash, 1, timeoutMs);

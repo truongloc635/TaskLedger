@@ -53,7 +53,7 @@ export function broadcastToRoom(taskId, message) {
 // đó mà còn ai gửi tin thì chat trong database khác với dấu vân tay sắp ghi lên chain, và M05 sẽ từ
 // chối đóng nhiệm vụ (CHAT_DIGEST_MISMATCH). Nên phải KHÓA phòng trước khi tính.
 //
-// Tự mở lại sau 2 phút: Lãnh đạo có thể bấm hủy trên MetaMask, hoặc giao dịch thất bại. Không mở lại
+// Tự mở lại sau 2 phút: Lãnh đạo có thể bấm Từ chối trong hộp thoại ký, hoặc giao dịch thất bại. Không mở lại
 // thì phòng bị khóa mãi, nhóm không chat được nữa.
 
 export const ROOM_LOCK_DURATION_MS = 2 * 60 * 1000;

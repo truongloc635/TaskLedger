@@ -6,7 +6,7 @@
 //      không (409), có ví chưa (400).
 //   2. Kiểm body bằng schema zod.
 //   3. Lưu BẢN MÃ và tự tính hash từ chính bản mã vừa lưu.
-//   4. Trả "contractCall": tên hàm contract và tham số, để trình duyệt ký giao dịch bằng MetaMask.
+//   4. Trả "contractCall": tên hàm contract và tham số, để trình duyệt ký giao dịch bằng ví của người dùng.
 //
 // ĐIỀU QUAN TRỌNG NHẤT: các API này KHÔNG ĐỔI TRẠNG THÁI nhiệm vụ. Nộp bài xong, trạng thái vẫn là
 // IN_PROGRESS. Chỉ khi giao dịch trên blockchain thành công thì applyChainEvent (GĐ6) mới đổi sang
