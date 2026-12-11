@@ -16,6 +16,7 @@ import { InstallCheck } from './pages/InstallCheck.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
 import { SetupPage } from './pages/SetupPage.jsx';
 import { UnlockPage } from './pages/UnlockPage.jsx';
+import { ProfilePage } from './pages/ProfilePage.jsx';
 
 /** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
 function PlaceholderPage({ title }) {
@@ -81,7 +82,7 @@ function AppRoutes() {
             </RequireReady>
           }
         >
-          <Route path="/ho-so" element={<PlaceholderPage title="Hồ sơ" />} />
+          <Route path="/ho-so" element={<ProfilePage />} />
           <Route
             path="/nhiem-vu"
             element={
