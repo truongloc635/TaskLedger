@@ -56,6 +56,10 @@ export const toPublicUser = u => ({
   displayName: u.display_name,
   role: u.role,
   clearance: u.clearance,
+  // M07: thanh trên hiện ví đang liên kết; hasKeys cho biết còn phải làm bước 3 của SC03 (tạo cặp khóa)
+  // hay sang thẳng SC04 (mở khóa). Chỉ là có hay không, không trả khóa ra ở đây.
+  wallet: u.wallet_address ?? null,
+  hasKeys: u.public_key !== null && u.public_key !== undefined,
 });
 
 /** Việc còn phải làm ở bước thiết lập, để giao diện (M07) biết hiện màn hình nào. */

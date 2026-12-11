@@ -2,7 +2,7 @@
 
 Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung: Node.js, React, MySQL 8, blockchain (Hardhat), chat WebSocket mã hóa đầu-cuối. Đồ án môn học, kèm đề bài 20 (phát hiện và phòng chống tấn công WebSocket).
 
-Repo này là **bộ khung khởi tạo**: gói M01 (nền tảng) đã làm sẵn, các gói M02 đến M11 làm tiếp theo tài liệu trong `docs/`. Sau khi cài xong, trang https://localhost:5173 hiện 6 dòng kiểm tra (server, MySQL, blockchain, contract, mã hóa trình duyệt, MetaMask); đủ 6 dòng OK là môi trường đã sẵn sàng.
+Repo này là **bộ khung khởi tạo**: gói M01 (nền tảng) đã làm sẵn, các gói M02 đến M11 làm tiếp theo tài liệu trong `docs/`. Sau khi cài xong, trang https://localhost:5173/kiem-tra hiện 6 dòng kiểm tra (server, MySQL, blockchain, contract, mã hóa trình duyệt, MetaMask); đủ 6 dòng OK là môi trường đã sẵn sàng.
 
 ## 1. Cài công cụ (mỗi máy một lần)
 

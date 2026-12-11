@@ -59,6 +59,8 @@ test('đăng nhập đúng: trả thông tin user và đặt cookie tl_at an to�
     displayName: 'Người thử',
     role: 'STAFF',
     clearance: 2,
+    wallet: null,
+    hasKeys: false,
   });
   // Chưa bật 2FA, còn mật khẩu tạm: phải đi tiếp tới bước thiết lập (GĐ4)
   assert.equal(res.body.next, 'SETUP');

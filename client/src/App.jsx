@@ -1,96 +1,167 @@
-// Trang kiểm tra cài đặt (gói M01). Gói M07 thay bằng router và 16 màn hình theo bản mẫu.
-import { useEffect, useState } from 'react';
-import { CLEARANCE_LABEL, sha256Hex, canonicalJson } from '@taskledger/shared';
+// Gốc ứng dụng (M07): bộ định tuyến và chốt chặn điều hướng (M07-R03).
+//
+// Đường dẫn tiếng Việt không dấu, mỗi màn hình SC01–SC16 một đường dẫn:
+//   /dang-nhap (SC01, SC02)   /thiet-lap (SC03)   /mo-khoa (SC04)   /ho-so (SC05)
+//   /nhiem-vu (SC06)   /nhiem-vu/moi (SC07)   /nhiem-vu/:taskId (SC08–SC11)   /kho-luu-tru (SC12)
+//   /quan-tri/tai-khoan (SC13)   /quan-tri/nhat-ky (SC14)   /quan-tri/an-ninh (SC15, SC16)
+//   /kiem-tra: trang kiểm tra cài đặt của M01
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { apiHandlers } from './api/client.js';
+import { SessionProvider, useSession, requiredGatePath, homePathFor } from './session.jsx';
+import { ServerStatusProvider } from './serverStatus.jsx';
+import { ToastProvider } from './components/Toast.jsx';
+import { Layout } from './components/Layout.jsx';
+import { InstallCheck } from './pages/InstallCheck.jsx';
 
-// Vector chuẩn: SHA-256("abc"). Trình duyệt phải ra đúng giá trị này, giống Node (M01-R05).
-const ABC_SHA256 = '0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-// Hash của canonicalJson một object tiếng Việt, tính sẵn bằng Node (shared/test/hash.test.js).
-const SAMPLE = { title: 'Nhiệm vụ Tuyệt mật', b: [2, 1], a: null };
-const SAMPLE_SHA256 = '0xc1b000305ae607ab3c5df357438d27a8f7aad65448c6df26204b4ed3404be8d7';
-
-function Row({ label, ok, detail }) {
+/** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
+function PlaceholderPage({ title }) {
   return (
-    <tr>
-      <td>{label}</td>
-      <td className={ok ? 'ok' : 'bad'}>{ok ? 'OK' : 'LỖI'}</td>
-      <td className="muted">{detail}</td>
-    </tr>
+    <div className="head">
+      <div>
+        <h1>{title}</h1>
+        <div className="muted">Màn hình đang được xây dựng.</div>
+      </div>
+    </div>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <div className="center" role="status">
+      <p className="muted">Đang tải…</p>
+    </div>
+  );
+}
+
+/**
+ * Bọc các màn hình trong ứng dụng: chưa đăng nhập, chưa thiết lập xong, chưa mở khóa thì chuyển đi
+ * đúng chỗ (M07-R03). `roles`: chỉ vai trò này mới được vào (ví dụ quản trị chỉ ADMIN).
+ * Đây chỉ là điều hướng cho tiện: quyền thật do server kiểm ở MỌI API, giao diện không phải lớp bảo vệ.
+ */
+function RequireReady({ roles, children }) {
+  const session = useSession();
+  if (session.status === 'loading') return <LoadingScreen />;
+  const gatePath = requiredGatePath(session);
+  if (gatePath) return <Navigate to={gatePath} replace />;
+  if (roles && !roles.includes(session.user.role)) return <Navigate to={homePathFor(session.user)} replace />;
+  return children;
+}
+
+/** Nối lớp API với router: 403 SETUP_REQUIRED thì chuyển tới SC03 (M07-R02). */
+function ApiNavigationBridge() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    apiHandlers.onSetupRequired = () => {
+      if (location.pathname !== '/thiet-lap') navigate('/thiet-lap', { replace: true });
+    };
+  }, [navigate, location.pathname]);
+  return null;
+}
+
+function AppRoutes() {
+  const session = useSession();
+  return (
+    <>
+      <ApiNavigationBridge />
+      <Routes>
+        <Route path="/kiem-tra" element={<InstallCheck />} />
+        <Route path="/dang-nhap" element={<PlaceholderPage title="Đăng nhập" />} />
+        <Route path="/thiet-lap" element={<PlaceholderPage title="Thiết lập lần đầu" />} />
+        <Route path="/mo-khoa" element={<PlaceholderPage title="Mở khóa mã hóa" />} />
+
+        <Route
+          element={
+            <RequireReady>
+              <Layout />
+            </RequireReady>
+          }
+        >
+          <Route path="/ho-so" element={<PlaceholderPage title="Hồ sơ" />} />
+          <Route
+            path="/nhiem-vu"
+            element={
+              <RequireReady roles={['LEADER', 'STAFF']}>
+                <PlaceholderPage title="Nhiệm vụ" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/nhiem-vu/moi"
+            element={
+              <RequireReady roles={['LEADER']}>
+                <PlaceholderPage title="Giao nhiệm vụ" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/nhiem-vu/:taskId"
+            element={
+              <RequireReady roles={['LEADER', 'STAFF']}>
+                <PlaceholderPage title="Chi tiết nhiệm vụ" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/kho-luu-tru"
+            element={
+              <RequireReady roles={['LEADER']}>
+                <PlaceholderPage title="Kho lưu trữ" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/quan-tri/tai-khoan"
+            element={
+              <RequireReady roles={['ADMIN']}>
+                <PlaceholderPage title="Tài khoản" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/quan-tri/nhat-ky"
+            element={
+              <RequireReady roles={['ADMIN']}>
+                <PlaceholderPage title="Nhật ký truy cập" />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/quan-tri/an-ninh"
+            element={
+              <RequireReady roles={['ADMIN']}>
+                <PlaceholderPage title="Giám sát an ninh" />
+              </RequireReady>
+            }
+          />
+        </Route>
+
+        <Route
+          path="*"
+          element={
+            session.status === 'loading' ? (
+              <LoadingScreen />
+            ) : (
+              <Navigate to={requiredGatePath(session) ?? homePathFor(session.user)} replace />
+            )
+          }
+        />
+      </Routes>
+    </>
   );
 }
 
 export default function App() {
-  const [health, setHealth] = useState(null);
-  const [err, setErr] = useState('');
-  const [wallet, setWallet] = useState({ has: typeof window.ethereum !== 'undefined', chainId: null });
-  const [hashOk, setHashOk] = useState(null);
-
-  useEffect(() => {
-    Promise.all([sha256Hex('abc'), sha256Hex(canonicalJson(SAMPLE))])
-      .then(([a, b]) => setHashOk(a === ABC_SHA256 && b === SAMPLE_SHA256))
-      .catch(() => setHashOk(false));
-  }, []);
-
-  const load = () => {
-    setErr('');
-    fetch('/api/v1/health')
-      .then(r => r.json())
-      .then(setHealth)
-      .catch(() => setErr('Không gọi được server. Server đã chạy chưa (npm run dev)?'));
-    if (window.ethereum)
-      window.ethereum
-        .request({ method: 'eth_chainId' })
-        .then(id => setWallet({ has: true, chainId: parseInt(id, 16) }));
-  };
-  useEffect(load, []);
-
   return (
-    <main>
-      <h1>
-        Task<span>Ledger</span>
-      </h1>
-      <p className="muted">
-        Trang kiểm tra cài đặt. Đủ 6 dòng OK là môi trường đã sẵn sàng để bắt đầu các gói việc.
-      </p>
-      {err && <p className="bad">{err}</p>}
-      <table>
-        <tbody>
-          <Row label="Server" ok={!!health} detail="https://localhost:8443" />
-          <Row label="MySQL" ok={health?.db} detail="npm run db:up, rồi npm run db:password nếu lỗi" />
-          <Row
-            label="Blockchain"
-            ok={health?.chainInfo?.node}
-            detail={health?.chainInfo?.node ? 'block ' + health.chainInfo.block : 'npm run chain'}
-          />
-          <Row
-            label="Contract"
-            ok={health?.chainInfo?.contract}
-            detail={health?.chainInfo?.address || 'npm run deploy'}
-          />
-          <Row
-            label="Mã hóa trình duyệt"
-            ok={hashOk}
-            detail="Web Crypto SHA-256 và canonicalJson khớp với Node"
-          />
-          <Row
-            label="MetaMask"
-            ok={wallet.has && wallet.chainId === 31337}
-            detail={
-              !wallet.has
-                ? 'Chưa cài tiện ích MetaMask'
-                : wallet.chainId === 31337
-                  ? 'Mạng Hardhat 31337'
-                  : 'Chuyển MetaMask sang mạng Hardhat (chain ID 31337), xem README mục 4'
-            }
-          />
-        </tbody>
-      </table>
-      <p>
-        <button onClick={load}>Kiểm tra lại</button>
-      </p>
-      <p className="muted">
-        Bản mẫu giao diện cần làm theo: <a href="/prototype.html">/prototype.html</a>. Cấp mật dùng chung:{' '}
-        {Object.values(CLEARANCE_LABEL).join(', ')}.
-      </p>
-    </main>
+    <BrowserRouter>
+      <ServerStatusProvider>
+        <SessionProvider>
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
+        </SessionProvider>
+      </ServerStatusProvider>
+    </BrowserRouter>
   );
 }
