@@ -21,6 +21,9 @@ import { WsProvider } from './ws/WsProvider.jsx';
 import { TaskListPage } from './pages/TaskListPage.jsx';
 import { AssignTaskPage } from './pages/AssignTaskPage.jsx';
 import { TaskDetailPage } from './pages/TaskDetailPage.jsx';
+import { ArchivePage } from './pages/ArchivePage.jsx';
+import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
+import { AdminLogsPage } from './pages/AdminLogsPage.jsx';
 
 /** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
 function PlaceholderPage({ title }) {
@@ -115,7 +118,7 @@ function AppRoutes() {
             path="/kho-luu-tru"
             element={
               <RequireReady roles={['LEADER']}>
-                <PlaceholderPage title="Kho lưu trữ" />
+                <ArchivePage />
               </RequireReady>
             }
           />
@@ -123,7 +126,7 @@ function AppRoutes() {
             path="/quan-tri/tai-khoan"
             element={
               <RequireReady roles={['ADMIN']}>
-                <PlaceholderPage title="Tài khoản" />
+                <AdminUsersPage />
               </RequireReady>
             }
           />
@@ -131,7 +134,7 @@ function AppRoutes() {
             path="/quan-tri/nhat-ky"
             element={
               <RequireReady roles={['ADMIN']}>
-                <PlaceholderPage title="Nhật ký truy cập" />
+                <AdminLogsPage />
               </RequireReady>
             }
           />
