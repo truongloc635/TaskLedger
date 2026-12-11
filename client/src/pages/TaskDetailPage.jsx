@@ -1,5 +1,5 @@
 // SC08–SC11 Chi tiết nhiệm vụ: nội dung đã giải mã, hành động theo vai trò, bài nộp (Lãnh đạo), lịch sử
-// blockchain và kiểm toàn vẹn (M07-R06, R10). Chat nằm bên phải (GĐ7).
+// blockchain và kiểm toàn vẹn (M07-R06, R10). Chat mã hóa đầu-cuối nằm bên phải (TaskChat, R09).
 //
 // Hành động hiện theo vai trò và trạng thái (bảng T1–T7). Đây chỉ để giao diện gọn: contract và server
 // vẫn kiểm lại tất cả, ẩn nút không phải lớp bảo vệ.
@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
-import { useWsMessages } from '../ws/WsProvider.jsx';
+import { useWs, useWsMessages } from '../ws/WsProvider.jsx';
 import { useChainAction } from '../chain/useChainAction.jsx';
 import { ChainError } from '../chain/wallet.js';
 import {
@@ -35,6 +35,8 @@ import { Stamp, Pill } from '../components/Badges.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { ReasonModal } from '../components/ReasonModal.jsx';
 import { SubmitModal } from '../components/SubmitModal.jsx';
+import { TaskChat } from '../components/TaskChat.jsx';
+import { sendChatText } from '../tasks/chatCrypto.js';
 import { DataTable } from '../components/DataTable.jsx';
 import { useToast } from '../components/Toast.jsx';
 import {
@@ -250,6 +252,7 @@ export function TaskDetailPage() {
   const { user } = useSession();
   const showToast = useToast();
   const { startChainAction, chainActionModal } = useChainAction();
+  const { wsClient } = useWs();
   const [detail, setDetail] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [chainHistory, setChainHistory] = useState(null);
@@ -378,18 +381,24 @@ export function TaskDetailPage() {
 
   const runRework = async reason => {
     setOpenModal(null);
-    afterChainAction(
-      await startChainAction({
-        title: 'Yêu cầu làm lại',
-        action: 'Rework',
-        successMessage: 'Đã yêu cầu làm lại.',
-        prepare: async () => {
-          const encReason = await encryptText(detail.taskKey, reason);
-          const { data } = await api.post(`/tasks/${task.id}/rework`, { encReason });
-          return fromContractCall(data.contractCall);
-        },
-      }),
-    );
+    const result = await startChainAction({
+      title: 'Yêu cầu làm lại',
+      action: 'Rework',
+      successMessage: 'Đã yêu cầu làm lại.',
+      prepare: async () => {
+        const encReason = await encryptText(detail.taskKey, reason);
+        const { data } = await api.post(`/tasks/${task.id}/rework`, { encReason });
+        return fromContractCall(data.contractCall);
+      },
+    });
+    // Server chỉ lưu hash của lý do (để đối chiếu với chain). Để Người nộp đọc được lý do, đăng nó vào
+    // chat dưới dạng tin mã hóa đầu-cuối như mọi tin khác.
+    if (result && wsClient) {
+      await sendChatText(wsClient, detail.taskKey, task.id, user.id, `Yêu cầu làm lại: ${reason}`).catch(
+        () => {},
+      );
+    }
+    afterChainAction(result);
   };
 
   const runSubmit = async ({ content, note, files }) => {
@@ -688,10 +697,17 @@ export function TaskDetailPage() {
           )}
         </div>
 
-        <div className="card">
-          <h3>Chat nhiệm vụ</h3>
-          <p className="muted small">Đang xây dựng.</p>
-        </div>
+        <TaskChat
+          task={task}
+          taskKey={detail.taskKey}
+          myUserId={user.id}
+          isClosed={isClosed}
+          chatDigest={
+            chainHistory?.items?.find(
+              chainEvent => chainEvent.action === 'Complete' || chainEvent.action === 'Cancel',
+            )?.dataHash
+          }
+        />
       </div>
 
       {openModal === 'feedback' && (

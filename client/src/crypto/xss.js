@@ -5,7 +5,7 @@
 // gửi security.report (kind XSS_PATTERN, taskId) để Quản trị viên biết có người đang thử tấn công.
 //
 // Quét KHÔNG phải là lớp chặn chính. Lớp chặn chính là React luôn hiện tin nhắn bằng text node (không
-// bao giờ dangerouslySetInnerHTML) và CSP chặn script nội tuyến. Quét chỉ để PHÁT HIỆN và báo cáo, nên
+// bao giờ chèn HTML thô) và CSP chặn script nội tuyến. Quét chỉ để PHÁT HIỆN và báo cáo, nên
 // được phép bắt hơi rộng; lỡ bắt nhầm thì chỉ thêm một dòng cảnh báo, không mất tin nhắn nào.
 
 /** Ba nhóm mẫu theo mục 11.2. Tên mẫu (không phải nội dung) là thứ duy nhất được báo đi. */
