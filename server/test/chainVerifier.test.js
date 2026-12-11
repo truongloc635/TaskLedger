@@ -16,7 +16,7 @@ const FORM_HASH = keccakOfText('form giao mẫu cho verifyTx');
 const SUBMISSION_HASH = keccakOfText('bài nộp mẫu cho verifyTx');
 
 let testChain;
-// Ba người dùng, mỗi người một tài khoản Hardhat, ký giao dịch như bấm xác nhận trên MetaMask.
+// Ba người dùng, mỗi người một tài khoản Hardhat, ký giao dịch như bấm Ký trong app.
 let leaderLedger, submitterLedger;
 let leaderAddress, submitterAddress, otherStaffAddress;
 
@@ -169,7 +169,7 @@ test('Nghiệm thu 1: giao dịch thất bại (revert, status = 0) bị TX_FAIL
   // Nhận lần hai thì contract revert BadStatus. Bình thường ethers ước lượng gas trước và báo lỗi
   // ngay, KHÔNG gửi. Đặt sẵn gasLimit để ép gửi: giao dịch vẫn vào block nhưng status = 0.
   // Node Hardhat đào ngay lúc gửi nên báo lỗi revert luôn, kèm mã giao dịch đã vào block trong
-  // error.error.data.txHash. Trên mạng thật, MetaMask trả txHash và người dùng gửi về đúng như vậy.
+  // error.error.data.txHash. Trên mạng thật, ví trả txHash và trình duyệt gửi về đúng như vậy.
   let failedTxHash;
   try {
     await submitterLedger.accept(chainTaskId, { gasLimit: 200_000 });

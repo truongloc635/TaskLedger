@@ -47,4 +47,4 @@ if (noDocker) {
   info('Còn phải tự chạy 4 file SQL bằng tài khoản root và đặt mật khẩu taskledger_app: xem README mục 3.');
 }
 info('Chạy hệ thống: npm run dev, rồi mở https://localhost:5173 (đủ 6 dòng OK là sẵn sàng).');
-info('Cấu hình MetaMask: README mục 4.');
+info('Không cần MetaMask: ví sinh trong trình duyệt lúc tạo khóa (README mục 4).');

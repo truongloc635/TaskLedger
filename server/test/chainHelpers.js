@@ -116,7 +116,7 @@ export async function startTestChain() {
     abi,
     deployBlock,
     // Node Hardhat mở khóa sẵn 20 tài khoản: getSigner(i) ký giao dịch bằng tài khoản thứ i,
-    // giống người dùng bấm xác nhận trên MetaMask.
+    // giống người dùng bấm Ký trong hộp thoại ký của app.
     signerAt: index => testProvider.getSigner(index),
     // Deploy thêm một TaskLedger THỨ HAI (khác địa chỉ, registrar vẫn là tài khoản 0). Dùng để giả
     // lập kẻ gian tự deploy contract phát sự kiện TaskEvent y hệt (tiêu chí nghiệm thu 1).

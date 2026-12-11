@@ -50,7 +50,7 @@ after(async () => {
 
 /**
  * Tài khoản đã xong thiết lập, có khóa công khai, có ví là tài khoản Hardhat số walletIndex, đã được
- * registrar ghi lên contract (syncMember). `ledger` là contract ký bằng ví đó, như MetaMask.
+ * registrar ghi lên contract (syncMember). `ledger` là contract ký bằng ví đó, như ví trong trình duyệt.
  */
 async function createChainUser({ role, clearance, walletIndex }) {
   const signer = await testChain.signerAt(walletIndex);

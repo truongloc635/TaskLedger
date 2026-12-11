@@ -25,15 +25,15 @@ Chốt chặn điều hướng (`session.jsx`, `requiredGatePath`): chưa đăng
 
 ## Thư mục
 
-| Thư mục / file                               | Việc                                                                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `api/client.js`                              | axios: header CSRF, 401 thì refresh đúng một lần rồi gọi lại, 403 `SETUP_REQUIRED` về SC03 (R02)         |
-| `chain/wallet.js`                            | MetaMask: kiểm mạng 31337, kiểm đúng ví đã liên kết, dịch lỗi contract và lỗi 4001 (R05)                 |
-| `chain/chainAction.js`, `useChainAction.jsx` | Luồng 4 bước ghi chain: chuẩn bị, ký, chờ block, `confirm-tx` (R06)                                      |
-| `chain/integrity.js`                         | Kiểm toàn vẹn: đọc thẳng node Hardhat bằng `JsonRpcProvider`, tự tính hash (R10)                         |
-| `ws/client.js`                               | WebSocket: vé mới mỗi lần nối, nối lại 1/2/4/8 s tối đa 30 s, dừng khi 4001, hàng đợi, kiểm schema (R08) |
-| `tasks/`                                     | Mã hóa form giao, upload file, bọc khóa, kiểm formHash; mã hóa chat; kiểm form (R04, R07, R09)           |
-| `components/`                                | Component dùng chung (R01); `VulnerableMessage.jsx` là nơi duy nhất được chèn HTML thô                   |
+| Thư mục / file                               | Việc                                                                                                                                     |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `api/client.js`                              | axios: header CSRF, 401 thì refresh đúng một lần rồi gọi lại, 403 `SETUP_REQUIRED` về SC03 (R02)                                         |
+| `chain/wallet.js`                            | Ví trong trình duyệt: signer mở bằng mật khẩu khóa, nối thẳng node 31337, kiểm đúng ví đã liên kết, liên kết ví, dịch lỗi contract (R05) |
+| `chain/chainAction.js`, `useChainAction.jsx` | Luồng 4 bước ghi chain: chuẩn bị, **người dùng bấm Ký**, chờ block, `confirm-tx` (R06)                                                   |
+| `chain/integrity.js`                         | Kiểm toàn vẹn: đọc thẳng node Hardhat bằng `JsonRpcProvider`, tự tính hash (R10)                                                         |
+| `ws/client.js`                               | WebSocket: vé mới mỗi lần nối, nối lại 1/2/4/8 s tối đa 30 s, dừng khi 4001, hàng đợi, kiểm schema (R08)                                 |
+| `tasks/`                                     | Mã hóa form giao, upload file, bọc khóa, kiểm formHash; mã hóa chat; kiểm form (R04, R07, R09)                                           |
+| `components/`                                | Component dùng chung (R01); `VulnerableMessage.jsx` là nơi duy nhất được chèn HTML thô                                                   |
 
 ## Những chỗ đáng chú ý
 
@@ -46,17 +46,56 @@ Chốt chặn điều hướng (`session.jsx`, `requiredGatePath`): chưa đăng
 
 - `GET /tasks/:id` trả thêm `chainTaskId` (để gọi `accept`) và `leaderPublicKey` (để Người nộp mã hóa bài nộp). Tài liệu không có API nào đưa khóa công khai của Lãnh đạo cho Nhân viên.
 - Hủy nhiệm vụ không có ô "lý do hủy": API `cancel` chỉ nhận `chatDigest`, lý do nhập vào cũng không được lưu ở đâu.
+- **Không dùng MetaMask (GĐ11–GĐ14), xem mục dưới.**
 - Form giao chỉ liệt kê Nhân viên ĐỦ điều kiện (server lọc sẵn ở `/users/staff`), không liệt kê người không chọn được kèm lý do như bản mẫu.
+
+## Ví trong trình duyệt thay MetaMask (GĐ11–GĐ14)
+
+Tài liệu thiết kế (mục 8, US-04) ghi người dùng ký giao dịch bằng **ví MetaMask**. Bản này bỏ MetaMask để
+người dùng không phải cài tiện ích, nhập khóa ví hay chuyển mạng, nhưng **giữ nguyên nguyên tắc "mỗi
+người tự ký bằng ví riêng"**:
+
+1. **Sinh ví (SC03).** Trình duyệt sinh khóa ví secp256k1 cùng lúc với khóa ECDH. Hai khóa được bọc chung
+   một bản mã AES-GCM, khóa lấy từ mật khẩu khóa (PBKDF2 310000 vòng). Bản rõ có dạng
+   `"TLW1" ‖ khóa ví 32 byte ‖ PKCS8`. Server chỉ giữ bản mã nên không ký thay được.
+2. **Liên kết ví.** Trình duyệt ký thông điệp chứa nonce bằng ví mới rồi gửi `POST /wallet/link` (API của
+   M04, không đổi). Server ghi ví lên contract (`setMember`) và trên chain local thì nạp 1 ETH thử làm gas.
+3. **Ký giao dịch.** Hộp thoại 4 bước dừng ở bước 2, hiện hàm và tham số, chờ người dùng bấm **Ký** hoặc
+   **Từ chối**. `runChainAction` bắt buộc có `approveSignature`, không có thì báo lỗi, nên không có đường
+   ký ngầm. Bấm Ký thì trình duyệt ký bằng ví trong bộ nhớ và gửi thẳng tới `http://127.0.0.1:8545`.
+4. **Chain local khởi động lại** (mỗi lần `npm run dev`). Lúc server khởi động, `reconcile` đăng ký lại ví
+   và nạp lại gas.
+
+So với MetaMask:
+
+|                        | MetaMask (tài liệu)                 | Ví trong trình duyệt (bản này)                                              |
+| ---------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
+| Cài đặt                | Cài tiện ích, thêm mạng, nhập khóa  | Không cần gì                                                                |
+| Chống chối bỏ          | Có                                  | Có: khóa ví chỉ mở được bằng mật khẩu khóa của chính người đó               |
+| Khóa nằm ở đâu         | Trong tiện ích, tách khỏi trang web | Trong bộ nhớ của tab (dạng byte, vì Web Crypto không hỗ trợ secp256k1)      |
+| Script XSS lọt vào tab | Không đọc được khóa ví              | Đọc được khóa ví khi tab đang mở                                            |
+| Phí gas trên mạng thật | Người dùng tự nạp                   | Cần dịch vụ trả gas hộ (paymaster, relayer); ở local thì server nạp ETH thử |
+
+Điểm yếu XSS được giảm bằng ba lớp:
+
+- CSP chặn script lạ.
+- React luôn hiển thị văn bản thuần. `VulnerableMessage` chỉ chèn HTML khi đang ở chế độ VULNERABLE và bật DEMO_MODE.
+- Khóa ví chỉ sống tới khi đóng tab, tải lại trang hoặc đăng xuất. Lúc đăng xuất, `keyStore.clear()` ghi số 0 lên khóa trước khi bỏ.
+
+Tài khoản tạo khóa trước GĐ11 vẫn mở khóa được, nhưng không có ví. SC04 báo rõ và gợi ý nhờ Quản trị viên
+đặt lại khóa.
 
 ## Test
 
 `npm test -w client` (vitest). Test component chạy trong jsdom (`// @vitest-environment jsdom` ở đầu file).
 
-| Nghiệm thu                                                    | Cách kiểm                                                             |
-| ------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 1. Các luồng chạy được với backend và MetaMask                | Chạy tay: `npm run dev`, MetaMask nhập ví mẫu của Hardhat, mạng 31337 |
-| 2. `dangerouslySetInnerHTML` chỉ có trong `VulnerableMessage` | `test/chat/chat.test.js` grep toàn bộ `src/`                          |
-| 3. Không có khóa trong bộ nhớ lưu bền                         | `test/app/acceptance.test.js`                                         |
-| 4. Lighthouse Accessibility từ 85                             | Chạy tay trong Chrome DevTools                                        |
-| 5. Không lỗi console                                          | Chạy tay                                                              |
-| Test component form giao, form nộp                            | `test/components/forms.test.jsx`                                      |
+| Nghiệm thu                                                    | Cách kiểm                                                                                     |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 1. Các luồng chạy được với backend và blockchain              | Chạy tay: `npm run dev`, đăng nhập, thiết lập, giao và nhận nhiệm vụ (không cần cài tiện ích) |
+| 2. `dangerouslySetInnerHTML` chỉ có trong `VulnerableMessage` | `test/chat/chat.test.js` grep toàn bộ `src/`                                                  |
+| 3. Không có khóa trong bộ nhớ lưu bền                         | `test/app/acceptance.test.js`                                                                 |
+| 4. Lighthouse Accessibility từ 85                             | Chạy tay trong Chrome DevTools                                                                |
+| 5. Không lỗi console                                          | Chạy tay                                                                                      |
+| Test component form giao, form nộp                            | `test/components/forms.test.jsx`                                                              |
+| Ký trong app: Ký/Từ chối, không ký ngầm, sai ví               | `test/chain/chainAction.test.js`, `test/components/confirmTx.test.jsx`                        |
+| Khóa ví bọc bằng passphrase                                   | `test/crypto/keys.test.js`                                                                    |

@@ -308,8 +308,8 @@ function Modal({title, onClose, children, wide}) {
 function TxModal({req, me, onCancel, onDone}) {
   const [busy, setBusy] = useState(false);
   const go = () => { setBusy(true); setTimeout(onDone, 800); };
-  return <div className="overlay"><div className="modal mm" role="dialog" aria-modal="true" aria-label="MetaMask">
-    <div className="mmh"><span>MetaMask (mô phỏng)</span><span className="small">Hardhat · 31337</span></div>
+  return <div className="overlay"><div className="modal mm" role="dialog" aria-modal="true" aria-label="Ký giao dịch">
+    <div className="mmh"><span>Ký bằng ví của bạn</span><span className="small">Hardhat · 31337</span></div>
     <div className="mmb">
       <p className="small muted">Tài khoản <span className="mono">{cut(me.wallet || req.wallet, 8, 6)}</span></p>
       {req.kind === 'sign' ? <>
@@ -324,7 +324,7 @@ function TxModal({req, me, onCancel, onDone}) {
       </>}
       <div className="acts" style={{marginTop: 16}}>
         <button className="btn ghost" onClick={onCancel} disabled={busy}>Từ chối</button>
-        <button className="btn" onClick={go} disabled={busy}>{busy ? (req.kind === 'sign' ? 'Đang ký…' : 'Chờ xác nhận block…') : (req.kind === 'sign' ? 'Ký' : 'Xác nhận')}</button>
+        <button className="btn" onClick={go} disabled={busy}>{busy ? (req.kind === 'sign' ? 'Đang ký…' : 'Chờ xác nhận block…') : (req.kind === 'sign' ? 'Ký' : 'Ký giao dịch')}</button>
       </div>
     </div></div></div>;
 }
@@ -428,7 +428,7 @@ function TaskList({me, users, tasks, api}) {
       <div><h1>Nhiệm vụ</h1><div className="muted">{me.role === 'LEADER' ? 'Chỉ hiện nhiệm vụ do bạn tạo.' : 'Chỉ hiện nhiệm vụ bạn được giao và đủ cấp mật (' + CLS[me.clearance] + ').'}</div></div>
       {me.role === 'LEADER' && <button className="btn danger" onClick={() => api.go('new')} disabled={!me.wallet}>Giao nhiệm vụ</button>}
     </div>
-    {!me.wallet && <div className="note warn" style={{marginBottom: 12}}>Bạn chưa liên kết ví MetaMask nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.</div>}
+    {!me.wallet && <div className="note warn" style={{marginBottom: 12}}>Ví của bạn chưa liên kết nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.</div>}
     <div className="filters" role="group" aria-label="Lọc">{filters.filter(x => me.role === 'LEADER' || x[0] !== 'FEEDBACK').map(([k, l]) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{l} ({k === 'ALL' ? open.length : open.filter(t => t.status === k || (k === 'FEEDBACK' && t.hasFeedback) || (k === 'OVERDUE' && overdue(t))).length})</button>)}</div>
     <div className="tablebox"><table className="stack">
       <thead><tr><th>Nhiệm vụ</th><th>Cấp mật</th><th>Trạng thái</th><th>Hạn chót</th><th>Ghi chú</th></tr></thead>
@@ -499,7 +499,7 @@ function AssignForm({me, users, api}) {
       <select id="sb" value={v.submitter} onChange={e => set('submitter', e.target.value)}><option value="">Chọn trong số thành viên…</option>{v.members.map(id => <option key={id} value={id}>{nameOf(users, id)}</option>)}</select>
       <div className="small muted" style={{marginTop: 4}}>Chỉ người này được nhận nhiệm vụ và nộp kết quả.</div><div className="err">{err.submitter}</div>
       <label className="f">File đính kèm</label><FilePick files={files} setFiles={x => { setFiles(x); setErr(e => ({...e, files: ''})); }} err={err.files} />
-      <div className="note lock" style={{marginTop: 16}}>Khi bấm Giao: trình duyệt sinh khóa nhiệm vụ AES-256, mã hóa tiêu đề, mô tả và file, bọc khóa cho {v.members.length + 1} người (bạn và {v.members.length} thành viên), rồi mở MetaMask để ký createTask.</div>
+      <div className="note lock" style={{marginTop: 16}}>Khi bấm Giao: trình duyệt sinh khóa nhiệm vụ AES-256, mã hóa tiêu đề, mô tả và file, bọc khóa cho {v.members.length + 1} người (bạn và {v.members.length} thành viên), rồi hỏi bạn ký createTask bằng ví của mình.</div>
       <div className="row" style={{justifyContent: 'flex-end', marginTop: 16}}><button type="button" className="btn ghost" onClick={() => api.go('tasks')}>Hủy bỏ</button><button className="btn danger">Giao nhiệm vụ</button></div>
     </div>
   </form>;
@@ -536,7 +536,7 @@ function TaskDetail({me, users, t, mode, api}) {
         <div className="muted small" style={{marginTop: 4}}>Giao bởi {nameOf(users, t.leader)} · {fmt(t.created)} · hạn chót {fmt(t.deadline)}{t.rework > 0 ? ' · đã yêu cầu làm lại ' + t.rework + ' lần' : ''}</div></div>
       <div className="row">{acts}</div>
     </div>
-    {noW && !closed(t) && <div className="note warn" style={{marginBottom: 12}}>Cần liên kết ví MetaMask (trong Hồ sơ) trước khi thao tác.</div>}
+    {noW && !closed(t) && <div className="note warn" style={{marginBottom: 12}}>Ví của bạn chưa liên kết nên chưa thao tác được. Vào Hồ sơ để liên kết.</div>}
     {isSub && !isLeader && lastSub && !closed(t) && <div className="note lock" style={{marginBottom: 12}}>Bạn đã nộp phiên bản v{lastSub.v} lúc {fmt(lastSub.at)}. Nội dung được mã hóa bằng khóa công khai của Lãnh đạo nên chỉ Lãnh đạo đọc được, kể cả bạn cũng không xem lại được.</div>}
     {t.status === 'CANCELLED' && t.cancelReason && <div className="note bad" style={{marginBottom: 12}}>Lý do hủy: {t.cancelReason}</div>}
     <div className="detail">
@@ -660,8 +660,8 @@ function Profile({me, api}) {
           <h3 style={{marginTop: 18}}>Dấu vân tay khóa công khai</h3>
           <div className="note mono">{me.fp}</div>
           <p className="small muted" style={{marginTop: 6}}>So dãy này trực tiếp với đồng nghiệp để chắc server không tráo khóa.</p>
-          <h3 style={{marginTop: 18}}>Ví MetaMask</h3>
-          {me.wallet ? <p className="mono">{me.wallet}</p> : <><p className="muted small">Chưa liên kết. Bạn cần ký một thông điệp chứa nonce do server cấp.</p><button className="btn" onClick={api.linkWallet}>Liên kết ví</button></>}
+          <h3 style={{marginTop: 18}}>Ví blockchain</h3>
+          {me.wallet ? <p className="mono">{me.wallet}</p> : <><p className="muted small">Chưa liên kết. Ví sinh trong trình duyệt lúc tạo khóa; bấm để ký thông điệp chứa nonce do server cấp.</p><button className="btn" onClick={api.linkWallet}>Liên kết ví</button></>}
         </>}
       </div>
       <form className="card" onSubmit={change} noValidate><h2>Đổi mật khẩu</h2>
@@ -898,7 +898,7 @@ function App() {
         {view === 'security' && <Security mode={mode} sec={sec} bans={bans} api={api} />}
       </main>
     </div>
-    {txReq && <TxModal req={txReq} me={me} onCancel={() => { setTxReq(null); toast('Bạn đã từ chối trong MetaMask. Không có gì thay đổi.', 'bad'); }} onDone={() => { const r = txReq; setTxReq(null); r.onOk(); }} />}
+    {txReq && <TxModal req={txReq} me={me} onCancel={() => { setTxReq(null); toast('Bạn đã từ chối ký. Không có gì thay đổi.', 'bad'); }} onDone={() => { const r = txReq; setTxReq(null); r.onOk(); }} />}
     <Toasts toasts={toasts} />
   </>;
 }

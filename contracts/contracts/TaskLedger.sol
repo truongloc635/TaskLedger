@@ -121,7 +121,7 @@ contract TaskLedger {
     /// @return taskId Id của nhiệm vụ vừa tạo.
     /// @dev Kiểm đủ bảng "Quy tắc contract phải kiểm tra" ở mục 8 (M03-R04). Server (M05) cũng
     ///      kiểm các điều này, nhưng contract vẫn phải tự kiểm: người dùng có thể gọi contract
-    ///      thẳng bằng MetaMask, bỏ qua server; và server bị chiếm quyền cũng không được phép
+    ///      thẳng bằng ví của mình, bỏ qua server; và server bị chiếm quyền cũng không được phép
     ///      tạo nhiệm vụ trái quy tắc (BR-09).
     function createTask(
         bytes32 formHash,

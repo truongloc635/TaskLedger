@@ -115,7 +115,7 @@ test(
   },
 );
 
-test('chưa tới 15 phút thì giữ nguyên: Lãnh đạo có thể vẫn đang ký trên MetaMask', { skip }, async () => {
+test('chưa tới 15 phút thì giữ nguyên: Lãnh đạo có thể vẫn đang ký giao dịch', { skip }, async () => {
   const { taskId, filePath } = await createPendingTask({ minutesAgo: 10 });
   await runPendingChainCleanup();
   assert.equal(await taskExists(taskId), true);

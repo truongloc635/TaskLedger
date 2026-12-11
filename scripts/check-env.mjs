@@ -86,9 +86,7 @@ for (const [port, what] of [
     );
 }
 
-console.log(
-  '\nCòn cần tự cài: tiện ích MetaMask trên Chrome hoặc Edge (metamask.io), VS Code (khuyến nghị).',
-);
+console.log('\nCòn cần tự cài: VS Code (khuyến nghị). Không cần MetaMask: ví sinh ngay trong trình duyệt.');
 if (missing) {
   console.log(`\nThiếu ${missing} công cụ. Cài theo gợi ý trên rồi mở terminal mới và chạy lại.\n`);
   process.exit(1);

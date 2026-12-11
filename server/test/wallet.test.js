@@ -91,7 +91,7 @@ test(
     const signingWallet = Wallet.createRandom();
     const { signature } = await signLinkMessage(user, signingWallet);
 
-    // Gửi địa chỉ dạng checksum (hoa thường lẫn lộn) như MetaMask: server vẫn nhận.
+    // Gửi địa chỉ dạng checksum (hoa thường lẫn lộn) như ethers trả về: server vẫn nhận.
     const response = await postLink(user, { address: signingWallet.address, signature });
 
     assert.equal(response.status, 200);
@@ -265,7 +265,7 @@ test(
     assert.equal(secondResponse.body.gasFunded, false, 'số dư đã đủ thì không nạp thêm');
     assert.equal(await provider.getBalance(browserWallet.address), parseEther('1'));
 
-    // Ví vừa nạp gas tự gửi được giao dịch: không còn cần MetaMask hay tài khoản Hardhat có sẵn tiền.
+    // Ví vừa nạp gas tự gửi được giao dịch: không cần tiện ích ví hay tài khoản Hardhat có sẵn tiền.
     const connectedWallet = browserWallet.connect(provider);
     const selfTransfer = await connectedWallet.sendTransaction({ to: browserWallet.address, value: 1n });
     assert.equal((await selfTransfer.wait()).status, 1);

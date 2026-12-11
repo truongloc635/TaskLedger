@@ -2,18 +2,17 @@
 
 Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung: Node.js, React, MySQL 8, blockchain (Hardhat), chat WebSocket mã hóa đầu-cuối. Đồ án môn học, kèm đề bài 20 (phát hiện và phòng chống tấn công WebSocket).
 
-Repo này là **bộ khung khởi tạo**: gói M01 (nền tảng) đã làm sẵn, các gói M02 đến M11 làm tiếp theo tài liệu trong `docs/`. Sau khi cài xong, trang https://localhost:5173/kiem-tra hiện 6 dòng kiểm tra (server, MySQL, blockchain, contract, mã hóa trình duyệt, MetaMask); đủ 6 dòng OK là môi trường đã sẵn sàng.
+Repo này là **bộ khung khởi tạo**: gói M01 (nền tảng) đã làm sẵn, các gói M02 đến M11 làm tiếp theo tài liệu trong `docs/`. Sau khi cài xong, trang https://localhost:5173/kiem-tra hiện 6 dòng kiểm tra (server, MySQL, blockchain, contract, mã hóa trình duyệt, trình duyệt tới node); đủ 6 dòng OK là môi trường đã sẵn sàng.
 
 ## 1. Cài công cụ (mỗi máy một lần)
 
-| Công cụ  | Phiên bản                                 | Windows                                                                                                  | macOS                                           | Linux (Ubuntu)                                                                                       |
-| -------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Node.js  | 24 LTS                                    | `winget install CoreyButler.NVMforWindows`, mở PowerShell mới: `nvm install 24` rồi `nvm use 24`         | `brew install nvm`, rồi `nvm install 24`        | Cài nvm (github.com/nvm-sh/nvm), rồi `nvm install 24`                                                |
-| Git      | bất kỳ                                    | `winget install Git.Git`                                                                                 | `xcode-select --install`                        | `sudo apt install git`                                                                               |
-| Docker   | Docker Desktop hoặc Engine, có Compose v2 | Chạy `wsl --install` (khởi động lại máy), rồi `winget install Docker.DockerDesktop` và mở Docker Desktop | `brew install --cask docker`, mở Docker Desktop | Theo docs.docker.com/engine/install, rồi `sudo usermod -aG docker $USER` và đăng xuất, đăng nhập lại |
-| mkcert   | bất kỳ                                    | `winget install FiloSottile.mkcert` (hoặc `choco install mkcert`)                                        | `brew install mkcert nss`                       | `sudo apt install libnss3-tools mkcert`                                                              |
-| MetaMask | tiện ích trình duyệt                      | Chrome hoặc Edge: metamask.io                                                                            | như Windows                                     | như Windows                                                                                          |
-| VS Code  | khuyến nghị                               | `winget install Microsoft.VisualStudioCode`                                                              | `brew install --cask visual-studio-code`        | code.visualstudio.com                                                                                |
+| Công cụ | Phiên bản                                 | Windows                                                                                                  | macOS                                           | Linux (Ubuntu)                                                                                       |
+| ------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Node.js | 24 LTS                                    | `winget install CoreyButler.NVMforWindows`, mở PowerShell mới: `nvm install 24` rồi `nvm use 24`         | `brew install nvm`, rồi `nvm install 24`        | Cài nvm (github.com/nvm-sh/nvm), rồi `nvm install 24`                                                |
+| Git     | bất kỳ                                    | `winget install Git.Git`                                                                                 | `xcode-select --install`                        | `sudo apt install git`                                                                               |
+| Docker  | Docker Desktop hoặc Engine, có Compose v2 | Chạy `wsl --install` (khởi động lại máy), rồi `winget install Docker.DockerDesktop` và mở Docker Desktop | `brew install --cask docker`, mở Docker Desktop | Theo docs.docker.com/engine/install, rồi `sudo usermod -aG docker $USER` và đăng xuất, đăng nhập lại |
+| mkcert  | bất kỳ                                    | `winget install FiloSottile.mkcert` (hoặc `choco install mkcert`)                                        | `brew install mkcert nss`                       | `sudo apt install libnss3-tools mkcert`                                                              |
+| VS Code | khuyến nghị                               | `winget install Microsoft.VisualStudioCode`                                                              | `brew install --cask visual-studio-code`        | code.visualstudio.com                                                                                |
 
 Mở VS Code ở thư mục dự án, chọn "Install" khi được gợi ý cài các tiện ích khuyến nghị (ESLint, Prettier, Solidity, Docker, MySQL).
 
@@ -74,25 +73,15 @@ npm run dev       # Hardhat, deploy contract, server, client trong cùng một c
 
 Kiểm tra nhanh bằng dòng lệnh: `curl -k https://localhost:8443/api/v1/health` phải trả `"ok":true,"db":true,"chain":true`.
 
-Mở https://localhost:5173. Mỗi lần `npm run dev`, Hardhat tạo chain mới: contract được deploy lại và 5 ví mẫu được đăng ký lại tự động.
+Mở https://localhost:5173. Mỗi lần `npm run dev`, Hardhat tạo chain mới: contract được deploy lại, và lúc server khởi động `reconcile` tự đăng ký lại ví của mọi người dùng, nạp lại phí gas.
 
-### Cấu hình MetaMask (một lần)
+### Ví blockchain: không cần cài gì
 
-1. MetaMask, chọn mạng, "Thêm mạng thủ công": tên `Hardhat Local`, RPC `http://127.0.0.1:8545`, chain ID `31337`, ký hiệu `ETH`.
-2. "Thêm tài khoản", "Nhập tài khoản", dán khóa bí mật dưới đây cho tài khoản cần dùng khi thử.
+Không dùng MetaMask. Ví của mỗi người sinh ngay trong trình duyệt ở bước tạo khóa (SC03) và được khóa bằng mật khẩu khóa. Ví tự liên kết với tài khoản, server tự nạp 1 ETH thử làm phí gas (chỉ trên chain local 31337). Mỗi giao dịch, app hiện hộp thoại để người dùng bấm **Ký** hoặc **Từ chối**. Chi tiết và so sánh với MetaMask: `client/README.md`, mục "Ví trong trình duyệt thay MetaMask".
 
-| Số  | Người dùng mẫu                        | Địa chỉ                                    | Khóa bí mật                                                          |
-| --- | ------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
-| 0   | registrar (server dùng, không import) | 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 | `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` |
-| 1   | duc.tm · Lãnh đạo · Tuyệt mật         | 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 | `0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d` |
-| 2   | ha.lt · Lãnh đạo · Tối mật            | 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc | `0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a` |
-| 3   | an.nv · Nhân viên · Tuyệt mật         | 0x90f79bf6eb2c4f870365e785982e1f101e93b906 | `0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6` |
-| 4   | chi.pq · Nhân viên · Tối mật          | 0x15d34aaf54267db7d7c367839aaf71a00a2c6a65 | `0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a` |
-| 5   | long.dh · Nhân viên · Mật             | 0x9965507d1a55bcc2695c58ba16fb37d819b0a4dc | `0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba` |
+Tài khoản đăng nhập web của dữ liệu mẫu đều có mật khẩu `Matkhau@123`. Lần đăng nhập đầu, mỗi người quét QR bằng Google Authenticator, rồi đặt mật khẩu khóa (từ 12 ký tự).
 
-Đây là các khóa thử nghiệm mặc định của Hardhat, ai cũng biết. **Chỉ dùng trên mạng local, không bao giờ nạp tiền thật vào các địa chỉ này.** Tài khoản đăng nhập web của dữ liệu mẫu đều có mật khẩu `Matkhau@123`.
-
-Sau mỗi lần chain khởi động lại, MetaMask có thể báo lỗi nonce: vào Cài đặt, Nâng cao, "Xóa dữ liệu hoạt động".
+Tài khoản Hardhat số 0 là registrar của server (khóa nằm trong `.env`, mục `REGISTRAR_PRIVATE_KEY`). Muốn thử contract trực tiếp bằng tài khoản Hardhat 1 đến 5 (ví dụ script tấn công M10), chạy deploy với `SEED_CHAIN=true`. Đây là các khóa thử nghiệm ai cũng biết, **chỉ dùng trên mạng local**.
 
 ## 5. Lệnh thường dùng
 
@@ -143,7 +132,8 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 | Trang kiểm tra: MySQL LỖI                                  | `npm run db:up`, rồi `npm run db:password`                                                                                                              |
 | `Access denied for user 'taskledger_app'`                  | `npm run db:password`                                                                                                                                   |
 | Trình duyệt báo kết nối không an toàn                      | `npm run certs -- --force`, đóng hết cửa sổ trình duyệt rồi mở lại                                                                                      |
-| MetaMask báo nonce too high                                | Cài đặt, Nâng cao, Xóa dữ liệu hoạt động                                                                                                                |
+| Mã 2FA luôn báo sai                                        | Đồng hồ máy tính lệch giờ: Cài đặt, Thời gian, bật đặt giờ tự động rồi bấm Đồng bộ ngay                                                                 |
+| Hộp thoại ký báo "Chưa mở khóa ví"                         | Tải lại trang rồi nhập mật khẩu khóa (ví chỉ nằm trong bộ nhớ của tab)                                                                                  |
 | Dữ liệu trong MySQL không khớp chain sau khi khởi động lại | Chain mới mỗi lần `npm run dev`; xóa dữ liệu thử bằng `npm run db:reset`. Server in `reconcile: ... có thể node đã khởi động lại` là dấu hiệu cần reset |
 | PowerShell không cho chạy script                           | Dùng `setup.cmd`, hoặc `powershell -ExecutionPolicy Bypass -File .\setup.ps1`                                                                           |
 | `npm install` lỗi khi build `argon2` trên Windows          | Cài "Desktop development with C++" của Visual Studio Build Tools, rồi chạy lại                                                                          |
