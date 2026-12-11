@@ -135,7 +135,7 @@ export function TaskListPage() {
 
       {!user.wallet && (
         <div className="note warn" style={{ marginBottom: 12 }}>
-          Bạn chưa liên kết ví MetaMask nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.
+          Ví của bạn chưa liên kết nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.
         </div>
       )}
 

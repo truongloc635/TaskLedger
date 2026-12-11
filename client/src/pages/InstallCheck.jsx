@@ -1,5 +1,6 @@
 // Trang kiểm tra cài đặt (gói M01), giữ lại ở đường dẫn /kiem-tra để kiểm môi trường khi cài máy mới.
 import { useEffect, useState } from 'react';
+import { getChainProvider, HARDHAT_CHAIN_ID } from '../chain/wallet.js';
 import { CLEARANCE_LABEL, sha256Hex, canonicalJson } from '@taskledger/shared';
 
 // Vector chuẩn: SHA-256("abc"). Trình duyệt phải ra đúng giá trị này, giống Node (M01-R05).
@@ -21,7 +22,8 @@ function Row({ label, ok, detail }) {
 export function InstallCheck() {
   const [health, setHealth] = useState(null);
   const [err, setErr] = useState('');
-  const [wallet, setWallet] = useState({ has: typeof window.ethereum !== 'undefined', chainId: null });
+  // Trình duyệt tự gọi node (ví nằm trong trình duyệt, M07 GĐ13): kiểm trình duyệt tới được 127.0.0.1:8545.
+  const [browserChainId, setBrowserChainId] = useState(null);
   const [hashOk, setHashOk] = useState(null);
 
   useEffect(() => {
@@ -36,10 +38,10 @@ export function InstallCheck() {
       .then(r => r.json())
       .then(setHealth)
       .catch(() => setErr('Không gọi được server. Server đã chạy chưa (npm run dev)?'));
-    if (window.ethereum)
-      window.ethereum
-        .request({ method: 'eth_chainId' })
-        .then(id => setWallet({ has: true, chainId: parseInt(id, 16) }));
+    getChainProvider()
+      .send('eth_chainId', [])
+      .then(chainIdHex => setBrowserChainId(Number.parseInt(chainIdHex, 16)))
+      .catch(() => setBrowserChainId(0));
   };
   useEffect(load, []);
 
@@ -72,14 +74,12 @@ export function InstallCheck() {
             detail="Web Crypto SHA-256 và canonicalJson khớp với Node"
           />
           <Row
-            label="MetaMask"
-            ok={wallet.has && wallet.chainId === 31337}
+            label="Trình duyệt tới node"
+            ok={browserChainId === HARDHAT_CHAIN_ID}
             detail={
-              !wallet.has
-                ? 'Chưa cài tiện ích MetaMask'
-                : wallet.chainId === 31337
-                  ? 'Mạng Hardhat 31337'
-                  : 'Chuyển MetaMask sang mạng Hardhat (chain ID 31337), xem README mục 4'
+              browserChainId === HARDHAT_CHAIN_ID
+                ? 'Gọi được 127.0.0.1:8545, mạng Hardhat 31337 (ví ký giao dịch ngay trong trình duyệt)'
+                : 'Trình duyệt không gọi được node 127.0.0.1:8545 (npm run chain, kiểm CSP connect-src)'
             }
           />
         </tbody>

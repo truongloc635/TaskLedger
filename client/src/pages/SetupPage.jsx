@@ -9,6 +9,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { passwordProblems, PASSWORD_RULES } from '@taskledger/shared';
 import { api, apiErrorMessage } from '../api/client.js';
 import { generateUserKeys, unlockPrivateKey, keyStore } from '../crypto/index.js';
+import { linkBrowserWallet } from '../chain/wallet.js';
 import { useSession, needsEncryptionKeys, isSetupComplete, homePathFor } from '../session.jsx';
 import { AuthShell } from './AuthShell.jsx';
 
@@ -205,7 +206,10 @@ function EnableTotpStep({ totalSteps, onDone }) {
   );
 }
 
-/** Bước 3: sinh cặp khóa ECDH trong trình duyệt, bọc khóa bí mật bằng mật khẩu khóa (M06). */
+/**
+ * Bước 3: sinh cặp khóa ECDH và khóa ví trong trình duyệt, bọc chung bằng mật khẩu khóa (M06, M07 GĐ13),
+ * rồi tự liên kết ví: người dùng không phải cài MetaMask hay chép khóa ví ở đâu cả.
+ */
 function CreateKeysStep({ totalSteps, onDone }) {
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
@@ -224,10 +228,19 @@ function CreateKeysStep({ totalSteps, onDone }) {
     setIsBusy(true);
     try {
       // PBKDF2 310000 vòng mất vài trăm mili giây: nút hiện "Đang tạo khóa…" để người dùng không bấm lại.
-      const { publicKeyJwk, encPrivateKey } = await generateUserKeys(passphrase);
+      const { publicKeyJwk, encPrivateKey, walletPrivateKey } = await generateUserKeys(passphrase);
       await api.put('/me/keys', { publicKey: publicKeyJwk, encPrivateKey });
       // Vừa đặt mật khẩu khóa xong thì mở khóa luôn, khỏi bắt nhập lại ở SC04.
       keyStore.setPrivateKey(await unlockPrivateKey(encPrivateKey, passphrase));
+      keyStore.setWalletPrivateKey(walletPrivateKey);
+      walletPrivateKey.fill(0); // kho đã giữ bản sao riêng
+      try {
+        // Ký nonce bằng ví mới, server ghi ví lên contract và nạp gas. Lỗi ở đây (node tắt...) không làm
+        // hỏng khóa đã lưu: lần mở khóa sau (SC04) hoặc trang Hồ sơ sẽ tự liên kết lại.
+        await linkBrowserWallet();
+      } catch (linkError) {
+        console.warn('Chưa liên kết được ví, sẽ thử lại ở lần mở khóa sau', linkError);
+      }
       await onDone();
     } catch (error) {
       setErrorMessage(apiErrorMessage(error, 'Không tạo được khóa mã hóa, vui lòng thử lại.'));
@@ -240,8 +253,9 @@ function CreateKeysStep({ totalSteps, onDone }) {
     <form onSubmit={submit} noValidate>
       <StepHeader stepNumber={3} totalSteps={totalSteps} title="Tạo khóa mã hóa" />
       <p className="muted" style={{ marginTop: 8 }}>
-        Trình duyệt sinh cặp khóa ECDH P-256. Khóa bí mật được khóa bằng mật khẩu khóa trước khi gửi lên
-        server, nên server không bao giờ đọc được nội dung nhiệm vụ của bạn.
+        Trình duyệt sinh cặp khóa ECDH P-256 để mã hóa và một ví blockchain riêng của bạn để ký giao dịch. Cả
+        hai được khóa bằng mật khẩu khóa trước khi gửi lên server, nên server không đọc được nội dung nhiệm vụ
+        và không ký thay bạn được. Không cần cài thêm tiện ích nào.
       </p>
       <label className="f" htmlFor="setup-passphrase">
         Mật khẩu khóa
@@ -256,7 +270,7 @@ function CreateKeysStep({ totalSteps, onDone }) {
       />
       <div className="small muted" style={{ marginTop: 4 }}>
         Ít nhất {MIN_PASSPHRASE_LENGTH} ký tự, nên khác mật khẩu đăng nhập. Mỗi lần đăng nhập bạn sẽ nhập mật
-        khẩu này để mở khóa.
+        khẩu này để mở khóa và để ký giao dịch.
       </div>
       <label className="f" htmlFor="setup-confirm-passphrase">
         Nhập lại mật khẩu khóa
@@ -269,7 +283,8 @@ function CreateKeysStep({ totalSteps, onDone }) {
         autoComplete="new-password"
       />
       <div className="note warn" style={{ marginTop: 14 }}>
-        Quên mật khẩu khóa là mất quyền đọc mọi nhiệm vụ cũ. Quản trị viên cũng không khôi phục được.
+        Quên mật khẩu khóa là mất quyền đọc mọi nhiệm vụ cũ và mất ví. Quản trị viên cũng không khôi phục
+        được.
       </div>
       <label className="row small" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={understood} onChange={event => setUnderstood(event.target.checked)} />

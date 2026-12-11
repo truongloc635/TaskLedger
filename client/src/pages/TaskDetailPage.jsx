@@ -579,7 +579,7 @@ export function TaskDetailPage() {
 
       {hasNoWallet && !isClosed && (
         <div className="note warn" style={{ marginBottom: 12 }}>
-          Cần liên kết ví MetaMask (trong Hồ sơ) trước khi thao tác.
+          Ví của bạn chưa liên kết nên chưa thao tác được. Vào Hồ sơ để liên kết.
         </div>
       )}
       {task.status === 'PENDING_CHAIN' && (

@@ -3,7 +3,7 @@
 //   const { startChainAction, chainActionModal, isChainActionRunning } = useChainAction();
 //   await startChainAction({ title: 'Nhận nhiệm vụ', action: 'Accept', prepare: async () => ({ ... }) });
 //   ... và đặt {chainActionModal} vào JSX.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSession } from '../session.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { ConfirmTxModal } from '../components/ConfirmTxModal.jsx';
@@ -24,15 +24,37 @@ export function useChainAction() {
   const { user } = useSession();
   const showToast = useToast();
   const [modalState, setModalState] = useState(null);
+  // Hàm resolve của lời hỏi "Ký hay Từ chối" đang chờ. Dùng ref vì nút trong hộp thoại cần gọi đúng
+  // hàm của lần chạy hiện tại, không phải bản cũ bị giữ lại trong closure của lần render trước.
+  const resolveApprovalRef = useRef(null);
+
+  const answerApproval = useCallback(isApproved => {
+    resolveApprovalRef.current?.(isApproved);
+    resolveApprovalRef.current = null;
+    setModalState(current => (current ? { ...current, isAwaitingApproval: false } : current));
+  }, []);
 
   const startChainAction = useCallback(
     async ({ title, action, prepare, successMessage }) => {
-      setModalState({ title, currentStep: 'prepare', contractCall: null, errorMessage: '', isDone: false });
+      setModalState({
+        title,
+        currentStep: 'prepare',
+        contractCall: null,
+        errorMessage: '',
+        isDone: false,
+        isAwaitingApproval: false,
+      });
       try {
         const result = await runChainAction({
           expectedWallet: user.wallet,
           action,
           prepare,
+          // Dừng ở bước 2: hộp thoại hiện hàm và tham số, chờ người dùng bấm Ký hoặc Từ chối.
+          approveSignature: () =>
+            new Promise(resolve => {
+              resolveApprovalRef.current = resolve;
+              setModalState(current => ({ ...current, isAwaitingApproval: true }));
+            }),
           onStep: (step, details) =>
             setModalState(current => ({
               ...current,
@@ -52,7 +74,7 @@ export function useChainAction() {
         if (successMessage) showToast(successMessage);
         return result;
       } catch (error) {
-        // Từ chối trong MetaMask: đóng hộp thoại, báo một câu, không đổi gì (M07-R05).
+        // Từ chối ký: đóng hộp thoại, báo một câu, không đổi gì (M07-R05).
         if (error.code === 'REJECTED') {
           setModalState(null);
           showToast(error.message, 'bad');
@@ -72,6 +94,9 @@ export function useChainAction() {
       contractCall={modalState.contractCall}
       errorMessage={modalState.errorMessage}
       isDone={modalState.isDone}
+      isAwaitingApproval={modalState.isAwaitingApproval}
+      onApprove={() => answerApproval(true)}
+      onReject={() => answerApproval(false)}
       onClose={() => setModalState(null)}
     />
   );

@@ -1,12 +1,16 @@
 // Luồng 4 bước của MỌI hành động ghi blockchain (M07-R06, mục 8 tài liệu thiết kế):
 //   1. prepare  gọi REST chuẩn bị: mã hóa, lưu bản mã, server tính hash và trả tham số gọi contract
-//   2. sign     MetaMask ký và gửi giao dịch
+//   2. sign     người dùng xem hàm và tham số, bấm "Ký"; trình duyệt ký bằng ví của họ rồi gửi tới node
 //   3. mine     chờ giao dịch vào block
 //   4. confirm  gửi txHash tới POST /tasks/:id/confirm-tx; server tự đọc receipt và đổi trạng thái
 // Bước 5 (giao diện cập nhật khi nhận task.updated qua WebSocket) do màn hình lo.
 //
 // Vì sao server không tự gửi giao dịch: hành động phải do CHÍNH người dùng ký bằng ví của mình thì
 // blockchain mới chứng minh được "ai đã làm gì". Server chỉ lưu bản mã và xác minh lại.
+//
+// M07 GĐ13: ví nằm trong trình duyệt (không còn MetaMask hỏi xác nhận), nên chính hàm này phải DỪNG ở
+// bước 2 chờ người dùng bấm Ký (approveSignature). Không có bước này thì một nút bấm nhầm hay một
+// đoạn code lỗi sẽ âm thầm ký giao dịch thay người dùng, mất ý nghĩa "người dùng tự ký".
 import { api, apiErrorMessage } from '../api/client.js';
 import {
   getSigner,
@@ -14,6 +18,7 @@ import {
   translateChainError,
   isUserRejection,
   ChainError,
+  USER_REJECTED_MESSAGE,
 } from './wallet.js';
 
 /**
@@ -21,6 +26,7 @@ import {
  *   expectedWallet: string,
  *   action: 'Create'|'Accept'|'Feedback'|'Submit'|'Rework'|'Complete'|'Cancel',
  *   prepare: () => Promise<{ taskId: string, method: string, args: any[] }>,
+ *   approveSignature: (details: { method: string, args: any[] }) => Promise<boolean>,
  *   onStep?: (step: string, details?: object) => void,
  *   dependencies?: { getSigner, taskLedgerWithSigner, api } // test thay bằng bản giả
  * }} options
@@ -30,9 +36,14 @@ export async function runChainAction({
   expectedWallet,
   action,
   prepare,
+  approveSignature,
   onStep = () => {},
   dependencies = {},
 }) {
+  // Bắt buộc truyền: quên truyền thì báo lỗi ngay, KHÔNG mặc định "đồng ý" (mặc định đồng ý = ký ngầm).
+  if (typeof approveSignature !== 'function') {
+    throw new TypeError('runChainAction cần approveSignature: người dùng phải tự bấm Ký');
+  }
   const signerFactory = dependencies.getSigner ?? getSigner;
   const contractFactory = dependencies.taskLedgerWithSigner ?? taskLedgerWithSigner;
   const apiClient = dependencies.api ?? api;
@@ -54,12 +65,17 @@ export async function runChainAction({
   }
 
   onStep('sign', { method: prepared.method, args: prepared.args });
+  const isApproved = await approveSignature({ method: prepared.method, args: prepared.args });
+  if (!isApproved) {
+    // Từ chối: chưa có gì trên chain. Bản mã đã lưu ở bước 1 (nếu có) vẫn ở trạng thái chờ; với form
+    // giao, job của M04 tự xóa nhiệm vụ PENDING_CHAIN sau 15 phút.
+    throw new ChainError('REJECTED', USER_REJECTED_MESSAGE);
+  }
   let transaction;
   try {
     transaction = await contractFactory(signer)[prepared.method](...prepared.args);
   } catch (error) {
-    // Từ chối trong MetaMask: chưa có gì trên chain. Bản mã đã lưu ở bước 1 (nếu có) vẫn ở trạng thái chờ;
-    // với form giao, job của M04 tự xóa nhiệm vụ PENDING_CHAIN sau 15 phút.
+    // Lỗi khi gửi (node tắt, contract revert lúc ước tính gas...): chưa có gì trên chain.
     throw new ChainError(isUserRejection(error) ? 'REJECTED' : 'SEND', translateChainError(error));
   }
 

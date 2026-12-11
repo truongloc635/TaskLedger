@@ -4,7 +4,7 @@
 //   1. Trình duyệt sinh khóa nhiệm vụ, mã hóa tiêu đề, mô tả, từng file; bọc khóa cho Lãnh đạo và từng
 //      thành viên; POST /tasks. Server lưu bản mã ở trạng thái PENDING_CHAIN, trả formHash.
 //      Trình duyệt TỰ tính lại formHash, khớp mới cho ký.
-//   2. MetaMask ký createTask(formHash, cấp mật, ví thành viên, ví người nộp, hạn chót).
+//   2. Lãnh đạo bấm Ký, trình duyệt ký createTask bằng ví của Lãnh đạo (formHash, cấp mật, ví thành viên, ví người nộp, hạn chót).
 //   3. Chờ block.  4. Gửi txHash cho server: server đọc receipt, đổi sang ASSIGNED.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -255,8 +255,8 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
 
         <div className="note lock" style={{ marginTop: 16 }}>
           Khi bấm Giao: trình duyệt sinh khóa nhiệm vụ AES-256, mã hóa tiêu đề, mô tả và file, bọc khóa cho{' '}
-          {values.memberIds.length + 1} người (bạn và {values.memberIds.length} thành viên), rồi mở MetaMask
-          để ký createTask.
+          {values.memberIds.length + 1} người (bạn và {values.memberIds.length} thành viên), rồi hỏi bạn ký
+          createTask bằng ví của mình.
         </div>
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
           <button type="button" className="btn ghost" onClick={onCancel}>

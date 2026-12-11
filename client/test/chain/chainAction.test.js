@@ -1,7 +1,7 @@
-// Test M07 GĐ3: luồng 4 bước ghi blockchain (R06) và dịch lỗi MetaMask, contract (R05).
-// Signer, contract và API đều là bản giả: kiểm thứ tự bước và cách xử lý lỗi, không cần MetaMask.
+// Test M07 GĐ3, GĐ13: luồng 4 bước ghi blockchain (R06), nút Ký/Từ chối, dịch lỗi contract (R05),
+// ví trong trình duyệt (thay MetaMask). Contract và API là bản giả: kiểm thứ tự bước và cách xử lý lỗi.
 import { describe, test, expect, vi } from 'vitest';
-import { Interface } from 'ethers';
+import { Interface, Wallet, verifyMessage } from 'ethers';
 import contractInfo from '@taskledger/shared/contract.json';
 import { runChainAction } from '../../src/chain/chainAction.js';
 import {
@@ -9,7 +9,14 @@ import {
   isUserRejection,
   USER_REJECTED_MESSAGE,
   ChainError,
+  getSigner,
+  walletAddressFromKey,
+  currentWalletAddress,
+  linkBrowserWallet,
 } from '../../src/chain/wallet.js';
+import { keyStore, generateWalletKey } from '../../src/crypto/index.js';
+
+const approveAlways = async () => true;
 
 const TX_HASH = '0x' + 'ab'.repeat(32);
 
@@ -57,6 +64,7 @@ describe('runChainAction (R06)', () => {
       expectedWallet: '0xabc',
       action: 'Accept',
       prepare: prepareAccept,
+      approveSignature: approveAlways,
       onStep,
       dependencies,
     });
@@ -67,18 +75,48 @@ describe('runChainAction (R06)', () => {
     expect(result.confirmation.status).toBe('IN_PROGRESS');
   });
 
-  test('R05: từ chối trong MetaMask (4001) thì báo đúng câu và KHÔNG gọi confirm-tx', async () => {
-    const { dependencies, apiCalls } = createFakeDependencies({ sendError: { code: 'ACTION_REJECTED' } });
+  test('R05: bấm Từ chối thì KHÔNG ký, KHÔNG gửi giao dịch, KHÔNG gọi confirm-tx', async () => {
+    const { dependencies, apiCalls, sentCalls } = createFakeDependencies();
+    const approveSignature = vi.fn(async () => false);
     const error = await runChainAction({
       expectedWallet: '0xabc',
       action: 'Accept',
       prepare: prepareAccept,
+      approveSignature,
       dependencies,
     }).catch(caught => caught);
     expect(error).toBeInstanceOf(ChainError);
     expect(error.code).toBe('REJECTED');
     expect(error.message).toBe(USER_REJECTED_MESSAGE);
+    // Người dùng được xem đúng hàm và tham số trước khi quyết định.
+    expect(approveSignature).toHaveBeenCalledWith({ method: 'accept', args: [7] });
+    expect(sentCalls).toEqual([]);
     expect(apiCalls).toEqual([]);
+  });
+
+  test('GĐ13: không truyền approveSignature thì lỗi ngay, không bao giờ ký ngầm', async () => {
+    const { dependencies, sentCalls } = createFakeDependencies();
+    await expect(
+      runChainAction({ expectedWallet: '0xabc', action: 'Accept', prepare: prepareAccept, dependencies }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(sentCalls).toEqual([]);
+  });
+
+  test('chỉ gửi giao dịch SAU khi người dùng bấm Ký', async () => {
+    const { dependencies, sentCalls } = createFakeDependencies();
+    let approve;
+    const running = runChainAction({
+      expectedWallet: '0xabc',
+      action: 'Accept',
+      prepare: prepareAccept,
+      approveSignature: () => new Promise(resolve => (approve = resolve)),
+      dependencies,
+    });
+    await vi.waitFor(() => expect(approve).toBeTypeOf('function'));
+    expect(sentCalls).toEqual([]); // đang chờ người dùng: chưa có gì được gửi
+    approve(true);
+    await running;
+    expect(sentCalls).toEqual([['accept', [7]]]);
   });
 
   test('sai ví (kiểm trước khi lưu gì lên server): dừng ngay, không gọi prepare', async () => {
@@ -88,7 +126,13 @@ describe('runChainAction (R06)', () => {
     };
     const prepare = vi.fn(prepareAccept);
     await expect(
-      runChainAction({ expectedWallet: '0xabc', action: 'Accept', prepare, dependencies }),
+      runChainAction({
+        expectedWallet: '0xabc',
+        action: 'Accept',
+        prepare,
+        approveSignature: approveAlways,
+        dependencies,
+      }),
     ).rejects.toThrow('Ví đang chọn khác ví đã liên kết.');
     expect(prepare).not.toHaveBeenCalled();
   });
@@ -99,6 +143,7 @@ describe('runChainAction (R06)', () => {
       expectedWallet: '0xabc',
       action: 'Accept',
       prepare: prepareAccept,
+      approveSignature: approveAlways,
       dependencies,
     }).catch(caught => caught);
     expect(error.code).toBe('CONFIRM');
@@ -107,9 +152,9 @@ describe('runChainAction (R06)', () => {
 });
 
 describe('translateChainError (R05)', () => {
-  test('nhận ra từ chối dù lỗi bọc nhiều lớp', () => {
-    expect(isUserRejection({ code: 4001 })).toBe(true);
-    expect(isUserRejection({ info: { error: { code: 4001 } } })).toBe(true);
+  test('nhận ra từ chối (mã REJECTED của hộp thoại ký)', () => {
+    expect(isUserRejection({ code: 'REJECTED' })).toBe(true);
+    expect(isUserRejection({ code: 'SEND' })).toBe(false);
     expect(translateChainError({ code: 'ACTION_REJECTED' })).toBe(USER_REJECTED_MESSAGE);
   });
 
@@ -127,5 +172,54 @@ describe('translateChainError (R05)', () => {
 
   test('lỗi lạ thì ra câu chung, không lộ chi tiết kỹ thuật', () => {
     expect(translateChainError(new Error('could not coalesce error'))).toContain('Không gửi được giao dịch');
+  });
+});
+
+describe('ví trong trình duyệt (GĐ13, thay MetaMask)', () => {
+  test('chưa mở khóa ví thì getSigner báo WALLET_LOCKED', async () => {
+    keyStore.clear();
+    await expect(getSigner(null)).rejects.toMatchObject({ code: 'WALLET_LOCKED' });
+    expect(currentWalletAddress()).toBeNull();
+  });
+
+  test('địa chỉ tính từ khóa ví khớp ethers; ví đã liên kết khác thì WALLET_MISMATCH', async () => {
+    const walletKey = generateWalletKey();
+    const expectedAddress = new Wallet('0x' + Buffer.from(walletKey).toString('hex')).address.toLowerCase();
+    expect(walletAddressFromKey(walletKey)).toBe(expectedAddress);
+
+    keyStore.setWalletPrivateKey(walletKey);
+    expect(currentWalletAddress()).toBe(expectedAddress);
+    const signer = await getSigner(expectedAddress.toUpperCase().replace('0X', '0x'));
+    expect(signer.address.toLowerCase()).toBe(expectedAddress);
+    await expect(getSigner('0x' + '11'.repeat(20))).rejects.toMatchObject({ code: 'WALLET_MISMATCH' });
+    keyStore.clear();
+  });
+
+  test('linkBrowserWallet ký đúng thông điệp nonce của server bằng ví trong trình duyệt', async () => {
+    const walletKey = generateWalletKey();
+    keyStore.setWalletPrivateKey(walletKey);
+    const posted = [];
+    const fakeApi = {
+      get: async url => {
+        expect(url).toBe('/wallet/nonce');
+        return { data: { message: 'Liên kết ví với tài khoản an.nv trên TaskLedger. Nonce: 00ff' } };
+      },
+      post: async (url, body) => {
+        posted.push([url, body]);
+        return { data: { wallet: body.address.toLowerCase(), gasFunded: true } };
+      },
+    };
+    const result = await linkBrowserWallet({ apiClient: fakeApi });
+    const [[url, body]] = posted;
+    expect(url).toBe('/wallet/link');
+    // Server kiểm bằng verifyMessage: chữ ký phải ra đúng địa chỉ ví trong trình duyệt.
+    expect(
+      verifyMessage(
+        'Liên kết ví với tài khoản an.nv trên TaskLedger. Nonce: 00ff',
+        body.signature,
+      ).toLowerCase(),
+    ).toBe(walletAddressFromKey(walletKey));
+    expect(result.gasFunded).toBe(true);
+    keyStore.clear();
   });
 });

@@ -23,7 +23,7 @@ import { contractInfo, HARDHAT_RPC_URL } from './wallet.js';
 const contractInterface = new Interface(contractInfo.abi);
 let readOnlyProvider = null;
 
-/** Provider chỉ đọc, nối thẳng node Hardhat (không qua MetaMask, không qua server). */
+/** Provider chỉ đọc, nối thẳng node Hardhat (không qua server: server bị chiếm cũng không giả được). */
 function getReadOnlyProvider() {
   readOnlyProvider ??= new JsonRpcProvider(HARDHAT_RPC_URL, 31337, { staticNetwork: true });
   return readOnlyProvider;

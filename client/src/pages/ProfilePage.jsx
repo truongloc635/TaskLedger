@@ -3,34 +3,50 @@ import { useEffect, useState } from 'react';
 import { passwordProblems, PASSWORD_RULES } from '@taskledger/shared';
 import { api, apiErrorMessage } from '../api/client.js';
 import { fingerprint } from '../crypto/index.js';
-import { getSigner, translateChainError, isUserRejection, USER_REJECTED_MESSAGE } from '../chain/wallet.js';
+import { formatEther } from 'ethers';
+import {
+  currentWalletAddress,
+  linkBrowserWallet,
+  translateChainError,
+  walletBalance,
+} from '../chain/wallet.js';
 import { useSession, needsEncryptionKeys } from '../session.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { Stamp } from '../components/Badges.jsx';
 import { ROLE_LABEL } from '../labels.js';
 
 /**
- * Liên kết ví (M04-R03): server cấp nonce dùng một lần, người dùng KÝ thông điệp chứa nonce bằng ví.
- * Chữ ký chứng minh người này giữ khóa bí mật của ví; ký thông điệp không tốn phí, không tạo giao dịch.
+ * Ví của người dùng (M04-R03, M07 GĐ13). Ví sinh trong trình duyệt lúc tạo khóa và tự liên kết, nên
+ * thường chỉ cần HIỆN địa chỉ và số dư. Nút "Liên kết ví" chỉ còn cho trường hợp lần trước bị lỗi mạng.
+ * Liên kết = ký thông điệp chứa nonce do server cấp: chứng minh giữ khóa ví, không tốn phí, không ghi chain.
  */
 function WalletSection({ user, onLinked }) {
   const showToast = useToast();
   const [isBusy, setIsBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [balanceText, setBalanceText] = useState('');
+  const browserWallet = currentWalletAddress();
+
+  useEffect(() => {
+    if (!user.wallet) return;
+    let isCancelled = false;
+    walletBalance(user.wallet)
+      .then(balance => !isCancelled && setBalanceText(`${Number(formatEther(balance)).toFixed(4)} ETH thử`))
+      .catch(() => !isCancelled && setBalanceText('không đọc được (node blockchain chưa chạy?)'));
+    return () => {
+      isCancelled = true;
+    };
+  }, [user.wallet]);
 
   const linkWallet = async () => {
     setErrorMessage('');
     setIsBusy(true);
     try {
-      const signer = await getSigner(null); // chưa có ví liên kết nên ví nào đang chọn cũng được
-      const { data: nonceData } = await api.get('/wallet/nonce');
-      const signature = await signer.signMessage(nonceData.message);
-      await api.post('/wallet/link', { address: await signer.getAddress(), signature });
+      await linkBrowserWallet();
       await onLinked();
-      showToast('Đã liên kết ví. Server đã đăng ký ví lên contract.');
+      showToast('Đã liên kết ví. Server đã đăng ký ví lên contract và nạp phí gas.');
     } catch (error) {
-      if (isUserRejection(error)) showToast(USER_REJECTED_MESSAGE, 'bad');
-      else setErrorMessage(error.response ? apiErrorMessage(error) : translateChainError(error));
+      setErrorMessage(error.response ? apiErrorMessage(error) : translateChainError(error));
     } finally {
       setIsBusy(false);
     }
@@ -38,19 +54,23 @@ function WalletSection({ user, onLinked }) {
 
   return (
     <>
-      <h3 style={{ marginTop: 18 }}>Ví MetaMask</h3>
+      <h3 style={{ marginTop: 18 }}>Ví blockchain</h3>
       {user.wallet ? (
         <>
           <p className="mono">{user.wallet}</p>
+          <p className="small muted">Số dư: {balanceText || 'đang đọc…'}</p>
           <p className="small muted">
-            Đổi ví phải nhờ Quản trị viên: các nhiệm vụ đang mở đã ghi ví này trên blockchain.
+            Ví sinh trong trình duyệt và khóa bằng mật khẩu khóa của bạn; chỉ bạn ký được giao dịch bằng ví
+            này. Đổi ví phải nhờ Quản trị viên: các nhiệm vụ đang mở đã ghi ví này trên blockchain.
           </p>
         </>
       ) : (
         <>
-          <p className="muted small">Chưa liên kết. Bạn cần ký một thông điệp chứa nonce do server cấp.</p>
-          <button type="button" className="btn" onClick={linkWallet} disabled={isBusy}>
-            {isBusy ? 'Đang chờ MetaMask…' : 'Liên kết ví'}
+          <p className="muted small">
+            Chưa liên kết. {browserWallet ? `Ví trong trình duyệt: ${browserWallet}.` : 'Chưa mở khóa ví.'}
+          </p>
+          <button type="button" className="btn" onClick={linkWallet} disabled={isBusy || !browserWallet}>
+            {isBusy ? 'Đang liên kết…' : 'Liên kết ví'}
           </button>
         </>
       )}

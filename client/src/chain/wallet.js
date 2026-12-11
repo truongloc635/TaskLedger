@@ -1,16 +1,20 @@
-// MetaMask và contract TaskLedger phía trình duyệt (M07-R05).
+// Ví blockchain và contract TaskLedger phía trình duyệt (M07-R05).
 //
-// Ba điều kiện trước mỗi lần ký:
-//   1. Có MetaMask (window.ethereum).
-//   2. Đang ở mạng Hardhat local, chainId 31337. Sai mạng thì xin MetaMask chuyển; chưa có mạng thì
-//      xin thêm. Ký nhầm trên mạng khác là giao dịch đi vào một chain mà hệ thống không đọc.
-//   3. Ví đang chọn trong MetaMask PHẢI là ví đã liên kết với tài khoản. Contract chỉ biết ví: ký bằng
-//      ví khác thì contract từ chối (NotLeader, NotMember...) hoặc tệ hơn, ghi hành động dưới tên người khác.
-import { BrowserProvider, Contract, Interface } from 'ethers';
+// M07 GĐ13: KHÔNG dùng MetaMask. Mỗi người có ví riêng (khóa secp256k1) sinh trong trình duyệt lúc tạo
+// khóa (SC03), bọc chung với khóa mã hóa bằng mật khẩu khóa, chỉ mở được ở SC04. Trình duyệt tự ký
+// giao dịch bằng khóa này rồi gửi thẳng tới node Hardhat. Người dùng vẫn phải bấm "Ký" trong hộp thoại
+// (ConfirmTxModal) cho từng giao dịch: hành động trên chain vẫn là của chính họ (chống chối bỏ).
+//
+// Hai điều kiện trước mỗi lần ký:
+//   1. Đã mở khóa ví (keyStore có khóa ví). Chưa mở thì không ký được: phải nhập mật khẩu khóa.
+//   2. Địa chỉ của khóa ví PHẢI là ví đã liên kết với tài khoản. Contract chỉ biết ví: ký bằng ví khác
+//      thì contract từ chối (NotLeader, NotMember...) hoặc tệ hơn, ghi hành động dưới tên người khác.
+import { Contract, Interface, JsonRpcProvider, Wallet, hexlify } from 'ethers';
+import { api } from '../api/client.js';
+import { keyStore } from '../crypto/index.js';
 import contractInfo from '@taskledger/shared/contract.json';
 
 export const HARDHAT_CHAIN_ID = 31337;
-const HARDHAT_CHAIN_ID_HEX = '0x7a69';
 export const HARDHAT_RPC_URL = 'http://127.0.0.1:8545';
 
 /** Lỗi có mã riêng để màn hình phân biệt; message luôn là tiếng Việt cho người dùng. */
@@ -35,16 +39,16 @@ const CONTRACT_ERROR_MESSAGES = {
   BadClearance: 'Cấp mật phải từ 1 đến 3.',
 };
 
-export const USER_REJECTED_MESSAGE = 'Bạn đã từ chối trong MetaMask. Không có gì thay đổi.';
+export const USER_REJECTED_MESSAGE = 'Bạn đã từ chối ký. Không có gì thay đổi.';
 
 const contractInterface = new Interface(contractInfo.abi);
 
-/** Người dùng bấm "Từ chối" trong MetaMask: mã EIP-1193 là 4001, ethers v6 gói lại thành ACTION_REJECTED. */
+/** Người dùng bấm "Từ chối" trong hộp thoại ký (chainAction ném ChainError mã REJECTED). */
 export function isUserRejection(error) {
-  return error?.code === 'ACTION_REJECTED' || error?.code === 4001 || error?.info?.error?.code === 4001;
+  return error?.code === 'REJECTED' || error?.code === 'ACTION_REJECTED';
 }
 
-/** Tìm dữ liệu revert (selector + tham số) nằm sâu bên trong các lớp lỗi của ethers và MetaMask. */
+/** Tìm dữ liệu revert (selector + tham số) nằm sâu bên trong các lớp lỗi của ethers và node. */
 function findRevertData(error) {
   const candidates = [
     error?.data,
@@ -72,67 +76,70 @@ export function translateChainError(error) {
     }
   }
   if (error?.code === 'INSUFFICIENT_FUNDS') return 'Ví không đủ ETH trả phí gas trên mạng thử nghiệm.';
-  return 'Không gửi được giao dịch. Kiểm tra MetaMask và node Hardhat rồi thử lại.';
+  if (error?.code === 'NETWORK_ERROR' || error?.code === 'SERVER_ERROR' || error?.code === 'TIMEOUT')
+    return 'Không kết nối được node blockchain (127.0.0.1:8545). Kiểm tra npm run dev rồi thử lại.';
+  return 'Không gửi được giao dịch. Kiểm tra node Hardhat rồi thử lại.';
 }
 
-/** Có MetaMask không. Không có thì báo cách cài, không ném lỗi khó hiểu. */
-function requireEthereum() {
-  if (!globalThis.window?.ethereum) {
-    throw new ChainError('NO_METAMASK', 'Chưa cài tiện ích MetaMask. Cài MetaMask rồi tải lại trang.');
-  }
-  return window.ethereum;
+/** Provider nối thẳng node Hardhat. staticNetwork: mạng cố định 31337, ethers khỏi hỏi lại mỗi lần. */
+let chainProvider = null;
+export function getChainProvider() {
+  chainProvider ??= new JsonRpcProvider(HARDHAT_RPC_URL, HARDHAT_CHAIN_ID, { staticNetwork: true });
+  return chainProvider;
 }
 
-/** Đảm bảo MetaMask đang ở mạng Hardhat 31337; sai thì xin chuyển, chưa có thì xin thêm mạng. */
-export async function ensureHardhatNetwork() {
-  const ethereum = requireEthereum();
-  const currentChainId = Number.parseInt(await ethereum.request({ method: 'eth_chainId' }), 16);
-  if (currentChainId === HARDHAT_CHAIN_ID) return;
-  try {
-    await ethereum.request({
-      method: 'wallet_switchEthereumChain',
-      params: [{ chainId: HARDHAT_CHAIN_ID_HEX }],
-    });
-  } catch (switchError) {
-    if (isUserRejection(switchError)) {
-      throw new ChainError('WRONG_NETWORK', 'Hãy chuyển MetaMask sang mạng Hardhat Local (chain ID 31337).');
-    }
-    // 4902: MetaMask chưa biết mạng này, xin thêm vào.
-    if (switchError?.code === 4902 || switchError?.data?.originalError?.code === 4902) {
-      await ethereum.request({
-        method: 'wallet_addEthereumChain',
-        params: [
-          {
-            chainId: HARDHAT_CHAIN_ID_HEX,
-            chainName: 'Hardhat Local',
-            rpcUrls: [HARDHAT_RPC_URL],
-            nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-          },
-        ],
-      });
-      return;
-    }
-    throw switchError;
-  }
+/** Địa chỉ ví (chữ thường, như cột wallet_address của server) tính từ khóa ví 32 byte. */
+export function walletAddressFromKey(walletPrivateKey) {
+  return new Wallet(hexlify(walletPrivateKey)).address.toLowerCase();
+}
+
+/** Địa chỉ ví của người đang đăng nhập (đã mở khóa), hoặc null nếu chưa mở khóa ví. */
+export function currentWalletAddress() {
+  const walletPrivateKey = keyStore.getWalletPrivateKey();
+  return walletPrivateKey ? walletAddressFromKey(walletPrivateKey) : null;
 }
 
 /**
- * Signer của ví đang chọn trong MetaMask, sau khi đã kiểm mạng.
+ * Signer là ví trong bộ nhớ của tab, nối tới node Hardhat.
  * @param {string | null} expectedWallet ví đã liên kết; null khi đang liên kết ví lần đầu
  */
 export async function getSigner(expectedWallet) {
-  await ensureHardhatNetwork();
-  const browserProvider = new BrowserProvider(requireEthereum());
-  const signer = await browserProvider.getSigner(); // MetaMask hỏi quyền kết nối nếu chưa cấp
-  const selectedWallet = (await signer.getAddress()).toLowerCase();
-  if (expectedWallet && selectedWallet !== expectedWallet.toLowerCase()) {
+  const walletPrivateKey = keyStore.getWalletPrivateKey();
+  if (!walletPrivateKey) {
+    throw new ChainError(
+      'WALLET_LOCKED',
+      'Chưa mở khóa ví. Tải lại trang và nhập mật khẩu khóa (ví nằm chung với khóa mã hóa).',
+    );
+  }
+  const signer = new Wallet(hexlify(walletPrivateKey), getChainProvider());
+  const signerAddress = signer.address.toLowerCase();
+  if (expectedWallet && signerAddress !== expectedWallet.toLowerCase()) {
     throw new ChainError(
       'WALLET_MISMATCH',
-      `Ví đang chọn trong MetaMask (${selectedWallet.slice(0, 6)}…${selectedWallet.slice(-4)}) khác ví đã liên kết ` +
-        `(${expectedWallet.slice(0, 6)}…${expectedWallet.slice(-4)}). Hãy chuyển đúng tài khoản trong MetaMask.`,
+      `Ví trong trình duyệt (${signerAddress.slice(0, 6)}…${signerAddress.slice(-4)}) khác ví đã liên kết ` +
+        `(${expectedWallet.slice(0, 6)}…${expectedWallet.slice(-4)}). Liên hệ Quản trị viên để đổi ví.`,
     );
   }
   return signer;
+}
+
+/**
+ * Liên kết ví trong trình duyệt với tài khoản (M04-R03): xin nonce, ký thông điệp bằng khóa ví, gửi lên.
+ * Server kiểm chữ ký, ghi ví lên contract và nạp ETH thử làm gas (chain local).
+ * Ký thông điệp không phải giao dịch: không tốn phí, không ghi gì lên chain.
+ * @returns {Promise<{ wallet: string, gasFunded: boolean }>}
+ */
+export async function linkBrowserWallet({ apiClient = api } = {}) {
+  const signer = await getSigner(null);
+  const { data: nonceData } = await apiClient.get('/wallet/nonce');
+  const signature = await signer.signMessage(nonceData.message);
+  const { data } = await apiClient.post('/wallet/link', { address: signer.address, signature });
+  return data;
+}
+
+/** Số dư ETH thử của ví (để Hồ sơ hiện, biết còn đủ trả gas không). */
+export async function walletBalance(walletAddress) {
+  return getChainProvider().getBalance(walletAddress);
 }
 
 /** Contract TaskLedger gắn với signer để gửi giao dịch. Địa chỉ và ABI lấy từ shared/contract.json (M03). */
