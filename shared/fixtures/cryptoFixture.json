@@ -1,0 +1,116 @@
+{
+  "_comment": "Sinh bởi client/scripts/generateCryptoFixture.mjs. CHỈ DÙNG CHO TEST.",
+  "passphrase": "chi-dung-cho-test-fixture",
+  "leader": {
+    "userId": "d7b4aedd-95dd-4bb4-8a11-5b077b9d44f0",
+    "publicKeyJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "iPfNUVoBc_uHBddvD3qEg-farx1UNKMwnb66r2Jh45c",
+      "y": "ItRLvK9ADaea1_ab37XUcJ3xDl9sj74KoAgjJVwpzZU"
+    },
+    "encPrivateKey": {
+      "ct": "Qh4pnbvOMAuM44gl5pVSAD8AAb5kfOYhYJzRgytL7FCRaPXTIY8QNRcJn+4i502rem+NZVbnXLkjRZeJfUOMqo38ci4HFsNToIRZkcUzKoyOdiOyrGHPIaNy/RRRNDVOP6um80A/Zdxlt2IAUFD/QnLVuqrKikhB4MhnWCVq+sgibMQK7K66NNYTTttPLpu+Gx9bBT9udcspGA==",
+      "iv": "nyoSXqFNuUd1SCEh",
+      "salt": "IUmqa9icaB2mMUoOov66ww==",
+      "iterations": 310000
+    },
+    "fingerprint": "5195 4A31 7094 3290 CCA5 E3CC CA8A 4DE7"
+  },
+  "member": {
+    "userId": "532b9488-6b61-4191-9a69-1ba3ca6e8f40",
+    "publicKeyJwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "pB55LmLgmAwI4p_HCQn37GlNLMRi4pLxcTHooYo8hoA",
+      "y": "mmyjtOPfeGNCJNyKaF2no5as43ALrvuxDsYObaDBI7c"
+    },
+    "encPrivateKey": {
+      "ct": "z7j9lW94dPs9bW9OH1nRhfbSJKIAJ6WC1zhwmOHBucdLjWEll411K+JfStWlrDZ4vtwRub8piZRbTo4M7RZDEJQwgnN4ofQZdNK0W0p/8re7enh9DZi7KVOnhyc2Gn1o4c0sSxBhgqyy/Z8N0PYRbh2JMjosJQpzWPaWsdhfIQEjaYeFc1VI4TOeUOBwEf3uZIShTFp9fq9Hbg==",
+      "iv": "B+ElqS7cjcyM0f3k",
+      "salt": "KZGQhuw9WaTSLv755X80fg==",
+      "iterations": 310000
+    },
+    "fingerprint": "3FED C79E 26C8 B67A EA06 8812 0AB2 B66B",
+    "wallet": "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+  },
+  "task": {
+    "createTaskBody": {
+      "id": "3b357213-04e0-4a7e-811c-776bc46d9c5a",
+      "classification": 2,
+      "encTitle": {
+        "ct": "uB+HMgaHunYzPQtmlr8mM0zqIbwEPk0XPuVTCm+9RmST2zQV7qqY20c6AYkrLVxURIGu3VU=",
+        "iv": "F9J84vIT7XHeZoDj"
+      },
+      "encDescription": {
+        "ct": "UZ3BM6WdcgMNvU66dHNtzCAD39rGcuRJWQGw5DWzP6cJjcvQ6kAOR/QQpYLqkj0J5babKkcW71ojneEWx4M1pZYq+s3H3//Sb4Daqg4yYMPdmVe9tCd7IPH3SYY5NQJH2T9DNwQs7Og=",
+        "iv": "On2/bDDM8ji/XFpn"
+      },
+      "deadline": 1893456000,
+      "submitterId": "532b9488-6b61-4191-9a69-1ba3ca6e8f40",
+      "leaderKeyWrap": {
+        "ct": "r/CXFwic8+5wyaMon2d6d8PAqlxVYdcRVrqZ83898GJ9OxnU0Krft3WhrmghZJFE",
+        "iv": "1l5ZU17mugo93IiT",
+        "ephPub": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "RnpjXAn_iFcOEsPclWy3AaYA5X8VWdHmZec4O8Am5Ww",
+          "y": "_f6Uf8Ut4quKOhxWOTTAUuFAEEEbNx2OUvVNNl1miBA"
+        }
+      },
+      "members": [
+        {
+          "userId": "532b9488-6b61-4191-9a69-1ba3ca6e8f40",
+          "keyWrap": {
+            "ct": "zf6Ukv+q7Kyl+MKEq8HVEu1+JcIH5w7gLLwdnt8+PrLKGmAzw7CHIu2BejGk/361",
+            "iv": "f3uALm59KLW3EYGa",
+            "ephPub": {
+              "kty": "EC",
+              "crv": "P-256",
+              "x": "S0EvkeTrMpGbwC3F4CyPZGWZyBRHsxw9vkq1r2H4iFg",
+              "y": "XlodJLt9sx1AEZZZEwBUQysVkfmxBcwLdICh-6RX8VU"
+            }
+          }
+        }
+      ],
+      "attachmentIds": []
+    },
+    "plainTitle": "Kiểm kê kho hồ sơ mật quý IV",
+    "plainDescription": "Đối chiếu danh mục, ghi lại hồ sơ thiếu. Hoàn thành trước thứ Sáu.",
+    "formHash": "0xbc10487a9bedcff92227017934024f68aaf53cd87c97af659b5f2fd6c82dba5d"
+  },
+  "reason": {
+    "encReason": {
+      "ct": "mrojBKHZkbxwzscsHvdCfdBnz5mzKEKvrisNy/IWyFII7Io2TgCgKuFoWG7pGtEcWA2YI887SDGr1iF9gBuNHp506Aet1eBesBFwUDkxF1Q=",
+      "iv": "gaJE3ghqee8Ymkec"
+    },
+    "plainReason": "Thiếu quyền vào kho số 3, cần Lãnh đạo cấp thêm.",
+    "reasonHash": "0x32077da2d0b24aaa25f669df6631685b8aece9e26ed45c35e75ca7ae548571fc"
+  },
+  "submission": {
+    "encContent": {
+      "ct": "NiGN6yZYyamzeGa/31bwFvFdIEIBumYYD4GI8k6Ozqe1Hsh+Rz/pefxG7JSwzQ/VhhnK4JXwdzNH9qC+k93gtYuW44ITROGQacq9yb8vgg==",
+      "iv": "VBCpzGiK5n2YK+P3",
+      "ephPub": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "cGLHAiD5Sd6iMV-jokRb4joLZPjRtF48Q3DPKUHry30",
+        "y": "bGhIWoUacX7M2WNlq15GMWqj5tpvwBYZmnpXbT9Kja8"
+      }
+    },
+    "plainSubmission": {
+      "text": "Đã kiểm kê xong, thiếu 2 hồ sơ.",
+      "files": []
+    }
+  },
+  "chat": {
+    "senderId": "532b9488-6b61-4191-9a69-1ba3ca6e8f40",
+    "ts": 1767225600000,
+    "nonce": "fTrckOnUytT+180peDnrKA==",
+    "enc": {
+      "ct": "GvSQL4gw+IPVsteyepq1idblRAyl0vFrQvs/Y++S3JSIer+//lJUsT7bHpbKgSExGBChgdj8DmdhOxCohxBOstRcWWq8sQ==",
+      "iv": "5P7TxI8Ea8K44CS9"
+    },
+    "plainChat": "Chào cả nhóm, mình bắt đầu từ kệ A nhé."
+  }
+}
