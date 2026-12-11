@@ -13,6 +13,9 @@ import { ServerStatusProvider } from './serverStatus.jsx';
 import { ToastProvider } from './components/Toast.jsx';
 import { Layout } from './components/Layout.jsx';
 import { InstallCheck } from './pages/InstallCheck.jsx';
+import { LoginPage } from './pages/LoginPage.jsx';
+import { SetupPage } from './pages/SetupPage.jsx';
+import { UnlockPage } from './pages/UnlockPage.jsx';
 
 /** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
 function PlaceholderPage({ title }) {
@@ -67,9 +70,9 @@ function AppRoutes() {
       <ApiNavigationBridge />
       <Routes>
         <Route path="/kiem-tra" element={<InstallCheck />} />
-        <Route path="/dang-nhap" element={<PlaceholderPage title="Đăng nhập" />} />
-        <Route path="/thiet-lap" element={<PlaceholderPage title="Thiết lập lần đầu" />} />
-        <Route path="/mo-khoa" element={<PlaceholderPage title="Mở khóa mã hóa" />} />
+        <Route path="/dang-nhap" element={<LoginPage />} />
+        <Route path="/thiet-lap" element={<SetupPage />} />
+        <Route path="/mo-khoa" element={<UnlockPage />} />
 
         <Route
           element={
