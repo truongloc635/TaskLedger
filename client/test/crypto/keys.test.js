@@ -5,6 +5,8 @@ import { base64ToBytes, bytesToBase64 } from '../../src/crypto/encoding.js';
 import {
   generateUserKeys,
   unlockPrivateKey,
+  unlockUserKeys,
+  generateWalletKey,
   fingerprint,
   WrongPassphraseError,
   PBKDF2_ITERATIONS,
@@ -26,8 +28,9 @@ describe('generateUserKeys (R01)', () => {
     expect(base64ToBytes(encPrivateKey.iv)).toHaveLength(12);
     expect(encPrivateKey.iterations).toBe(PBKDF2_ITERATIONS);
     expect(PBKDF2_ITERATIONS).toBe(310_000);
-    // PKCS8 của P-256 là 138 byte, cộng 16 byte tag GCM: nằm trong giới hạn 32..512 byte của server.
-    expect(base64ToBytes(encPrivateKey.ct)).toHaveLength(138 + 16);
+    // GĐ11: "TLW1" 4 byte + khóa ví 32 byte + PKCS8 P-256 138 byte + tag GCM 16 byte = 190 byte,
+    // vẫn nằm trong giới hạn 32..512 byte của server M02 (không phải đổi server).
+    expect(base64ToBytes(encPrivateKey.ct)).toHaveLength(4 + 32 + 138 + 16);
   });
 
   test('hai lần sinh (kể cả cùng mật khẩu) ra khóa khác, salt khác', async () => {
@@ -81,5 +84,62 @@ describe('fingerprint (R03)', () => {
   test('JWK có thêm ext, key_ops (như Web Crypto xuất ra) vẫn cho cùng dấu vân tay', async () => {
     const jwkWithExtras = { ...userKeys.publicKeyJwk, ext: true, key_ops: [] };
     expect(await fingerprint(jwkWithExtras)).toBe(await fingerprint(userKeys.publicKeyJwk));
+  });
+});
+
+describe('khóa ví trong trình duyệt (M07 GĐ11, thay MetaMask)', () => {
+  test('generateUserKeys trả khóa ví 32 byte; mở lại bằng passphrase ra đúng khóa ví đó', async () => {
+    expect(userKeys.walletPrivateKey).toBeInstanceOf(Uint8Array);
+    expect(userKeys.walletPrivateKey).toHaveLength(32);
+    const { privateKey, walletPrivateKey } = await unlockUserKeys(userKeys.encPrivateKey, PASSPHRASE);
+    expect(Array.from(walletPrivateKey)).toEqual(Array.from(userKeys.walletPrivateKey));
+    // Khóa ECDH đi kèm vẫn mở được và vẫn không xuất được (giữ đúng R02).
+    expect(privateKey.extractable).toBe(false);
+    expect(privateKey.algorithm).toMatchObject({ name: 'ECDH', namedCurve: 'P-256' });
+  });
+
+  test('sai passphrase thì không lấy được khóa ví (chống chối bỏ: chỉ chủ tài khoản ký được)', async () => {
+    await expect(unlockUserKeys(userKeys.encPrivateKey, 'mat khau sai')).rejects.toBeInstanceOf(
+      WrongPassphraseError,
+    );
+  });
+
+  test('bản mã kiểu cũ (chỉ có PKCS8, tạo trước GĐ11) vẫn mở được, walletPrivateKey = null', async () => {
+    const subtle = globalThis.crypto.subtle;
+    const keyPair = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const pkcs8 = await subtle.exportKey('pkcs8', keyPair.privateKey);
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const passphraseKey = await subtle.importKey(
+      'raw',
+      new TextEncoder().encode(PASSPHRASE),
+      'PBKDF2',
+      false,
+      ['deriveKey'],
+    );
+    const wrappingKey = await subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+      passphraseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt'],
+    );
+    const legacyEncPrivateKey = {
+      ct: bytesToBase64(new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, wrappingKey, pkcs8))),
+      iv: bytesToBase64(iv),
+      salt: bytesToBase64(salt),
+      iterations: PBKDF2_ITERATIONS,
+    };
+    const unlocked = await unlockUserKeys(legacyEncPrivateKey, PASSPHRASE);
+    expect(unlocked.walletPrivateKey).toBeNull();
+    expect(unlocked.privateKey.type).toBe('private');
+  });
+
+  test('generateWalletKey: 32 byte, khác nhau mỗi lần, khác 0', () => {
+    const firstKey = generateWalletKey();
+    const secondKey = generateWalletKey();
+    expect(firstKey).toHaveLength(32);
+    expect(Buffer.from(firstKey).equals(Buffer.from(secondKey))).toBe(false);
+    expect(firstKey.some(byte => byte !== 0)).toBe(true);
   });
 });

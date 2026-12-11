@@ -73,4 +73,17 @@ describe('keyStore (R10)', () => {
     expect(() => keyStore.setPrivateKey('bXkgcHJpdmF0ZSBrZXk=')).toThrow(TypeError);
     expect(() => keyStore.setTaskKey('task-1', new Uint8Array(32))).toThrow(TypeError);
   });
+
+  test('GĐ11: giữ bản sao khóa ví 32 byte; clear() ghi đè số 0 và bỏ đi; sai độ dài thì từ chối', () => {
+    const walletKey = new Uint8Array(32).fill(7);
+    keyStore.setWalletPrivateKey(walletKey);
+    walletKey.fill(0); // nơi gọi xóa mảng của mình: kho vẫn giữ bản sao riêng
+    const storedKey = keyStore.getWalletPrivateKey();
+    expect(storedKey[0]).toBe(7);
+    keyStore.clear();
+    expect(keyStore.getWalletPrivateKey()).toBeNull();
+    expect(storedKey.every(byte => byte === 0)).toBe(true);
+    expect(() => keyStore.setWalletPrivateKey(new Uint8Array(31))).toThrow(TypeError);
+    expect(() => keyStore.setWalletPrivateKey('0x' + '11'.repeat(32))).toThrow(TypeError);
+  });
 });

@@ -7,6 +7,8 @@
 export {
   generateUserKeys,
   unlockPrivateKey,
+  unlockUserKeys,
+  generateWalletKey,
   fingerprint,
   WrongPassphraseError,
   PBKDF2_ITERATIONS,

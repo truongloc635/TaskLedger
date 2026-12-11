@@ -18,23 +18,25 @@ Mã hóa đầu-cuối bằng Web Crypto API có sẵn trong trình duyệt và 
 
 ## API
 
-| Hàm                                                  | Trả về                                                                                 | Ghi chú                                                                               |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `generateUserKeys(passphrase)`                       | `{ publicKeyJwk, encPrivateKey: { ct, iv, salt, iterations } }`                        | Gửi thẳng lên `PUT /me/keys`. PBKDF2-SHA256, salt 16 byte, 310000 vòng                |
-| `unlockPrivateKey(encPrivateKey, passphrase)`        | `CryptoKey` (không xuất được)                                                          | Sai mật khẩu: ném `WrongPassphraseError` (`name = 'WrongPassphrase'`)                 |
-| `fingerprint(publicKeyJwk)`                          | `"1A2B 3C4D ... (8 nhóm)"`                                                             | SHA-256 khóa raw, 16 byte đầu, in hoa                                                 |
-| `newTaskKey()`                                       | `CryptoKey` AES-256-GCM                                                                | Lãnh đạo sinh khi giao nhiệm vụ                                                       |
-| `wrapKeyFor(taskKey, recipientPublicJwk, info)`      | `{ ct, iv, ephPub }`                                                                   | `info = taskKeyInfo(taskId, userId người nhận)`                                       |
-| `unwrapKey(wrap, myPrivateKey, info)`                | `CryptoKey` (không xuất được)                                                          | Sai người, sai nhiệm vụ, bị sửa: ném lỗi                                              |
-| `encryptText(key, text, aad?)`                       | `{ ct, iv }`                                                                           | IV 12 byte ngẫu nhiên mỗi lần                                                         |
-| `decryptText(key, encrypted, aad?)`                  | `string`                                                                               | Bị sửa hoặc sai AAD: ném lỗi                                                          |
-| `chatAad(taskId, senderId, ts, nonce)`, `newNonce()` | chuỗi                                                                                  | `senderId` lấy từ server đóng dấu, không lấy từ nội dung tin                          |
-| `encryptForLeader(leaderPublicJwk, obj, taskId)`     | `{ ct, iv, ephPub }`                                                                   | Gửi lên làm `encContent`                                                              |
-| `decryptFromStaff(myPrivateKey, encrypted, taskId)`  | đối tượng gốc                                                                          |                                                                                       |
-| `encryptFile(file)`                                  | `{ blob, fileKeyRaw, sha256 }`                                                         | `sha256` là hash của bản mã, đúng giá trị server tính. Quá 10 MB: `FileTooLargeError` |
-| `decryptFile(blob, fileKeyRaw, mimeType?)`           | `Blob`                                                                                 |                                                                                       |
-| `scanXss(text)`                                      | `{ isSuspicious, matchedPatterns }`                                                    | Chỉ trả tên mẫu: `SCRIPT_TAG`, `EVENT_HANDLER`, `JAVASCRIPT_URL`                      |
-| `keyStore`                                           | `setPrivateKey`, `getPrivateKey`, `setTaskKey`, `getTaskKey`, `forgetTaskKey`, `clear` | Gọi `clear()` khi đăng xuất                                                           |
+| Hàm                                                  | Trả về                                                                                 | Ghi chú                                                                                                                                |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `generateUserKeys(passphrase)`                       | `{ publicKeyJwk, encPrivateKey: { ct, iv, salt, iterations }, walletPrivateKey }`      | Gửi `publicKeyJwk`, `encPrivateKey` lên `PUT /me/keys`. Bản mã gồm cả khóa ví (GĐ11 của M07). PBKDF2-SHA256, salt 16 byte, 310000 vòng |
+| `unlockPrivateKey(encPrivateKey, passphrase)`        | `CryptoKey` (không xuất được)                                                          | Sai mật khẩu: ném `WrongPassphraseError` (`name = 'WrongPassphrase'`)                                                                  |
+| `unlockUserKeys(encPrivateKey, passphrase)`          | `{ privateKey, walletPrivateKey }`                                                     | Mở cả khóa ECDH và khóa ví 32 byte. Bản mã kiểu cũ thì `walletPrivateKey = null`                                                       |
+| `generateWalletKey()`                                | `Uint8Array` 32 byte                                                                   | Khóa ví secp256k1 hợp lệ (1..n-1)                                                                                                      |
+| `fingerprint(publicKeyJwk)`                          | `"1A2B 3C4D ... (8 nhóm)"`                                                             | SHA-256 khóa raw, 16 byte đầu, in hoa                                                                                                  |
+| `newTaskKey()`                                       | `CryptoKey` AES-256-GCM                                                                | Lãnh đạo sinh khi giao nhiệm vụ                                                                                                        |
+| `wrapKeyFor(taskKey, recipientPublicJwk, info)`      | `{ ct, iv, ephPub }`                                                                   | `info = taskKeyInfo(taskId, userId người nhận)`                                                                                        |
+| `unwrapKey(wrap, myPrivateKey, info)`                | `CryptoKey` (không xuất được)                                                          | Sai người, sai nhiệm vụ, bị sửa: ném lỗi                                                                                               |
+| `encryptText(key, text, aad?)`                       | `{ ct, iv }`                                                                           | IV 12 byte ngẫu nhiên mỗi lần                                                                                                          |
+| `decryptText(key, encrypted, aad?)`                  | `string`                                                                               | Bị sửa hoặc sai AAD: ném lỗi                                                                                                           |
+| `chatAad(taskId, senderId, ts, nonce)`, `newNonce()` | chuỗi                                                                                  | `senderId` lấy từ server đóng dấu, không lấy từ nội dung tin                                                                           |
+| `encryptForLeader(leaderPublicJwk, obj, taskId)`     | `{ ct, iv, ephPub }`                                                                   | Gửi lên làm `encContent`                                                                                                               |
+| `decryptFromStaff(myPrivateKey, encrypted, taskId)`  | đối tượng gốc                                                                          |                                                                                                                                        |
+| `encryptFile(file)`                                  | `{ blob, fileKeyRaw, sha256 }`                                                         | `sha256` là hash của bản mã, đúng giá trị server tính. Quá 10 MB: `FileTooLargeError`                                                  |
+| `decryptFile(blob, fileKeyRaw, mimeType?)`           | `Blob`                                                                                 |                                                                                                                                        |
+| `scanXss(text)`                                      | `{ isSuspicious, matchedPatterns }`                                                    | Chỉ trả tên mẫu: `SCRIPT_TAG`, `EVENT_HANDLER`, `JAVASCRIPT_URL`                                                                       |
+| `keyStore`                                           | `setPrivateKey`, `getPrivateKey`, `setTaskKey`, `getTaskKey`, `forgetTaskKey`, `clear` | Gọi `clear()` khi đăng xuất                                                                                                            |
 
 ### Ví dụ: Lãnh đạo giao nhiệm vụ
 
@@ -92,3 +94,10 @@ Khóa file (`fileKeyRaw`) được cất cùng tên gốc và kiểu MIME trong 
 - **Server phân phối khóa công khai.** Biện pháp giảm thiểu là so dấu vân tay trực tiếp với nhau (SC05).
 - **Code JavaScript do server cung cấp.** Server bị chiếm quyền thì code có thể bị sửa để lấy khóa.
 - **`scanXss` chỉ để phát hiện và báo cáo**, không phải lớp chặn: không giải mã HTML entity. Lớp chặn chính là React hiện chữ bằng text node và CSP.
+
+## Khóa ví trong trình duyệt (M07 GĐ11, thay MetaMask)
+
+Bản rõ trước khi bọc bằng passphrase: `"TLW1"` (4 byte) ‖ khóa ví secp256k1 (32 byte) ‖ khóa ECDH dạng PKCS8.
+Hai khóa độc lập: khóa ECDH để mã hóa, khóa ví để ký giao dịch blockchain. Web Crypto không hỗ trợ
+secp256k1, nên khóa ví nằm trong `keyStore` dạng byte (đọc được bởi script trong tab), khác với khóa
+ECDH là `CryptoKey` không xuất được. Đây là điểm yếu đã chấp nhận, xem `client/README.md`.
