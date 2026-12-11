@@ -34,7 +34,7 @@ import {
   TASK_PAGE_SIZE,
 } from '../db/tasks.js';
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
-import { findTaskMemberCandidate } from '../db/users.js';
+import { findTaskMemberCandidate, findKeys } from '../db/users.js';
 import { seesOnlyClosedSummary, canViewSubmissions } from '../policy.js';
 import { findConfirmedSubmissions } from '../db/submissions.js';
 import { findSubmissionAttachments, findTaskAttachments } from '../db/attachments.js';
@@ -59,6 +59,9 @@ function toTaskResponse(taskRow) {
     id: taskRow.id,
     leaderId: taskRow.leader_id,
     submitterId: taskRow.submitter_id,
+    // Số nhiệm vụ trên chain (null khi còn PENDING_CHAIN): trình duyệt cần để gọi accept(chainTaskId) và
+    // để tự đọc sự kiện từ node khi kiểm toàn vẹn (M07-R10). Số này vốn công khai trên blockchain.
+    chainTaskId: taskRow.chain_task_id,
     classification: taskRow.classification,
     encTitle: taskRow.enc_title, // bản mã, server không đọc được
     encDescription: taskRow.enc_description,
@@ -306,10 +309,15 @@ tasksRouter.get(
 
     const feedbackRows = await findTaskFeedbacks(task.id);
     const attachmentRows = await findTaskAttachments(task.id); // file của form giao (GĐ8)
+    // Khóa công khai của Lãnh đạo: Người nộp cần nó để mã hóa bài nộp cho riêng Lãnh đạo (R-ACL-05,
+    // ECIES). Khóa công khai thì ai biết cũng không sao; giao diện hiện dấu vân tay để Nhân viên đối
+    // chiếu trực tiếp với Lãnh đạo, phòng server bị chiếm tráo khóa của kẻ gian vào đây.
+    const leaderKeys = await findKeys(task.leader_id);
     res.json({
       ...toTaskResponse(task),
       memberIds: task.memberIds, // chỉ id thành viên, KHÔNG kèm keyWrap của họ
       keyWrap,
+      leaderPublicKey: leaderKeys?.public_key ?? null,
       attachments: attachmentRows.map(attachmentRow => ({
         id: attachmentRow.id, // tải bằng GET /attachments/:id
         sha256: attachmentRow.sha256,

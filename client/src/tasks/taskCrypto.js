@@ -42,40 +42,39 @@ export async function decryptTitleSafely(task, myUserId) {
 }
 
 /**
- * Mã hóa rồi upload một file. Thông tin file (tên gốc, kiểu, khóa file) cũng mã hóa bằng khóa nhiệm
- * vụ và gửi kèm dạng encMeta: server không biết tên file, kiểu file hay nội dung.
+ * Mã hóa rồi upload một file.
+ *   - File của form giao (TASK_FORM): tên gốc, kiểu, khóa file mã hóa bằng khóa nhiệm vụ, gửi kèm dạng
+ *     encMeta. Mọi thành viên có khóa nhiệm vụ nên đều mở được: đúng ý, ai được giao cũng cần đọc file.
+ *   - File của bài nộp (SUBMISSION): KHÔNG để khóa file trong encMeta, vì đồng nghiệp cũng có khóa nhiệm
+ *     vụ. Khóa file trả về cho người gọi để cho vào encContent (ECIES tới Lãnh đạo): chỉ Lãnh đạo mở được
+ *     file, bảo đảm bằng mật mã chứ không chỉ bằng kiểm quyền ở server (R-ACL-05).
+ * Server không biết tên file, kiểu file hay nội dung.
  * @param {'TASK_FORM'|'SUBMISSION'} purpose
  */
 export async function encryptAndUploadFile(file, taskKey, purpose) {
   const { blob, fileKeyRaw, sha256 } = await encryptFile(file);
-  const encMeta = await encryptText(
-    taskKey,
-    JSON.stringify({
-      name: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      fileKey: fileKeyRaw,
-    }),
-  );
+  const fileInfo = { name: file.name, mimeType: file.type || 'application/octet-stream' };
+  const metaForServer = purpose === 'TASK_FORM' ? { ...fileInfo, fileKey: fileKeyRaw } : { purpose };
+  const encMeta = await encryptText(taskKey, JSON.stringify(metaForServer));
   const formData = new FormData();
   formData.append('purpose', purpose);
   formData.append('encMeta', JSON.stringify(encMeta));
-  formData.append('file', blob, 'encrypted.bin'); // tên thật nằm trong encMeta, không gửi lộ ra ngoài
+  formData.append('file', blob, 'encrypted.bin'); // tên thật đã mã hóa, không gửi lộ ra ngoài
   const { data } = await api.post('/attachments', formData);
   // Server tự băm bản mã; phải khớp hash trình duyệt tính, không thì file đã bị đổi trên đường đi.
   if (data.sha256 !== sha256) throw new Error('File tải lên bị thay đổi trên đường truyền.');
-  return { id: data.id, sha256 };
+  return { id: data.id, sha256, fileKey: fileKeyRaw, ...fileInfo };
 }
 
-/** Giải encMeta của một file đính kèm: { name, mimeType, fileKey }. */
+/** Giải encMeta của một file trong form giao: { name, mimeType, fileKey }. */
 export async function decryptAttachmentMeta(attachment, taskKey) {
   return JSON.parse(await decryptText(taskKey, attachment.encMeta));
 }
 
-/** Tải bản mã, giải ra Blob để lưu về máy. */
-export async function downloadAndDecryptFile(attachment, taskKey) {
-  const meta = await decryptAttachmentMeta(attachment, taskKey);
-  const { data } = await api.get(`/attachments/${attachment.id}`, { responseType: 'blob' });
-  return { name: meta.name, blob: await decryptFile(data, meta.fileKey, meta.mimeType) };
+/** Tải bản mã một file rồi giải bằng khóa file. */
+export async function downloadAndDecryptFile({ attachmentId, fileKey, mimeType, name }) {
+  const { data } = await api.get(`/attachments/${attachmentId}`, { responseType: 'blob' });
+  return { name, blob: await decryptFile(data, fileKey, mimeType) };
 }
 
 /** Lưu Blob thành file về máy người dùng. */

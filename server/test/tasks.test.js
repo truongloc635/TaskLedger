@@ -385,13 +385,15 @@ const listTasks = (user, queryString = '') =>
   request(app).get(`/api/v1/tasks${queryString}`).set('Cookie', user.cookie);
 
 test('Thành viên xem chi tiết: chỉ nhận keyWrap của chính mình, có ghi TASK_OPENED', { skip }, async () => {
-  const { staffUsers, taskBody } = await createAssignedTask();
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
   const [firstStaff] = staffUsers;
 
   const response = await getTask(firstStaff, taskBody.id);
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body.keyWrap, taskBody.members[0].keyWrap);
+  // Khóa công khai của Lãnh đạo để Người nộp mã hóa bài nộp (M07, R-ACL-05)
+  assert.deepEqual(response.body.leaderPublicKey, leaderUser.publicKey);
   assert.equal(response.body.members, undefined); // không còn danh sách keyWrap của cả nhóm
   const logRows = await query("SELECT target FROM access_logs WHERE user_id = ? AND event = 'TASK_OPENED'", [
     firstStaff.id,

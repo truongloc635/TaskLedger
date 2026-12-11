@@ -20,6 +20,7 @@ import { ProfilePage } from './pages/ProfilePage.jsx';
 import { WsProvider } from './ws/WsProvider.jsx';
 import { TaskListPage } from './pages/TaskListPage.jsx';
 import { AssignTaskPage } from './pages/AssignTaskPage.jsx';
+import { TaskDetailPage } from './pages/TaskDetailPage.jsx';
 
 /** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
 function PlaceholderPage({ title }) {
@@ -106,7 +107,7 @@ function AppRoutes() {
             path="/nhiem-vu/:taskId"
             element={
               <RequireReady roles={['LEADER', 'STAFF']}>
-                <PlaceholderPage title="Chi tiết nhiệm vụ" />
+                <TaskDetailPage />
               </RequireReady>
             }
           />
