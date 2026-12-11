@@ -17,6 +17,7 @@ import { LoginPage } from './pages/LoginPage.jsx';
 import { SetupPage } from './pages/SetupPage.jsx';
 import { UnlockPage } from './pages/UnlockPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
+import { WsProvider } from './ws/WsProvider.jsx';
 
 /** Chỗ giữ cho màn hình chưa làm tới (GĐ sau thay bằng màn hình thật). */
 function PlaceholderPage({ title }) {
@@ -161,9 +162,11 @@ export default function App() {
     <BrowserRouter>
       <ServerStatusProvider>
         <SessionProvider>
-          <ToastProvider>
-            <AppRoutes />
-          </ToastProvider>
+          <WsProvider>
+            <ToastProvider>
+              <AppRoutes />
+            </ToastProvider>
+          </WsProvider>
         </SessionProvider>
       </ServerStatusProvider>
     </BrowserRouter>
