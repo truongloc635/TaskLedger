@@ -4,7 +4,7 @@
 //   - Route chỉ còn lo "luồng nghiệp vụ" (kiểm tra gì, theo thứ tự nào), đọc dễ hơn.
 //   - Mọi câu SQL của một bảng nằm một chỗ: muốn kiểm tra "có câu nào ghép chuỗi không" (M05-R13)
 //     hay đổi tên cột thì chỉ sửa ở đây.
-//   - Các gói khác (M04, M08) cần đọc nhiệm vụ thì gọi hàm ở đây, không tự viết SQL lại.
+//   - Các gói khác (M08 chat, job quá hạn) cần đọc nhiệm vụ thì gọi hàm ở đây, không tự viết SQL lại.
 //
 // Quy tắc: CHỈ dùng dấu ? để truyền dữ liệu. Không bao giờ ghép giá trị người dùng vào câu SQL.
 //
@@ -13,12 +13,15 @@
 // bình thường thì lệnh đó chạy trên connection khác, nằm ngoài transaction, không được rollback.
 import { query } from './pool.js';
 
-/** Thêm một nhiệm vụ mới. Luôn ở trạng thái PENDING_CHAIN, chờ blockchain xác nhận (BR-09). */
+/**
+ * Thêm một nhiệm vụ mới, trạng thái ASSIGNED ngay (T1). Bản phi tập trung cũ phải chờ blockchain xác
+ * nhận (PENDING_CHAIN); bản tập trung thì database chính là nơi ghi sự thật, ghi xong là đã giao.
+ */
 export async function insertTask(connection, task) {
   await connection.execute(
     `INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description,
                         form_hash, leader_key_wrap, deadline, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_CHAIN')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ASSIGNED')`,
     [
       task.id,
       task.leaderId,
@@ -72,14 +75,10 @@ export async function findMemberKeyWrap(taskId, userId) {
   return memberRows[0]?.key_wrap ?? null;
 }
 
-/**
- * Các phản hồi "không thực hiện được" (T3), cũ trước mới sau. Lý do vẫn là bản mã.
- * Chỉ lấy phản hồi ĐÃ ĐƯỢC BLOCKCHAIN XÁC NHẬN (tx_hash có giá trị, do applyChainEvent điền ở GĐ6).
- * Phản hồi đã lưu mà người gửi chưa ký giao dịch thì coi như chưa gửi (BR-09).
- */
+/** Các phản hồi "không thực hiện được" (T3), cũ trước mới sau. Lý do vẫn là bản mã. */
 export async function findTaskFeedbacks(taskId) {
   return query(
-    'SELECT id, user_id, enc_reason, reason_hash, created_at FROM task_feedbacks WHERE task_id = ? AND tx_hash IS NOT NULL ORDER BY created_at, id',
+    'SELECT id, user_id, enc_reason, reason_hash, created_at FROM task_feedbacks WHERE task_id = ? ORDER BY created_at, id',
     [taskId],
   );
 }
@@ -123,13 +122,12 @@ export async function listTasksForLeader({ leaderId, status, page }) {
  * Nhiệm vụ của một Nhân viên: cùng điều kiện với canViewTask trong policy.js, viết lại bằng SQL
  * để database lọc giúp (không thể tải mọi nhiệm vụ lên rồi lọc bằng JavaScript):
  *   - JOIN task_members theo user_id: là thành viên;
- *   - classification <= cấp mật của người xem;
- *   - không lấy nhiệm vụ PENDING_CHAIN.
+ *   - classification <= cấp mật của người xem.
  */
 export async function listTasksForStaff({ userId, clearance, status, page }) {
   const fromClause =
     'FROM tasks JOIN task_members ON task_members.task_id = tasks.id AND task_members.user_id = ? ' +
-    "WHERE tasks.classification <= ? AND tasks.status <> 'PENDING_CHAIN' AND (? IS NULL OR tasks.status = ?)";
+    'WHERE tasks.classification <= ? AND (? IS NULL OR tasks.status = ?)';
   const filterParams = [userId, clearance, status, status];
   const [taskRows, [{ total }]] = await Promise.all([
     query(
@@ -157,9 +155,6 @@ export async function listTasksForStaff({ userId, clearance, status, page }) {
  * Vì sao tính cả Lãnh đạo: Lãnh đạo bị hạ từ Tuyệt mật xuống Mật mà vẫn giữ việc Tuyệt mật đang chạy
  * thì người cấp Mật đang điều hành việc Tuyệt mật, trái với R-ACL-02.
  *
- * "Chưa kết thúc" gồm cả PENDING_CHAIN: nhiệm vụ đó sắp được giao, cho hạ cấp mật lúc này thì vài
- * giây sau người cấp thấp đã ở trong nhiệm vụ cấp cao.
- *
  * LEFT JOIN thay cho JOIN: JOIN thường sẽ bỏ mất các nhiệm vụ người này tạo nhưng không là thành
  * viên (Lãnh đạo không bao giờ có dòng trong task_members).
  */
@@ -185,41 +180,26 @@ export async function findOpenTasksAbove(userId, level) {
  * không ai chen vào giữa được.
  */
 export async function lockTaskRow(connection, taskId) {
-  // Phải đọc ĐỦ mọi cột applyChainEvent dùng. Thiếu form_hash thì lockedTask.form_hash là undefined,
-  // không bao giờ bằng hash trên chain: mọi sự kiện Create đều bị từ chối HASH_MISMATCH (lỗi này
-  // chỉ lộ ra khi chạy test với MySQL thật).
-  const [taskRows] = await connection.execute(
-    'SELECT id, status, chain_task_id, form_hash FROM tasks WHERE id = ? FOR UPDATE',
-    [taskId],
-  );
+  const [taskRows] = await connection.execute('SELECT id, status FROM tasks WHERE id = ? FOR UPDATE', [
+    taskId,
+  ]);
   return taskRows[0] || null;
 }
 
-/**
- * Lưu một phản hồi "không thực hiện được" (T3). tx_hash để trống: sẽ được điền khi blockchain xác
- * nhận giao dịch reportCannotDo (GĐ6).
- */
-export async function insertFeedback({ taskId, userId, encReason, reasonHash }) {
-  const result = await query(
+/** Lưu một phản hồi "không thực hiện được" (T3), trong transaction của runTaskAction. */
+export async function insertFeedback(connection, { taskId, userId, encReason, reasonHash }) {
+  const [result] = await connection.execute(
     'INSERT INTO task_feedbacks (task_id, user_id, enc_reason, reason_hash) VALUES (?, ?, ?, ?)',
     [taskId, userId, JSON.stringify(encReason), reasonHash],
   );
   return result.insertId;
 }
 
-// ---------- Cập nhật sau khi blockchain xác nhận (GĐ6, applyChainEvent) ----------
+// ---------- Đổi trạng thái (chỉ tasks/runTaskAction.js gọi) ----------
 //
 // Mỗi kiểu thay đổi là MỘT hàm riêng với câu SQL cố định, thay vì một hàm "sửa cột bất kỳ" ghép câu
 // SQL theo tham số: ghép SQL động dễ sinh lỗi và khó kiểm tra (M05-R13). Mọi hàm chạy trong
-// transaction của applyChainEvent nên đều nhận `connection`.
-
-/** T1: nhiệm vụ đã lên chain. Lưu số nhiệm vụ do contract cấp và chuyển sang ASSIGNED. */
-export async function markTaskAssigned(connection, { taskId, chainTaskId }) {
-  await connection.execute("UPDATE tasks SET status = 'ASSIGNED', chain_task_id = ? WHERE id = ?", [
-    chainTaskId,
-    taskId,
-  ]);
-}
+// transaction của runTaskAction nên đều nhận `connection`.
 
 /** T2, T4: chỉ đổi trạng thái. */
 export async function updateTaskStatus(connection, { taskId, status }) {
@@ -244,14 +224,6 @@ export async function closeTask(connection, { taskId, status, chatDigest, chatCo
   await connection.execute(
     'UPDATE tasks SET status = ?, chat_digest = ?, chat_count = ?, closed_at = UTC_TIMESTAMP(3) WHERE id = ?',
     [status, chatDigest, chatCount, taskId],
-  );
-}
-
-/** Đánh dấu phản hồi khớp reasonHash là đã lên chain (điền tx_hash). */
-export async function markFeedbackConfirmed(connection, { taskId, reasonHash, txHash }) {
-  await connection.execute(
-    'UPDATE task_feedbacks SET tx_hash = ? WHERE task_id = ? AND reason_hash = ? AND tx_hash IS NULL',
-    [txHash, taskId, reasonHash],
   );
 }
 
@@ -285,8 +257,7 @@ export async function listArchivedTasks({ leaderId, status, monthStart, monthEnd
 
 /**
  * Nhiệm vụ ĐANG CHẠY đã quá hạn chót mà chưa được báo.
- *   - Chỉ ASSIGNED, IN_PROGRESS, SUBMITTED: nhiệm vụ đã kết thúc thì quá hạn không còn ý nghĩa;
- *     PENDING_CHAIN thì chưa được giao chính thức, chưa ai nhận việc mà báo.
+ *   - Chỉ ASSIGNED, IN_PROGRESS, SUBMITTED: nhiệm vụ đã kết thúc thì quá hạn không còn ý nghĩa.
  *   - deadline < hiện tại theo giờ UTC của DATABASE (UTC_TIMESTAMP), không lấy giờ máy chạy Node:
  *     mọi so sánh thời gian cùng một đồng hồ thì không lệch.
  *     Vì sao UTC_TIMESTAMP mà không CURRENT_TIMESTAMP: Node ghi deadline theo giờ UTC (pool.js đặt
@@ -333,96 +304,4 @@ export function findTaskParticipants(taskId) {
         OR users.id IN (SELECT user_id FROM task_members WHERE task_id = ?)`,
     [taskId, taskId],
   );
-}
-
-/**
- * Hash lý do của mọi phản hồi một người đã gửi cho nhiệm vụ (M04 confirm-tx dùng làm giá trị kỳ vọng).
- * Lấy CẢ phản hồi đã xác nhận: listener có thể đã áp dụng giao dịch trước khi trình duyệt báo về,
- * khi đó vẫn phải nhận ra giao dịch là hợp lệ (rồi applyChainEvent trả DUPLICATE).
- */
-export async function findFeedbackReasonHashes(taskId, userId) {
-  const feedbackRows = await query(
-    'SELECT reason_hash FROM task_feedbacks WHERE task_id = ? AND user_id = ?',
-    [taskId, userId],
-  );
-  return feedbackRows.map(feedbackRow => feedbackRow.reason_hash);
-}
-
-// ---------- M04 listener và reconcile: tìm nhiệm vụ trong database từ một sự kiện trên chain ----------
-
-/**
- * Nhiệm vụ có formHash này, kèm ví của Lãnh đạo. Sự kiện Create chưa có số nhiệm vụ nào trong
- * database để tra, nên phải tìm theo formHash: hash này tính từ bản mã có iv ngẫu nhiên nên coi như
- * duy nhất. Lấy cả nhiệm vụ đã ASSIGNED: confirm-tx có thể đã áp dụng trước, khi đó applyChainEvent
- * trả DUPLICATE chứ không báo lỗi.
- */
-export async function findTaskByFormHash(formHash) {
-  const taskRows = await query(
-    'SELECT tasks.*, users.wallet_address AS leader_wallet FROM tasks JOIN users ON users.id = tasks.leader_id WHERE tasks.form_hash = ? ORDER BY tasks.created_at LIMIT 1',
-    [formHash],
-  );
-  return taskRows[0] || null;
-}
-
-/** Nhiệm vụ theo số chain đã cấp (sau Create). */
-export async function findTaskByChainTaskId(chainTaskId) {
-  const taskRows = await query('SELECT * FROM tasks WHERE chain_task_id = ?', [chainTaskId]);
-  return taskRows[0] || null;
-}
-
-/** Mọi nhiệm vụ đã có số trên chain, kèm các cột reconcile so với chain. */
-export async function listTasksOnChain() {
-  return query(
-    'SELECT id, chain_task_id, form_hash, status, rework_count, has_feedback FROM tasks WHERE chain_task_id IS NOT NULL ORDER BY chain_task_id',
-  );
-}
-
-/**
- * Reconcile (M04-R07) ghi đè trạng thái theo chain khi database bị lệch. KHÔNG dùng cho luồng bình
- * thường: luồng bình thường chỉ đổi trạng thái qua applyChainEvent.
- */
-export async function overwriteTaskChainState(taskId, { status, reworkCount, hasFeedback }) {
-  await query('UPDATE tasks SET status = ?, rework_count = ?, has_feedback = ? WHERE id = ?', [
-    status,
-    reworkCount,
-    hasFeedback,
-    taskId,
-  ]);
-}
-
-// ---------- M04-R08: dọn nhiệm vụ PENDING_CHAIN quá 15 phút ----------
-
-/** Id các nhiệm vụ đã tạo quá `minutes` phút mà vẫn chưa được blockchain xác nhận. */
-export async function findStalePendingTaskIds(minutes) {
-  const taskRows = await query(
-    "SELECT id FROM tasks WHERE status = 'PENDING_CHAIN' AND created_at < UTC_TIMESTAMP(3) - INTERVAL ? MINUTE",
-    [minutes],
-  );
-  return taskRows.map(taskRow => taskRow.id);
-}
-
-/**
- * Khóa nhiệm vụ (FOR UPDATE) nếu nó VẪN còn PENDING_CHAIN và quá hạn, trong transaction của job.
- * Kiểm lại điều kiện sau khi khóa: giữa lúc tìm và lúc khóa, giao dịch Create có thể vừa được xác nhận.
- * applyChainEvent cũng khóa đúng dòng này, nên job và việc xác nhận không bao giờ chạy xen nhau.
- */
-export async function lockStalePendingTask(connection, { taskId, minutes }) {
-  const [taskRows] = await connection.execute(
-    "SELECT id FROM tasks WHERE id = ? AND status = 'PENDING_CHAIN' AND created_at < UTC_TIMESTAMP(3) - INTERVAL ? MINUTE FOR UPDATE",
-    [taskId, minutes],
-  );
-  return taskRows.length === 1;
-}
-
-/** Tên file trên đĩa của mọi file đính kèm thuộc nhiệm vụ (form giao). */
-export async function findTaskAttachmentStorageKeys(connection, taskId) {
-  const [attachmentRows] = await connection.execute('SELECT storage_key FROM attachments WHERE task_id = ?', [
-    taskId,
-  ]);
-  return attachmentRows.map(attachmentRow => attachmentRow.storage_key);
-}
-
-/** Xóa nhiệm vụ; task_members, attachments... tự xóa theo nhờ ON DELETE CASCADE. */
-export async function deleteTask(connection, taskId) {
-  await connection.execute('DELETE FROM tasks WHERE id = ?', [taskId]);
 }

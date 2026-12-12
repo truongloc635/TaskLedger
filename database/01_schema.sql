@@ -1,6 +1,6 @@
 -- =====================================================================
--- TaskLedger · Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung
--- 01_schema.sql · Tạo database và 14 bảng · MySQL 8.0 trở lên
+-- TaskLedger · Hệ thống Quản lý Nhiệm vụ Bí mật (bản tập trung)
+-- 01_schema.sql · Tạo database và 13 bảng · MySQL 8.0 trở lên
 --
 -- Chạy tay:   mysql -u root -p < 01_schema.sql
 -- Docker:     tự chạy khi container MySQL khởi động lần đầu (volume trống)
@@ -9,7 +9,7 @@
 --   * Mọi thời gian lưu theo UTC, kiểu DATETIME(3) (chính xác tới mili giây).
 --   * Cột tiền tố enc_ là bản mã JSON { "ct": "<base64>", "iv": "<base64>" }
 --     (có thêm "ephPub" nếu là ECIES). Server không giải mã được các cột này.
---   * Hash lưu dạng "0x" + 64 ký tự hex (CHAR(66)), giống trên blockchain.
+--   * Hash lưu dạng "0x" + 64 ký tự hex (CHAR(66)).
 --   * Khóa chính dạng UUID v4 CHAR(36). Riêng tasks.id do trình duyệt sinh.
 -- =====================================================================
 
@@ -20,7 +20,7 @@ CREATE DATABASE IF NOT EXISTS taskledger
 USE taskledger;
 
 -- ---------------------------------------------------------------------
--- 1. users: tài khoản, 2FA, khóa mã hóa, ví, trạng thái khóa
+-- 1. users: tài khoản, 2FA, khóa mã hóa, trạng thái khóa
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
   id                    CHAR(36)      NOT NULL,
@@ -33,7 +33,6 @@ CREATE TABLE IF NOT EXISTS users (
   totp_secret_enc       VARCHAR(255)  NULL COMMENT 'Bí mật TOTP mã hóa AES-256-GCM bằng TOTP_ENC_KEY',
   totp_enabled          BOOLEAN       NOT NULL DEFAULT FALSE,
   totp_last_step        BIGINT        NULL COMMENT 'Chu kỳ TOTP đã dùng gần nhất, chống dùng lại mã',
-  wallet_address        CHAR(42)      NULL COMMENT 'Chữ thường, dạng 0x...',
   public_key            JSON          NULL COMMENT 'Khóa công khai ECDH P-256 dạng JWK',
   enc_private_key       JSON          NULL COMMENT '{ ct, iv, salt, iterations } bọc bằng mật khẩu khóa',
   failed_login_count    TINYINT       NOT NULL DEFAULT 0,
@@ -45,7 +44,6 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at            DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_username (username),
-  UNIQUE KEY uq_users_wallet (wallet_address),
   CONSTRAINT chk_users_clearance CHECK (
     (role = 'ADMIN' AND clearance IS NULL) OR (role <> 'ADMIN' AND clearance BETWEEN 1 AND 3))
 ) ENGINE=InnoDB;
@@ -55,7 +53,6 @@ CREATE TABLE IF NOT EXISTS users (
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS tasks (
   id                 CHAR(36)      NOT NULL COMMENT 'UUID v4 do trình duyệt Lãnh đạo sinh',
-  chain_task_id      INT UNSIGNED  NULL COMMENT 'ID do contract cấp; NULL khi chưa xác nhận giao dịch',
   leader_id          CHAR(36)      NOT NULL,
   submitter_id       CHAR(36)      NOT NULL COMMENT 'Người nộp, phải nằm trong task_members',
   classification     TINYINT       NOT NULL,
@@ -64,8 +61,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   form_hash          CHAR(66)      NOT NULL,
   leader_key_wrap    JSON          NOT NULL COMMENT 'Khóa nhiệm vụ bọc cho Lãnh đạo { ct, iv, ephPub }',
   deadline           DATETIME(3)   NOT NULL,
-  status             ENUM('PENDING_CHAIN','ASSIGNED','IN_PROGRESS','SUBMITTED','COMPLETED','CANCELLED')
-                     NOT NULL DEFAULT 'PENDING_CHAIN',
+  status             ENUM('ASSIGNED','IN_PROGRESS','SUBMITTED','COMPLETED','CANCELLED')
+                     NOT NULL DEFAULT 'ASSIGNED' COMMENT 'Chỉ đổi qua tasks/runTaskAction.js',
   has_feedback       BOOLEAN       NOT NULL DEFAULT FALSE,
   rework_count       INT UNSIGNED  NOT NULL DEFAULT 0,
   enc_cancel_reason  JSON          NULL,
@@ -76,7 +73,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_at         DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   closed_at          DATETIME(3)   NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_tasks_chain_id (chain_task_id),
   KEY idx_tasks_leader_status (leader_id, status),
   KEY idx_tasks_status_deadline (status, deadline),
   CONSTRAINT fk_tasks_leader    FOREIGN KEY (leader_id)    REFERENCES users (id),
@@ -107,7 +103,6 @@ CREATE TABLE IF NOT EXISTS task_feedbacks (
   user_id     CHAR(36)    NOT NULL,
   enc_reason  JSON        NOT NULL,
   reason_hash CHAR(66)    NOT NULL,
-  tx_hash     CHAR(66)    NULL,
   created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   KEY idx_feedbacks_task (task_id, created_at),
@@ -125,7 +120,6 @@ CREATE TABLE IF NOT EXISTS submissions (
   submitter_id  CHAR(36)     NOT NULL,
   enc_content   JSON         NOT NULL COMMENT 'ECIES tới khóa công khai của Lãnh đạo { ct, iv, ephPub }',
   content_hash  CHAR(66)     NOT NULL,
-  tx_hash       CHAR(66)     NULL,
   created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_submissions_version (task_id, version),
@@ -176,20 +170,21 @@ CREATE TABLE IF NOT EXISTS messages (
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
--- 8. chain_events: sự kiện TaskEvent đã áp dụng vào database (chống áp dụng 2 lần)
+-- 8. task_events: nhật ký hành động trên nhiệm vụ (T1 đến T7). Ứng dụng chỉ INSERT và SELECT.
+--    Mỗi lần nhiệm vụ đổi trạng thái (hoặc có phản hồi) là thêm đúng MỘT dòng, trong CÙNG
+--    transaction với việc đổi trạng thái: có trạng thái mới thì chắc chắn có dòng nhật ký.
+--    Không đặt khóa ngoại tới tasks: nhật ký phải còn nguyên kể cả khi dòng nhiệm vụ bị xóa
+--    (giống access_logs), và ON DELETE CASCADE sẽ xóa luôn nhật ký mà không qua quyền nào.
 -- ---------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS chain_events (
-  tx_hash       CHAR(66)     NOT NULL,
-  task_id       CHAR(36)     NOT NULL,
-  action        ENUM('Create','Accept','Feedback','Submit','Rework','Complete','Cancel') NOT NULL,
-  actor_wallet  CHAR(42)     NOT NULL,
-  data_hash     CHAR(66)     NOT NULL,
-  block_number  BIGINT UNSIGNED NOT NULL,
-  block_time    DATETIME(3)  NOT NULL,
-  applied_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  PRIMARY KEY (tx_hash),
-  KEY idx_chain_events_task (task_id, block_number),
-  CONSTRAINT fk_chain_events_task FOREIGN KEY (task_id) REFERENCES tasks (id) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS task_events (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  task_id     CHAR(36)     NOT NULL,
+  action      ENUM('create','accept','feedback','submit','rework','complete','cancel') NOT NULL,
+  actor_id    CHAR(36)     NOT NULL COMMENT 'Người làm, lấy từ phiên đăng nhập',
+  data_hash   CHAR(66)     NOT NULL COMMENT 'formHash, submissionHash, reasonHash, chatDigest hoặc 32 byte 0',
+  created_at  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_task_events_task (task_id, id)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -200,7 +195,7 @@ CREATE TABLE IF NOT EXISTS access_logs (
   user_id     CHAR(36)     NULL COMMENT 'Không đặt khóa ngoại để giữ log của tên đăng nhập không tồn tại',
   username    VARCHAR(64)  NOT NULL,
   event       ENUM('LOGIN_SUCCESS','LOGIN_FAIL','TOTP_FAIL','ACCOUNT_LOCKED','ACCOUNT_PERM_LOCKED',
-                   'LOGOUT','PASSWORD_CHANGED','WALLET_LINKED','TASK_OPENED','SUBMISSION_OPENED',
+                   'LOGOUT','PASSWORD_CHANGED','TASK_OPENED','SUBMISSION_OPENED',
                    'ADMIN_USER_CHANGED','ADMIN_UNLOCK','DEMO_MODE_CHANGED') NOT NULL,
   target      VARCHAR(200) NULL,
   ip          VARCHAR(45)  NOT NULL,
@@ -266,20 +261,7 @@ CREATE TABLE IF NOT EXISTS ws_tickets (
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
--- 13. wallet_nonces: nonce liên kết ví, dùng 1 lần, sống 5 phút
--- ---------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS wallet_nonces (
-  nonce       CHAR(32)    NOT NULL,
-  user_id     CHAR(36)    NOT NULL,
-  expires_at  DATETIME(3) NOT NULL,
-  used_at     DATETIME(3) NULL,
-  PRIMARY KEY (nonce),
-  KEY idx_nonces_expires (expires_at),
-  CONSTRAINT fk_nonces_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- ---------------------------------------------------------------------
--- 14. ip_bans: IP bị chặn tự động
+-- 13. ip_bans: IP bị chặn tự động
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ip_bans (
   ip          VARCHAR(45)  NOT NULL,

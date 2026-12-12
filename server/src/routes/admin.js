@@ -139,7 +139,6 @@ adminRouter.patch(
       // tay. Không đóng thì người vừa bị bỏ quyền Quản trị viên vẫn nhận cảnh báo an ninh trên kết nối
       // cũ. Phiên đăng nhập vẫn giữ: giao diện tự xin vé mới và nối lại với vai trò mới.
       if (isNewlyDisabled || role !== user.role) await integrations.disconnectUser(user.id);
-      await integrations.syncMember(user.id);
       await logAccess(
         'ADMIN_USER_CHANGED',
         { ...actor(req), targetId: `${user.id}:${changed.join(',')}` },

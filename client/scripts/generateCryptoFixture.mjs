@@ -59,16 +59,15 @@ const createTaskBody = {
   ],
   attachmentIds: [],
 };
-// Ví giả cố định: formHash băm ví chứ không băm userId (mục 8).
-const memberWallet = '0x90f79bf6eb2c4f870365e785982e1f101e93b906';
+// Công thức formHash v2 (bản tập trung) băm id tài khoản của thành viên và Người nộp.
 const formHash = await computeFormHash({
   encTitle: createTaskBody.encTitle,
   encDescription: createTaskBody.encDescription,
   attachmentHashes: [],
   classification: createTaskBody.classification,
   deadlineSeconds: createTaskBody.deadline,
-  memberWallets: [memberWallet],
-  submitterWallet: memberWallet,
+  memberIds: [member.userId],
+  submitterId: member.userId,
 });
 
 const plainReason = 'Thiếu quyền vào kho số 3, cần Lãnh đạo cấp thêm.';
@@ -90,7 +89,7 @@ const fixture = {
   _comment: 'Sinh bởi client/scripts/generateCryptoFixture.mjs. CHỈ DÙNG CHO TEST.',
   passphrase: FIXTURE_PASSPHRASE,
   leader,
-  member: { ...member, wallet: memberWallet },
+  member,
   task: { createTaskBody, plainTitle, plainDescription, formHash },
   reason: { encReason, plainReason, reasonHash: await computeReasonHash(encReason) },
   submission: { encContent, plainSubmission },

@@ -1,7 +1,7 @@
 // Test M06 GĐ6 phía server: dữ liệu do thư viện mật mã trình duyệt (M06) sinh ra phải qua được đúng
 // schema của M02 (PUT /me/keys) và M05 (POST /tasks, phản hồi, nộp bài), và server tính ra cùng hash.
 // File fixture: shared/fixtures/cryptoFixture.json, sinh bằng client/scripts/generateCryptoFixture.mjs.
-// Không cần MySQL hay blockchain.
+// Không cần MySQL.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -42,8 +42,8 @@ test('server tính formHash, reasonHash trên bản mã M06 ra đúng giá trị
     attachmentHashes: [],
     classification: body.classification,
     deadlineSeconds: body.deadline,
-    memberWallets: [fixture.member.wallet],
-    submitterWallet: fixture.member.wallet,
+    memberIds: [fixture.member.userId],
+    submitterId: fixture.member.userId,
   });
   assert.equal(serverFormHash, fixture.task.formHash);
   assert.equal(await computeReasonHash(fixture.reason.encReason), fixture.reason.reasonHash);

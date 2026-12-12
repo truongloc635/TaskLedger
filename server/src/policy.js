@@ -1,8 +1,8 @@
 // policy.js: MỌI quy tắc "ai được xem / làm gì với nhiệm vụ nào" nằm ở file này (M05-R02).
 //
 // Vì sao gom về một file:
-//   Nhiệm vụ được đọc từ nhiều nơi: API REST (file routes/tasks.js), xác nhận giao dịch blockchain
-//   (M04), phòng chat WebSocket (M08). Nếu mỗi nơi tự viết điều kiện "có được xem không" thì sớm
+//   Nhiệm vụ được đọc từ nhiều nơi: API REST (file routes/tasks.js), các hành động đổi trạng thái
+//   (tasks/runTaskAction.js), phòng chat WebSocket (M08). Nếu mỗi nơi tự viết điều kiện "có được xem không" thì sớm
 //   muộn sẽ có một nơi viết thiếu, ví dụ chat quên kiểm cấp mật, và kẻ tấn công đi đường đó. Một
 //   file duy nhất thì sửa một chỗ là mọi nơi cùng đúng, và thầy hỏi "quyền kiểm ở đâu" chỉ cần
 //   mở đúng file này.
@@ -32,18 +32,12 @@ const isMemberOfTask = (user, task) => user.role === ROLE.STAFF && task.memberId
  *     (b) cấp mật hiện tại >= cấp mật nhiệm vụ.
  *   Vì sao cần (b) dù lúc giao đã kiểm: sau khi giao, Quản trị viên vẫn có thể hạ cấp mật của người
  *   này. Kiểm lại MỖI LẦN xem thì quyền mất là mất ngay, không phải chờ ai dọn danh sách thành viên.
- *   Ngoài ra Nhân viên chưa thấy nhiệm vụ PENDING_CHAIN: nhiệm vụ đó chưa được blockchain xác nhận,
- *   có thể bị bỏ dở, nên coi như chưa được giao (BR-09).
  */
 export function canViewTask(user, task) {
   if (user.role === ROLE.ADMIN) return false;
   if (user.role === ROLE.LEADER) return isLeaderOfTask(user, task);
 
-  return (
-    isMemberOfTask(user, task) &&
-    user.clearance >= task.classification &&
-    task.status !== TASK_STATUS.PENDING_CHAIN
-  );
+  return isMemberOfTask(user, task) && user.clearance >= task.classification;
 }
 
 /**
@@ -64,6 +58,8 @@ export function seesOnlyClosedSummary(user, task) {
 //   fromStatuses   trạng thái hiện tại cho phép làm hành động này
 //
 // T1 (tạo nhiệm vụ) không có ở đây: lúc đó chưa có nhiệm vụ để kiểm, POST /tasks đã kiểm riêng.
+// Bảng này được dùng HAI lần cho mỗi hành động (tasks/runTaskAction.js): lần đầu để báo lỗi sớm,
+// lần hai sau khi đã khóa dòng nhiệm vụ trong transaction, để không ai chen vào giữa.
 export const TASK_ACTION_RULES = Object.freeze({
   accept: { actor: 'submitter', fromStatuses: [TASK_STATUS.ASSIGNED] }, // T2 nhận việc
   feedback: { actor: 'member', fromStatuses: [TASK_STATUS.ASSIGNED, TASK_STATUS.IN_PROGRESS] }, // T3
@@ -93,7 +89,7 @@ export function isAllowedInStatus(task, action) {
 
 /**
  * Được làm hành động này không = đúng vai VÀ đúng trạng thái. Tách được hai ý trên để route báo lỗi
- * rõ ràng ("bạn không phải người nộp" khác với "nhiệm vụ đã nộp rồi"), còn M04, M08 chỉ cần hỏi gộp.
+ * rõ ràng ("bạn không phải người nộp" khác với "nhiệm vụ đã nộp rồi"), còn M08 chỉ cần hỏi gộp.
  */
 export function canActOnTask(user, task, action) {
   return isActorFor(user, task, action) && isAllowedInStatus(task, action);

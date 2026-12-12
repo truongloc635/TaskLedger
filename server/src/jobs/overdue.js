@@ -1,9 +1,9 @@
 // Job báo QUÁ HẠN: chạy mỗi 5 phút (gói M05-R11, BR-03).
 //
 // BR-03: quá hạn chót CHỈ sinh nhãn "Quá hạn" và gửi thông báo cho Lãnh đạo và các thành viên.
-// Trạng thái KHÔNG tự đổi: job này không bao giờ hủy hay đóng nhiệm vụ. Lý do: trạng thái chỉ đổi qua
-// giao dịch blockchain do con người ký (BR-09). Server tự hủy thì database lệch với chain. Quyết định
-// hủy hay gia hạn vẫn thuộc về Lãnh đạo.
+// Trạng thái KHÔNG tự đổi: job này không bao giờ hủy hay đóng nhiệm vụ. Lý do: mọi lần đổi trạng
+// thái phải là hành động của MỘT NGƯỜI cụ thể, ghi tên người đó vào nhật ký task_events (BR-09).
+// Server tự hủy thì nhật ký có dòng "không ai làm". Quyết định hủy hay gia hạn thuộc về Lãnh đạo.
 //
 // Mỗi nhiệm vụ chỉ được báo MỘT lần, nhờ cờ overdue_notified trong bảng tasks.
 import { findOverdueTasks, claimOverdueNotification, findTaskForPolicy } from '../db/tasks.js';

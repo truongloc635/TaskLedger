@@ -3,8 +3,8 @@
 // Vị trí trong luồng:
 //   trình duyệt (M07) mã hóa nội dung bằng thư viện M06
 //     -> gọi API ở file này
-//     -> server kiểm tra, lưu BẢN MÃ vào MySQL, tự tính formHash
-//     -> trả tham số để trình duyệt gọi createTask trên blockchain bằng ví của Lãnh đạo.
+//     -> server kiểm tra, lưu BẢN MÃ vào MySQL, tự tính formHash, ghi nhật ký task_events
+//     -> nhiệm vụ ở trạng thái ASSIGNED ngay, thành viên nhận thông báo.
 //
 // Điều cốt lõi: server KHÔNG BAO GIỜ thấy nội dung thật của nhiệm vụ. Tiêu đề, mô tả đến đây đã là
 // bản mã { ct, iv } (khóa nằm ở trình duyệt), nên dù hacker hay Quản trị viên đọc thẳng database
@@ -18,7 +18,9 @@
 //   - Chỉ trả keyWrap của chính người gọi.
 //   - Thêm GET /tasks có danh sách và phân trang; nhiệm vụ đã kết thúc thì Nhân viên chỉ thấy bản tóm tắt.
 //   - Mở chi tiết nhiệm vụ thì ghi nhật ký TASK_OPENED.
-// GĐ5: các hành động phản hồi, nộp bài, làm lại, lấy dấu vân tay chat nằm ở routes/taskActions.js.
+// GĐ5: các hành động nhận việc, phản hồi, nộp bài, làm lại, hoàn thành, hủy nằm ở routes/taskActions.js.
+// Bản tập trung (A GĐ1): bỏ blockchain. Tạo xong là ASSIGNED, không còn PENDING_CHAIN; mọi hành động
+// đổi trạng thái ngay trong database qua tasks/runTaskAction.js và ghi nhật ký task_events.
 // GĐ7: Lãnh đạo xem các phiên bản bài nộp (GET /tasks/:id/submissions); kho lưu trữ ở routes/archive.js.
 // GĐ8: chi tiết nhiệm vụ kèm danh sách file của form giao; upload, tải file ở routes/attachments.js.
 import { Router } from 'express';
@@ -36,11 +38,12 @@ import {
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
 import { findTaskMemberCandidate, findKeys } from '../db/users.js';
 import { seesOnlyClosedSummary, canViewSubmissions } from '../policy.js';
-import { findConfirmedSubmissions } from '../db/submissions.js';
+import { findSubmissions } from '../db/submissions.js';
+import { insertTaskEvent } from '../db/taskEvents.js';
 import { findSubmissionAttachments, findTaskAttachments } from '../db/attachments.js';
 import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
 import { taskActionsRouter } from './taskActions.js';
-import { taskChainRouter } from './taskChain.js';
+import { notifyParticipantsSafely } from '../tasks/runTaskAction.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
@@ -59,9 +62,6 @@ function toTaskResponse(taskRow) {
     id: taskRow.id,
     leaderId: taskRow.leader_id,
     submitterId: taskRow.submitter_id,
-    // Số nhiệm vụ trên chain (null khi còn PENDING_CHAIN): trình duyệt cần để gọi accept(chainTaskId) và
-    // để tự đọc sự kiện từ node khi kiểm toàn vẹn (M07-R10). Số này vốn công khai trên blockchain.
-    chainTaskId: taskRow.chain_task_id,
     classification: taskRow.classification,
     encTitle: taskRow.enc_title, // bản mã, server không đọc được
     encDescription: taskRow.enc_description,
@@ -94,19 +94,16 @@ const nowInSeconds = () => Math.floor(Date.now() / 1000);
 
 /**
  * Kiểm tra TỪNG thành viên trong database (R-ACL-03: "server kiểm tra lại, không tin trình
- * duyệt"). Trình duyệt chỉ gửi userId; vai trò, cấp mật, ví phải lấy từ database, vì đó là dữ liệu
+ * duyệt"). Trình duyệt chỉ gửi userId; vai trò, cấp mật, khóa công khai phải lấy từ database, vì đó là dữ liệu
  * do Quản trị viên quản lý, người dùng không sửa được.
  *
  * Một người được làm thành viên khi:
  *   - là Nhân viên (STAFF) đang hoạt động (ACTIVE): không giao việc cho tài khoản bị khóa, vô hiệu;
- *   - đã liên kết ví: mọi hành động trên nhiệm vụ là giao dịch blockchain ký bằng ví (US-04);
+ *   - đã tạo cặp khóa (có khóa công khai): Lãnh đạo bọc khóa nhiệm vụ bằng khóa công khai này, người
+ *     chưa có khóa thì không bao giờ mở được nhiệm vụ;
  *   - có cấp mật >= cấp mật nhiệm vụ (R-ACL-01): người cấp Mật không được thấy việc Tuyệt mật.
- *
- * @returns {Promise<Map<string, string>>} userId -> địa chỉ ví, dùng để tính formHash
  */
 async function checkTaskMembers(members, classification) {
-  const walletByUserId = new Map();
-
   for (const [index, member] of members.entries()) {
     const memberNumber = index + 1; // báo lỗi theo số thứ tự người dùng nhìn thấy: 1, 2, 3...
     const candidate = await findTaskMemberCandidate(member.userId);
@@ -118,16 +115,13 @@ async function checkTaskMembers(members, classification) {
         `Thành viên thứ ${memberNumber} không phải nhân viên đang hoạt động.`,
       );
     }
-    if (!candidate.wallet_address) {
-      throw httpError(400, 'INVALID_MEMBER', `Thành viên thứ ${memberNumber} chưa liên kết ví.`);
+    if (!candidate.has_keys) {
+      throw httpError(400, 'INVALID_MEMBER', `Thành viên thứ ${memberNumber} chưa tạo khóa mã hóa.`);
     }
     if (candidate.clearance < classification) {
       throw httpError(400, 'INVALID_MEMBER', `Thành viên thứ ${memberNumber} không đủ cấp mật.`);
     }
-    walletByUserId.set(member.userId, candidate.wallet_address);
   }
-
-  return walletByUserId;
 }
 
 // ---------- POST /tasks: Lãnh đạo tạo nhiệm vụ (M05-R04) ----------
@@ -143,10 +137,6 @@ tasksRouter.post(
     const leader = req.user; // lấy từ PHIÊN đăng nhập, không lấy từ body: không ai mạo danh được
 
     // Bước 2: kiểm tra các điều kiện phụ thuộc người gọi và thời điểm hiện tại.
-    if (!leader.wallet) {
-      // Lãnh đạo phải ký giao dịch createTask bằng ví; chưa có ví thì tạo xong cũng không lên chain được.
-      throw httpError(400, 'WALLET_REQUIRED', 'Bạn cần liên kết ví trước khi giao nhiệm vụ.');
-    }
     if (taskInput.classification > leader.clearance) {
       // R-ACL-02: Lãnh đạo cấp Mật không được tạo việc Tuyệt mật, nếu không sẽ "tự nâng quyền" mình.
       throw httpError(400, 'CLASSIFICATION_TOO_HIGH', 'Cấp mật nhiệm vụ không được cao hơn cấp mật của bạn.');
@@ -156,10 +146,11 @@ tasksRouter.post(
     }
 
     // Bước 3: kiểm tra thành viên trong database. Thành viên thứ 3 sai thì dừng ở đây, CHƯA ghi gì.
-    const walletByUserId = await checkTaskMembers(taskInput.members, taskInput.classification);
+    await checkTaskMembers(taskInput.members, taskInput.classification);
 
     // Bước 4: ghi vào database trong MỘT transaction.
-    // Vì sao cần transaction: tạo một nhiệm vụ là ghi vào 3 bảng (tasks, task_members, attachments).
+    // Vì sao cần transaction: tạo một nhiệm vụ là ghi vào 4 bảng (tasks, task_members, attachments,
+    // task_events).
     // Nếu lệnh thứ 2 lỗi (mất kết nối, vi phạm khóa ngoại...) mà không có transaction thì lệnh thứ
     // nhất vẫn còn đó: một nhiệm vụ "mồ côi" không có thành viên. Có transaction thì hoặc TẤT CẢ
     // được ghi, hoặc KHÔNG GÌ được ghi (rollback), không có trạng thái nửa vời.
@@ -181,17 +172,17 @@ tasksRouter.post(
         }
 
         // 4b. Tự tính formHash (mục 8). Vì sao server tự tính, không nhận hash từ trình duyệt:
-        // nếu nhận, kẻ gian gửi hash của nội dung A kèm bản mã của nội dung B; blockchain ghi hash
-        // A, database lưu B, và không ai phát hiện. Server tính từ chính bản mã nó lưu thì hash
-        // trên chain luôn khớp với thứ đang nằm trong database.
+        // nếu nhận, kẻ gian gửi hash của nội dung A kèm bản mã của nội dung B; nhật ký ghi hash A,
+        // database lưu B, và không ai phát hiện. Server tính từ chính bản mã nó lưu thì hash trong
+        // nhật ký luôn khớp với thứ đang nằm trong database.
         const computedFormHash = await computeFormHash({
           encTitle: taskInput.encTitle,
           encDescription: taskInput.encDescription,
           attachmentHashes,
           classification: taskInput.classification,
           deadlineSeconds: taskInput.deadline,
-          memberWallets: [...walletByUserId.values()],
-          submitterWallet: walletByUserId.get(taskInput.submitterId),
+          memberIds: taskInput.members.map(member => member.userId),
+          submitterId: taskInput.submitterId,
         });
 
         // 4c. Ghi nhiệm vụ, thành viên, rồi gắn file vào nhiệm vụ.
@@ -217,6 +208,15 @@ tasksRouter.post(
           await attachToTask(connection, { attachmentId, taskId: taskInput.id });
         }
 
+        // 4d. Dòng nhật ký đầu tiên của nhiệm vụ (T1), kèm formHash: sau này ai nghi form giao bị
+        // sửa trong database thì tính lại hash và so với dòng này.
+        await insertTaskEvent(connection, {
+          taskId: taskInput.id,
+          action: 'create',
+          actorId: leader.id,
+          dataHash: computedFormHash,
+        });
+
         return computedFormHash;
       });
     } catch (error) {
@@ -228,22 +228,9 @@ tasksRouter.post(
       throw error;
     }
 
-    // Bước 5: trả tham số để trình duyệt gọi createTask(formHash, classification, members,
-    // submitter, deadline) trên contract bằng ví của mình. Trạng thái vẫn là PENDING_CHAIN; chỉ khi
-    // giao dịch thành công thì mới thành ASSIGNED (GĐ6, BR-09).
-    const memberWallets = [...walletByUserId.values()].map(wallet => wallet.toLowerCase()).sort();
-    res.status(201).json({
-      id: taskInput.id,
-      status: TASK_STATUS.PENDING_CHAIN,
-      formHash,
-      createTaskArgs: {
-        formHash,
-        classification: taskInput.classification,
-        members: memberWallets,
-        submitter: walletByUserId.get(taskInput.submitterId).toLowerCase(),
-        deadline: taskInput.deadline,
-      },
-    });
+    // Bước 5: báo các thành viên có việc mới (SAU khi đã COMMIT), rồi trả kết quả.
+    await notifyParticipantsSafely(taskInput.id, 'create', TASK_STATUS.ASSIGNED);
+    res.status(201).json({ id: taskInput.id, status: TASK_STATUS.ASSIGNED, formHash });
   }),
 );
 
@@ -356,7 +343,7 @@ tasksRouter.get(
       req,
     );
 
-    const submissionRows = await findConfirmedSubmissions(task.id);
+    const submissionRows = await findSubmissions(task.id);
     const items = [];
     for (const submissionRow of submissionRows) {
       const attachmentRows = await findSubmissionAttachments(submissionRow.id);
@@ -364,8 +351,7 @@ tasksRouter.get(
         id: submissionRow.id,
         version: submissionRow.version,
         encContent: submissionRow.enc_content, // bản mã ECIES, chỉ khóa bí mật của Lãnh đạo mở được
-        submissionHash: submissionRow.content_hash,
-        txHash: submissionRow.tx_hash, // để Lãnh đạo tự đối chiếu trên blockchain (US-22)
+        submissionHash: submissionRow.content_hash, // đối chiếu được với nhật ký task_events (US-22)
         createdAt: submissionRow.created_at,
         attachments: attachmentRows.map(attachmentRow => ({
           id: attachmentRow.id,
@@ -380,9 +366,7 @@ tasksRouter.get(
   }),
 );
 
-// Các API hành động trên một nhiệm vụ (/tasks/:id/feedback, /submissions, /rework, /chat-digest).
-// Đặt ở file riêng cho dễ đọc; vẫn nằm dưới /api/v1/tasks và vẫn qua requireAuth ở đầu file này.
+// Các API hành động trên một nhiệm vụ (/tasks/:id/accept, /feedback, /submissions, /rework,
+// /complete, /cancel, /history). Đặt ở file riêng cho dễ đọc; vẫn nằm dưới /api/v1/tasks và vẫn qua
+// requireAuth ở đầu file này.
 tasksRouter.use(taskActionsRouter);
-
-// M04: xác nhận giao dịch và lịch sử blockchain (/tasks/:id/confirm-tx, /chain-history), cũng qua requireAuth.
-tasksRouter.use(taskChainRouter);

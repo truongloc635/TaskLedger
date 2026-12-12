@@ -4,8 +4,8 @@
 -- TRƯỚC KHI CHẠY: đổi mật khẩu ở dòng CREATE USER và ghi cùng giá trị vào
 -- MYSQL_PASSWORD trong file .env của server.
 --
--- Ứng dụng KHÔNG dùng tài khoản root. Hai bảng nhật ký access_logs và
--- chain_events chỉ cho INSERT và SELECT: kể cả khi server bị chiếm quyền,
+-- Ứng dụng KHÔNG dùng tài khoản root. Các bảng nhật ký access_logs,
+-- task_events và security_events chỉ cho INSERT và SELECT: kể cả khi server bị chiếm quyền,
 -- kẻ tấn công không sửa hay xóa được nhật ký qua tài khoản này.
 -- =====================================================================
 SET NAMES utf8mb4;
@@ -22,12 +22,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.attachments     TO 'taskledge
 GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.messages        TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.refresh_tokens  TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.ws_tickets      TO 'taskledger_app'@'%';
-GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.wallet_nonces   TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.ip_bans         TO 'taskledger_app'@'%';
 
 -- Bảng chỉ ghi thêm (append-only): không có UPDATE, DELETE
 GRANT SELECT, INSERT ON taskledger.access_logs     TO 'taskledger_app'@'%';
-GRANT SELECT, INSERT ON taskledger.chain_events    TO 'taskledger_app'@'%';
+GRANT SELECT, INSERT ON taskledger.task_events     TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT ON taskledger.security_events TO 'taskledger_app'@'%';
 
 FLUSH PRIVILEGES;

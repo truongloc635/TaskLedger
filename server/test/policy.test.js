@@ -28,9 +28,9 @@ const buildTask = (overrides = {}) => ({
   ...overrides,
 });
 
-test('Lãnh đạo xem được nhiệm vụ mình tạo, kể cả khi chưa lên chain', () => {
+test('Lãnh đạo xem được nhiệm vụ mình tạo', () => {
   assert.equal(canViewTask(leaderA, buildTask()), true);
-  assert.equal(canViewTask(leaderA, buildTask({ status: 'PENDING_CHAIN' })), true);
+  assert.equal(canViewTask(leaderA, buildTask({ status: 'ASSIGNED' })), true);
 });
 
 test('Nghiệm thu 1: Lãnh đạo B KHÔNG xem được nhiệm vụ của Lãnh đạo A', () => {
@@ -54,8 +54,8 @@ test('Nghiệm thu 2: Nhân viên là thành viên nhưng bị hạ cấp mật 
   assert.equal(canViewTask(demotedStaff, buildTask()), false);
 });
 
-test('Nhân viên chưa thấy nhiệm vụ đang chờ blockchain xác nhận', () => {
-  assert.equal(canViewTask(staffInTask, buildTask({ status: 'PENDING_CHAIN' })), false);
+test('Nhân viên thấy nhiệm vụ ngay khi được giao (ASSIGNED), không phải chờ xác nhận gì', () => {
+  assert.equal(canViewTask(staffInTask, buildTask({ status: 'ASSIGNED' })), true);
 });
 
 test('Nhiệm vụ đã kết thúc: Nhân viên chỉ thấy bản tóm tắt, Lãnh đạo vẫn thấy đủ (BR-07)', () => {

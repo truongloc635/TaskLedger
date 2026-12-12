@@ -2,13 +2,13 @@
 
 Gói M02: xác thực, 2FA, khóa tài khoản, phiên, CSRF, giới hạn tần suất, nhật ký truy cập. Đặc tả trong `docs/03 Goi viec/M02 ...docx`, mục 10 và 12 của tài liệu thiết kế.
 
-## Dùng ở gói khác (M04, M05, M08, M09)
+## Dùng ở gói khác (M05, M08, M09)
 
 ```js
 import { requireAuth, requireRole, logAccess, asyncHandler, httpError } from '../auth/index.js';
 
 router.get('/tasks/:id', requireAuth, asyncHandler(async (req, res) => {
-  // req.user = { id, username, role, clearance, wallet, setupDone }
+  // req.user = { id, username, role, clearance, setupDone }
   const task = await findTask(req.params.id, req.user);           // tự lọc theo quyền (chống IDOR)
   if (!task) throw httpError(404, 'TASK_NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
   await logAccess('TASK_OPENED', { userId: req.user.id, username: req.user.username, targetId: task.id }, req);
@@ -28,7 +28,6 @@ router.post('/tasks', requireAuth, requireRole('LEADER'), asyncHandler(...));
 | Hàm                                 | Gói                  | Gọi khi                                                                                         |
 | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
 | `findOpenTasksAbove(userId, level)` | M05 (đã có bản thật) | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
-| `syncMember(userId)`                | M04                  | Đổi vai trò, cấp mật, trạng thái                                                                |
 | `disconnectUser(userId)`            | M08                  | Vô hiệu hóa tài khoản                                                                           |
 
 Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ ký.

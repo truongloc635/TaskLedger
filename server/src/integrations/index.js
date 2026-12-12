@@ -6,13 +6,11 @@
 //        cấp mật CAO HƠN level. Có kết quả thì không được hạ cấp mật (409).
 //        Không trả tiêu đề: tiêu đề là bản mã, Quản trị viên không có khóa để đọc (R-ACL-06). Id và
 //        cấp mật đủ để Quản trị viên báo Lãnh đạo xử lý nhiệm vụ đó.
-//   M04  syncMember(userId)     → đồng bộ vai trò, cấp mật, trạng thái lên contract (setMember)
-//                                 nếu người này đã liên kết ví. (ĐÃ CÓ BẢN THẬT, chain/registrar.js)
-//   M07  fundWalletForGas(wallet) → chain local: nạp ETH thử cho ví mới sinh trong trình duyệt (GĐ12).
 //   M08  disconnectUser(userId) → đóng mọi kết nối WebSocket đang mở của người này. (ĐÃ CÓ BẢN THẬT)
 //   M08  computeChatDigest(taskId) → { chatDigest, chatCount }: khóa phòng chat (không nhận tin mới)
 //        rồi tính dấu vân tay của toàn bộ cuộc chat theo mục 8. Chưa có tin nào thì chatDigest là
 //        32 byte 0. M05 gọi trước khi Lãnh đạo Hoàn thành hoặc Hủy nhiệm vụ.
+//   M08  unlockChat(taskId) → mở lại phòng chat đã khóa khi việc đóng nhiệm vụ thất bại.
 //   M08  purgeChat(connection, taskId) → xóa VĨNH VIỄN mọi tin nhắn của nhiệm vụ (BR-06). Nhận
 //        connection để chạy trong CÙNG transaction với việc đóng nhiệm vụ: đóng lỗi thì chat còn nguyên.
 //   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở phòng của nhiệm vụ.
@@ -20,21 +18,22 @@
 //   M08  broadcastToAdmins(message) → gửi tới mọi kết nối của Quản trị viên (M09 dùng).
 //   Mọi hàm M08 ở trên ĐÃ CÓ BẢN THẬT (GĐ6, GĐ7). lockRoom, unlockRoom nằm ở ws/rooms.js.
 //
-// Route gọi qua object này (integrations.syncMember(...)), không import thẳng từng hàm, nên test
+// Bản tập trung (A GĐ1) đã bỏ hai hàm blockchain syncMember (ghi vai trò lên contract) và
+// fundWalletForGas (nạp gas cho ví): vai trò, cấp mật giờ chỉ nằm trong database.
+//
+// Route gọi qua object này (integrations.notifyUser(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
 import { findOpenTasksAbove } from '../db/tasks.js';
 import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
-import { broadcastToRoom } from '../ws/rooms.js';
+import { broadcastToRoom, unlockRoom } from '../ws/rooms.js';
 import { computeChatDigest, purgeChat } from '../ws/chatClosing.js';
-import { syncMember, fundWalletForGas } from '../chain/registrar.js';
 
 export const integrations = {
   findOpenTasksAbove,
-  syncMember,
-  fundWalletForGas,
   disconnectUser,
   computeChatDigest,
   purgeChat,
+  unlockChat: unlockRoom,
   broadcastToTask: broadcastToRoom,
   notifyUser,
   broadcastToAdmins,

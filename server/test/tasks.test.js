@@ -6,12 +6,15 @@ import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
-import { computeFormHash, computeReasonHash, serverMessageSchema } from '@taskledger/shared';
+import {
+  computeFormHash,
+  computeReasonHash,
+  computeSubmissionHash,
+  serverMessageSchema,
+} from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
-import { applyChainEvent } from '../src/tasks/applyChainEvent.js';
 import { integrations } from '../src/integrations/index.js';
 import { config } from '../src/config.js';
 
@@ -24,6 +27,8 @@ after(async () => {
   if (isDatabaseUp) {
     // Thứ tự xóa theo khóa ngoại: nhiệm vụ (task_members tự xóa theo, ON DELETE CASCADE) -> file
     // đính kèm -> tài khoản. Xóa tài khoản trước thì khóa ngoại chặn lại.
+    // Nhật ký task_events KHÔNG xóa được: tài khoản ứng dụng chỉ có quyền INSERT, SELECT trên bảng
+    // này (đúng thiết kế). Dòng nhật ký của test ở lại, không ảnh hưởng gì vì mỗi nhiệm vụ một id riêng.
     await query('DELETE FROM tasks WHERE leader_id IN (SELECT id FROM users WHERE username LIKE ?)', [
       'm05x\\_%',
     ]);
@@ -40,43 +45,30 @@ after(async () => {
     ]);
     await query('DELETE FROM users WHERE username LIKE ?', ['m05x\\_%']);
   }
-  provider.destroy();
   await pool.end();
 });
 
 // ---------- Tiện ích tạo dữ liệu thử ----------
 
-const randomWallet = () => '0x' + randomBytes(20).toString('hex');
-
 /**
- * Tạo tài khoản đã xong thiết lập (coi như đã đổi mật khẩu tạm và bật 2FA), có ví, rồi tạo sẵn phiên
- * đăng nhập, để test đi thẳng vào API nhiệm vụ mà không phải đăng nhập 2 bước mỗi lần.
+ * Tạo tài khoản đã xong thiết lập (coi như đã đổi mật khẩu tạm, bật 2FA và tạo khóa), rồi tạo sẵn
+ * phiên đăng nhập, để test đi thẳng vào API nhiệm vụ mà không phải đăng nhập 2 bước mỗi lần.
  */
 async function createTestUser({
   role = 'STAFF',
   clearance = 1,
   status = 'ACTIVE',
-  hasWallet = true,
   hasPublicKey = true,
 } = {}) {
   const user = {
     id: randomUUID(),
     username: `m05x_${RUN_ID}${userCounter++}`,
     role,
-    wallet: hasWallet ? randomWallet() : null,
     publicKey: hasPublicKey ? fakeEphemeralPublicKey() : null,
   };
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, wallet_address, public_key) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?, ?)",
-    [
-      user.id,
-      user.username,
-      role,
-      clearance,
-      status,
-      user.wallet,
-      user.publicKey && JSON.stringify(user.publicKey),
-    ],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, public_key) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?)",
+    [user.id, user.username, role, clearance, status, user.publicKey && JSON.stringify(user.publicKey)],
   );
   const session = await createSession(user.id);
   user.cookie = `tl_at=${session.access}`;
@@ -137,29 +129,42 @@ async function createTaskFormAttachment(ownerUser) {
 const postTask = (user, body) => request(app).post('/api/v1/tasks').set('Cookie', user.cookie).send(body);
 const getTask = (user, taskId) => request(app).get(`/api/v1/tasks/${taskId}`).set('Cookie', user.cookie);
 
-/** Đếm số dòng của nhiệm vụ trong tasks và task_members: kiểm tra "không để lại rác". */
+/** Đếm số dòng của nhiệm vụ trong tasks, task_members, task_events: kiểm tra "không để lại rác". */
 async function countSavedRows(taskId) {
   const [taskCount] = await query('SELECT COUNT(*) AS total FROM tasks WHERE id = ?', [taskId]);
   const [memberCount] = await query('SELECT COUNT(*) AS total FROM task_members WHERE task_id = ?', [taskId]);
-  return { tasks: Number(taskCount.total), members: Number(memberCount.total) };
+  const [eventCount] = await query('SELECT COUNT(*) AS total FROM task_events WHERE task_id = ?', [taskId]);
+  return {
+    tasks: Number(taskCount.total),
+    members: Number(memberCount.total),
+    events: Number(eventCount.total),
+  };
 }
+
+/** Các dòng nhật ký của nhiệm vụ, cũ trước mới sau: [{ action, actor_id, data_hash }]. */
+const findTaskEvents = taskId =>
+  query('SELECT action, actor_id, data_hash FROM task_events WHERE task_id = ? ORDER BY id', [taskId]);
 
 // ---------- GĐ1: tạo và xem nhiệm vụ ----------
 
-test('Lãnh đạo tạo nhiệm vụ: 201, chờ blockchain xác nhận, có tham số gọi contract', { skip }, async () => {
-  const leaderUser = await createLeader();
-  const staffUser = await createTestUser();
-  const taskBody = buildTaskBody({ staffUsers: [staffUser] });
+test(
+  'Lãnh đạo tạo nhiệm vụ: 201, ASSIGNED ngay, ghi dòng nhật ký create kèm formHash',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const staffUser = await createTestUser();
+    const taskBody = buildTaskBody({ staffUsers: [staffUser] });
 
-  const response = await postTask(leaderUser, taskBody);
+    const response = await postTask(leaderUser, taskBody);
 
-  assert.equal(response.status, 201);
-  assert.equal(response.body.status, 'PENDING_CHAIN');
-  assert.match(response.body.formHash, /^0x[0-9a-f]{64}$/);
-  assert.deepEqual(response.body.createTaskArgs.members, [staffUser.wallet]);
-  assert.equal(response.body.createTaskArgs.submitter, staffUser.wallet);
-  assert.equal(response.body.createTaskArgs.deadline, taskBody.deadline);
-});
+    assert.equal(response.status, 201);
+    assert.equal(response.body.status, 'ASSIGNED');
+    assert.match(response.body.formHash, /^0x[0-9a-f]{64}$/);
+    assert.deepEqual(await findTaskEvents(taskBody.id), [
+      { action: 'create', actor_id: leaderUser.id, data_hash: response.body.formHash },
+    ]);
+  },
+);
 
 test('Đọc lại nhiệm vụ vừa tạo: đủ bản mã và thành viên', { skip }, async () => {
   const leaderUser = await createLeader();
@@ -218,8 +223,8 @@ test('formHash server lưu đúng bằng formHash tự tính lại từ cùng d�
     attachmentHashes: [attachment.sha256],
     classification: taskBody.classification,
     deadlineSeconds: taskBody.deadline,
-    memberWallets: staffUsers.map(staffUser => staffUser.wallet),
-    submitterWallet: staffUsers[1].wallet,
+    memberIds: staffUsers.map(staffUser => staffUser.id),
+    submitterId: staffUsers[1].id,
   });
   assert.equal(response.status, 201);
   assert.equal(response.body.formHash, expectedFormHash);
@@ -271,23 +276,27 @@ test('Hạn chót chưa đủ 1 giờ: 400', { skip }, async () => {
   assert.equal(response.body.error.code, 'DEADLINE_TOO_SOON');
 });
 
-test('Thành viên không hợp lệ (thiếu cấp mật, chưa có ví, bị khóa, là Lãnh đạo): 400', { skip }, async () => {
-  const leaderUser = await createLeader();
-  const invalidMembers = {
-    'thiếu cấp mật': await createTestUser({ clearance: 1 }),
-    'chưa có ví': await createTestUser({ clearance: 3, hasWallet: false }),
-    'bị khóa': await createTestUser({ clearance: 3, status: 'LOCKED' }),
-    'là Lãnh đạo': await createLeader(),
-  };
+test(
+  'Thành viên không hợp lệ (thiếu cấp mật, chưa có khóa, bị khóa, là Lãnh đạo): 400',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const invalidMembers = {
+      'thiếu cấp mật': await createTestUser({ clearance: 1 }),
+      'chưa có khóa': await createTestUser({ clearance: 3, hasPublicKey: false }),
+      'bị khóa': await createTestUser({ clearance: 3, status: 'LOCKED' }),
+      'là Lãnh đạo': await createLeader(),
+    };
 
-  for (const [caseName, invalidMember] of Object.entries(invalidMembers)) {
-    const response = await postTask(
-      leaderUser,
-      buildTaskBody({ staffUsers: [invalidMember], classification: 3 }),
-    );
-    assert.equal(response.body.error?.code, 'INVALID_MEMBER', caseName);
-  }
-});
+    for (const [caseName, invalidMember] of Object.entries(invalidMembers)) {
+      const response = await postTask(
+        leaderUser,
+        buildTaskBody({ staffUsers: [invalidMember], classification: 3 }),
+      );
+      assert.equal(response.body.error?.code, 'INVALID_MEMBER', caseName);
+    }
+  },
+);
 
 test('Nghiệm thu 6: thành viên thứ 3 không hợp lệ thì không để lại dòng nào', { skip }, async () => {
   const leaderUser = await createLeader();
@@ -302,7 +311,7 @@ test('Nghiệm thu 6: thành viên thứ 3 không hợp lệ thì không để l
 
   assert.equal(response.status, 400);
   assert.match(response.body.error.message, /thứ 3/);
-  assert.deepEqual(await countSavedRows(taskBody.id), { tasks: 0, members: 0 });
+  assert.deepEqual(await countSavedRows(taskBody.id), { tasks: 0, members: 0, events: 0 });
 });
 
 test(
@@ -322,7 +331,7 @@ test(
     const response = await postTask(leaderUser, taskBody);
 
     assert.equal(response.body.error.code, 'INVALID_ATTACHMENT');
-    assert.deepEqual(await countSavedRows(taskBody.id), { tasks: 0, members: 0 });
+    assert.deepEqual(await countSavedRows(taskBody.id), { tasks: 0, members: 0, events: 0 });
     // File hợp lệ ĐÃ bị khóa trong transaction nhưng chưa được gắn: rollback trả nó về như cũ.
     const [savedAttachment] = await query('SELECT task_id FROM attachments WHERE id = ?', [ownAttachment.id]);
     assert.equal(savedAttachment.task_id, null);
@@ -357,27 +366,20 @@ test('Gửi trùng id nhiệm vụ: 409', { skip }, async () => {
 // ---------- GĐ3: phân quyền, chống IDOR, danh sách ----------
 
 /**
- * Giả lập blockchain đã xác nhận giao dịch: đổi trạng thái thẳng trong database.
- * GĐ6 mới có applyChainEvent làm việc này đúng cách; test GĐ3 chỉ cần nhiệm vụ ở trạng thái mong muốn.
+ * Đặt thẳng trạng thái trong database, bỏ qua API. Chỉ dùng cho test quyền xem (GĐ3, GĐ4) cần nhiệm
+ * vụ ở một trạng thái bất kỳ. Luồng đổi trạng thái thật (qua API, có nhật ký) test ở phần GĐ6.
  */
-let fakeChainTaskId = Math.floor(Math.random() * 1_000_000_000); // tránh trùng giữa các lần chạy
-
 async function setTaskStatus(taskId, status) {
   const closedAt = ['COMPLETED', 'CANCELLED'].includes(status) ? new Date() : null;
-  // Đã qua PENDING_CHAIN tức là contract đã cấp số nhiệm vụ: gán một số giả nếu chưa có.
-  await query(
-    'UPDATE tasks SET status = ?, closed_at = ?, chain_task_id = COALESCE(chain_task_id, ?) WHERE id = ?',
-    [status, closedAt, fakeChainTaskId++, taskId],
-  );
+  await query('UPDATE tasks SET status = ?, closed_at = ? WHERE id = ?', [status, closedAt, taskId]);
 }
 
-/** Lãnh đạo tạo một nhiệm vụ cấp mật 2, đã được chain xác nhận (ASSIGNED). */
+/** Lãnh đạo tạo một nhiệm vụ cấp mật 2 qua API: tạo xong là ASSIGNED. */
 async function createAssignedTask() {
   const leaderUser = await createLeader();
   const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 3 })];
   const taskBody = buildTaskBody({ staffUsers, classification: 2 });
   assert.equal((await postTask(leaderUser, taskBody)).status, 201);
-  await setTaskStatus(taskBody.id, 'ASSIGNED');
   return { leaderUser, staffUsers, taskBody };
 }
 
@@ -462,13 +464,13 @@ test('Danh sách: mỗi người chỉ thấy nhiệm vụ của mình, kèm key
   assert.equal(outsiderList.body.total, 0);
 });
 
-test('Danh sách: Nhân viên không thấy nhiệm vụ đang chờ chain, Lãnh đạo thì thấy', { skip }, async () => {
+test('Danh sách: nhiệm vụ vừa giao hiện ngay cho cả Lãnh đạo lẫn thành viên', { skip }, async () => {
   const leaderUser = await createLeader();
   const staffUser = await createTestUser();
-  await postTask(leaderUser, buildTaskBody({ staffUsers: [staffUser] })); // vẫn PENDING_CHAIN
+  await postTask(leaderUser, buildTaskBody({ staffUsers: [staffUser] }));
 
   assert.equal((await listTasks(leaderUser)).body.total, 1);
-  assert.equal((await listTasks(staffUser)).body.total, 0);
+  assert.equal((await listTasks(staffUser)).body.total, 1);
 });
 
 test('Danh sách: lọc theo trạng thái và phân trang 20 nhiệm vụ', { skip }, async () => {
@@ -480,17 +482,17 @@ test('Danh sách: lọc theo trạng thái và phân trang 20 nhiệm vụ', { s
     await postTask(leaderUser, taskBody);
     createdIds.push(taskBody.id);
   }
-  await setTaskStatus(createdIds[0], 'ASSIGNED');
+  await setTaskStatus(createdIds[0], 'IN_PROGRESS');
 
   const firstPage = await listTasks(leaderUser);
   const secondPage = await listTasks(leaderUser, '?page=2');
-  const assignedOnly = await listTasks(leaderUser, '?status=ASSIGNED');
+  const inProgressOnly = await listTasks(leaderUser, '?status=IN_PROGRESS');
 
   assert.equal(firstPage.body.total, 21);
   assert.equal(firstPage.body.items.length, 20);
   assert.equal(secondPage.body.items.length, 1);
   assert.deepEqual(
-    assignedOnly.body.items.map(item => item.id),
+    inProgressOnly.body.items.map(item => item.id),
     [createdIds[0]],
   );
   assert.equal((await listTasks(leaderUser, '?status=KHONG_CO')).status, 400);
@@ -536,12 +538,11 @@ test(
 const listStaff = (user, queryString) =>
   request(app).get(`/api/v1/users/staff${queryString}`).set('Cookie', user.cookie);
 
-test('GET /users/staff: chỉ Nhân viên đang hoạt động, có ví, có khóa, đủ cấp mật', { skip }, async () => {
+test('GET /users/staff: chỉ Nhân viên đang hoạt động, có khóa, đủ cấp mật', { skip }, async () => {
   const leaderUser = await createLeader();
   const eligibleStaff = await createTestUser({ clearance: 2 });
   const notEligible = {
     'thiếu cấp mật': await createTestUser({ clearance: 1 }),
-    'chưa có ví': await createTestUser({ clearance: 3, hasWallet: false }),
     'chưa có khóa': await createTestUser({ clearance: 3, hasPublicKey: false }),
     'bị vô hiệu hóa': await createTestUser({ clearance: 3, status: 'DISABLED' }),
     'là Lãnh đạo': await createLeader(),
@@ -556,13 +557,7 @@ test('GET /users/staff: chỉ Nhân viên đang hoạt động, có ví, có kh�
     assert.ok(!returnedIds.includes(user.id), caseName);
   }
   const eligibleItem = response.body.items.find(item => item.id === eligibleStaff.id);
-  assert.deepEqual(Object.keys(eligibleItem).sort(), [
-    'clearance',
-    'displayName',
-    'id',
-    'publicKey',
-    'wallet',
-  ]);
+  assert.deepEqual(Object.keys(eligibleItem).sort(), ['clearance', 'displayName', 'id', 'publicKey']);
   assert.deepEqual(eligibleItem.publicKey, eligibleStaff.publicKey);
 });
 
@@ -594,38 +589,27 @@ test('findOpenTasksAbove: tính cả thành viên lẫn Lãnh đạo, bỏ nhi�
   assert.deepEqual(afterCompleted, []);
 });
 
-test(
-  'Nối với M02: Quản trị viên hạ cấp mật thành viên đang làm việc cấp cao thì 409',
-  { skip },
-  async testContext => {
-    const { staffUsers, taskBody } = await createAssignedTask();
-    const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
-    // Từ M04, đổi cấp mật sẽ gọi syncMember thật (ghi lên chain). Test này chỉ kiểm quy tắc 409 của
-    // M05 nên thay bằng hàm giả; ghi lên chain thật có test riêng trong chainRegistrar.test.js.
-    const realSyncMember = integrations.syncMember;
-    integrations.syncMember = async () => ({ synced: false });
-    testContext.after(() => {
-      integrations.syncMember = realSyncMember;
-    });
-    const demote = () =>
-      request(app)
-        .patch(`/api/v1/admin/users/${staffUsers[0].id}`)
-        .set('Cookie', adminUser.cookie)
-        .send({ clearance: 1 });
+test('Nối với M02: Quản trị viên hạ cấp mật thành viên đang làm việc cấp cao thì 409', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+  const demote = () =>
+    request(app)
+      .patch(`/api/v1/admin/users/${staffUsers[0].id}`)
+      .set('Cookie', adminUser.cookie)
+      .send({ clearance: 1 });
 
-    const blockedResponse = await demote();
-    assert.equal(blockedResponse.status, 409);
-    assert.deepEqual(
-      blockedResponse.body.error.tasks.map(task => task.id),
-      [taskBody.id],
-    );
+  const blockedResponse = await demote();
+  assert.equal(blockedResponse.status, 409);
+  assert.deepEqual(
+    blockedResponse.body.error.tasks.map(task => task.id),
+    [taskBody.id],
+  );
 
-    await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
-    assert.equal((await demote()).status, 200);
-  },
-);
+  await setTaskStatus(taskBody.id, 'COMPLETED'); // nhiệm vụ kết thúc thì hạ được
+  assert.equal((await demote()).status, 200);
+});
 
-// ---------- GĐ5: phản hồi, nộp bài, làm lại, dấu vân tay chat ----------
+// ---------- GĐ5: các hành động một bước (bản tập trung) ----------
 
 /** Bài nộp mã hóa ECIES bằng khóa công khai của Lãnh đạo: có thêm ephPub. */
 const fakeEciesCiphertext = (plainBytes = 300) => ({
@@ -635,13 +619,14 @@ const fakeEciesCiphertext = (plainBytes = 300) => ({
 
 const postAction = (user, taskId, action, body) =>
   request(app).post(`/api/v1/tasks/${taskId}/${action}`).set('Cookie', user.cookie).send(body);
-const getChatDigest = (user, taskId) =>
-  request(app).get(`/api/v1/tasks/${taskId}/chat-digest`).set('Cookie', user.cookie);
+const getHistory = (user, taskId) =>
+  request(app).get(`/api/v1/tasks/${taskId}/history`).set('Cookie', user.cookie);
 
-async function findTaskStatus(taskId) {
-  const [taskRow] = await query('SELECT status FROM tasks WHERE id = ?', [taskId]);
-  return taskRow.status;
+async function findTaskRow(taskId) {
+  const [taskRow] = await query('SELECT * FROM tasks WHERE id = ?', [taskId]);
+  return taskRow;
 }
+const findTaskStatus = async taskId => (await findTaskRow(taskId)).status;
 
 /** Tạo file đính kèm loại SUBMISSION của một người (GĐ8 mới có API upload thật). */
 async function createSubmissionAttachment(ownerUser) {
@@ -659,46 +644,102 @@ async function createSubmissionAttachment(ownerUser) {
   return attachmentId;
 }
 
-test('T3: thành viên báo không làm được, lưu bản mã, trạng thái KHÔNG đổi', { skip }, async () => {
+const ZERO_HASH = '0x' + '0'.repeat(64);
+
+test('T2: Người nộp nhận việc thì sang IN_PROGRESS ngay, nhật ký có dòng accept', { skip }, async () => {
   const { staffUsers, taskBody } = await createAssignedTask();
-  const encReason = fakeCiphertext(100);
-
-  const response = await postAction(staffUsers[1], taskBody.id, 'feedback', { encReason });
-
-  assert.equal(response.status, 201);
-  assert.equal(response.body.reasonHash, await computeReasonHash(encReason));
-  assert.equal(response.body.contractCall.method, 'reportCannotDo');
-  assert.equal(response.body.contractCall.args[1], response.body.reasonHash);
-  assert.equal(await findTaskStatus(taskBody.id), 'ASSIGNED'); // chờ blockchain (GĐ6)
-});
-
-test('T4: Người nộp nộp 2 lần ra v1, v2; bản cũ còn nguyên; trạng thái chưa đổi', { skip }, async () => {
-  const { staffUsers, taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
   const submitter = staffUsers[0];
-  const firstContent = fakeEciesCiphertext();
 
-  const firstResponse = await postAction(submitter, taskBody.id, 'submissions', { encContent: firstContent });
-  const secondResponse = await postAction(submitter, taskBody.id, 'submissions', {
-    encContent: fakeEciesCiphertext(),
-  });
+  const response = await postAction(submitter, taskBody.id, 'accept');
 
-  assert.equal(firstResponse.status, 201);
-  assert.equal(firstResponse.body.version, 1);
-  assert.equal(secondResponse.body.version, 2);
-  assert.notEqual(firstResponse.body.submissionHash, secondResponse.body.submissionHash);
-  assert.equal(firstResponse.body.contractCall.method, 'submit');
-  const savedRows = await query(
-    'SELECT version, enc_content FROM submissions WHERE task_id = ? ORDER BY version',
-    [taskBody.id],
-  );
-  assert.deepEqual(
-    savedRows.map(savedRow => savedRow.version),
-    [1, 2],
-  );
-  assert.deepEqual(savedRows[0].enc_content, firstContent); // v1 không bị ghi đè (BR-05)
+  assert.equal(response.status, 200);
+  assert.equal(response.body.status, 'IN_PROGRESS');
   assert.equal(await findTaskStatus(taskBody.id), 'IN_PROGRESS');
+  const [, acceptEvent] = await findTaskEvents(taskBody.id);
+  assert.deepEqual(acceptEvent, { action: 'accept', actor_id: submitter.id, data_hash: ZERO_HASH });
 });
+
+test('T2: thành viên không phải Người nộp nhận việc 403; nhận lần hai 409', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+
+  assert.equal((await postAction(staffUsers[1], taskBody.id, 'accept')).status, 403);
+  assert.equal((await postAction(staffUsers[0], taskBody.id, 'accept')).status, 200);
+  assert.equal((await postAction(staffUsers[0], taskBody.id, 'accept')).status, 409);
+});
+
+test(
+  'T3: thành viên báo không làm được, lưu bản mã, bật cờ, trạng thái KHÔNG đổi (BR-04)',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    const encReason = fakeCiphertext(100);
+
+    const response = await postAction(staffUsers[1], taskBody.id, 'feedback', { encReason });
+
+    assert.equal(response.status, 201);
+    assert.equal(response.body.reasonHash, await computeReasonHash(encReason));
+    assert.equal(response.body.status, 'ASSIGNED');
+    const leaderView = await getTask(leaderUser, taskBody.id);
+    assert.equal(leaderView.body.hasFeedback, true);
+    assert.deepEqual(leaderView.body.feedbacks[0].encReason, encReason);
+    const lastEvent = (await findTaskEvents(taskBody.id)).at(-1);
+    assert.deepEqual(lastEvent, {
+      action: 'feedback',
+      actor_id: staffUsers[1].id,
+      data_hash: response.body.reasonHash,
+    });
+  },
+);
+
+test(
+  'T4: nộp thì sang SUBMITTED; làm lại rồi nộp lần 2 ra v2, bản v1 còn nguyên (BR-05)',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    const submitter = staffUsers[0];
+    await postAction(submitter, taskBody.id, 'accept');
+    const firstContent = fakeEciesCiphertext();
+
+    const firstResponse = await postAction(submitter, taskBody.id, 'submissions', {
+      encContent: firstContent,
+    });
+    assert.equal(firstResponse.status, 201);
+    assert.equal(firstResponse.body.version, 1);
+    assert.equal(firstResponse.body.status, 'SUBMITTED');
+    // Đang SUBMITTED thì không nộp chồng được: phải chờ Lãnh đạo yêu cầu làm lại
+    assert.equal(
+      (await postAction(submitter, taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() })).status,
+      409,
+    );
+
+    await postAction(leaderUser, taskBody.id, 'rework', { encReason: fakeCiphertext(50) });
+    const secondResponse = await postAction(submitter, taskBody.id, 'submissions', {
+      encContent: fakeEciesCiphertext(),
+    });
+
+    assert.equal(secondResponse.body.version, 2);
+    assert.notEqual(firstResponse.body.submissionHash, secondResponse.body.submissionHash);
+    const savedRows = await query(
+      'SELECT version, enc_content FROM submissions WHERE task_id = ? ORDER BY version',
+      [taskBody.id],
+    );
+    assert.deepEqual(
+      savedRows.map(savedRow => savedRow.version),
+      [1, 2],
+    );
+    assert.deepEqual(savedRows[0].enc_content, firstContent); // v1 không bị ghi đè
+    // submissionHash tính lại được từ đúng dữ liệu: id nhiệm vụ, phiên bản, bản mã, file
+    assert.equal(
+      firstResponse.body.submissionHash,
+      await computeSubmissionHash({
+        taskId: taskBody.id,
+        version: 1,
+        encContent: firstContent,
+        attachmentHashes: [],
+      }),
+    );
+  },
+);
 
 test('T4: thành viên khác nộp 403; nộp khi chưa nhận việc 409; người ngoài 404', { skip }, async () => {
   const { staffUsers, taskBody } = await createAssignedTask(); // đang ASSIGNED
@@ -706,57 +747,71 @@ test('T4: thành viên khác nộp 403; nộp khi chưa nhận việc 409; ngư�
   const body = { encContent: fakeEciesCiphertext() };
 
   assert.equal((await postAction(staffUsers[0], taskBody.id, 'submissions', body)).status, 409);
-  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
+  await postAction(staffUsers[0], taskBody.id, 'accept');
   assert.equal((await postAction(staffUsers[1], taskBody.id, 'submissions', body)).status, 403);
   assert.equal((await postAction(outsider, taskBody.id, 'submissions', body)).status, 404);
 });
 
-test('T4: file đính kèm của người khác làm hỏng bài nộp thì không lưu gì', { skip }, async () => {
-  const { staffUsers, taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
-  const ownAttachmentId = await createSubmissionAttachment(staffUsers[0]);
-  const othersAttachmentId = await createSubmissionAttachment(staffUsers[1]);
+test(
+  'T4: file đính kèm của người khác làm hỏng bài nộp thì không lưu gì, trạng thái giữ nguyên',
+  { skip },
+  async () => {
+    const { staffUsers, taskBody } = await createAssignedTask();
+    await postAction(staffUsers[0], taskBody.id, 'accept');
+    const ownAttachmentId = await createSubmissionAttachment(staffUsers[0]);
+    const othersAttachmentId = await createSubmissionAttachment(staffUsers[1]);
+    const eventsBefore = (await findTaskEvents(taskBody.id)).length;
 
-  const response = await postAction(staffUsers[0], taskBody.id, 'submissions', {
-    encContent: fakeEciesCiphertext(),
-    attachmentIds: [ownAttachmentId, othersAttachmentId],
-  });
+    const response = await postAction(staffUsers[0], taskBody.id, 'submissions', {
+      encContent: fakeEciesCiphertext(),
+      attachmentIds: [ownAttachmentId, othersAttachmentId],
+    });
 
-  assert.equal(response.body.error.code, 'INVALID_ATTACHMENT');
-  assert.equal((await query('SELECT id FROM submissions WHERE task_id = ?', [taskBody.id])).length, 0);
-  const [ownAttachment] = await query('SELECT submission_id FROM attachments WHERE id = ?', [
-    ownAttachmentId,
-  ]);
-  assert.equal(ownAttachment.submission_id, null); // rollback trả file về như cũ
-});
+    assert.equal(response.body.error.code, 'INVALID_ATTACHMENT');
+    assert.equal((await query('SELECT id FROM submissions WHERE task_id = ?', [taskBody.id])).length, 0);
+    const [ownAttachment] = await query('SELECT submission_id FROM attachments WHERE id = ?', [
+      ownAttachmentId,
+    ]);
+    assert.equal(ownAttachment.submission_id, null); // rollback trả file về như cũ
+    assert.equal(await findTaskStatus(taskBody.id), 'IN_PROGRESS');
+    assert.equal((await findTaskEvents(taskBody.id)).length, eventsBefore); // không có dòng nhật ký thừa
+  },
+);
 
-test('T5: Lãnh đạo yêu cầu làm lại khi đã nộp; Nhân viên thì 403', { skip }, async () => {
+test(
+  'T5: Lãnh đạo yêu cầu làm lại thì về IN_PROGRESS, số lần làm lại + 1; Nhân viên thì 403',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    await setTaskStatus(taskBody.id, 'SUBMITTED');
+    const body = { encReason: fakeCiphertext(50) };
+
+    const staffResponse = await postAction(staffUsers[0], taskBody.id, 'rework', body);
+    const leaderResponse = await postAction(leaderUser, taskBody.id, 'rework', body);
+
+    assert.equal(staffResponse.status, 403);
+    assert.equal(leaderResponse.status, 200);
+    assert.equal(leaderResponse.body.reasonHash, await computeReasonHash(body.encReason));
+    const taskRow = await findTaskRow(taskBody.id);
+    assert.equal(taskRow.status, 'IN_PROGRESS');
+    assert.equal(taskRow.rework_count, 1);
+  },
+);
+
+test('T6, T7: chưa nộp thì Hoàn thành bị 409 nhưng Hủy được; Nhân viên Hủy 403', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'SUBMITTED');
-  const body = { encReason: fakeCiphertext(50) };
-
-  const leaderResponse = await postAction(leaderUser, taskBody.id, 'rework', body);
-  const staffResponse = await postAction(staffUsers[0], taskBody.id, 'rework', body);
-
-  assert.equal(leaderResponse.status, 200);
-  assert.equal(leaderResponse.body.contractCall.method, 'requestRework');
-  assert.equal(staffResponse.status, 403);
-  assert.equal(await findTaskStatus(taskBody.id), 'SUBMITTED');
-});
-
-test('chat-digest: chưa nộp thì chỉ Hủy được; đã nộp thì Hoàn thành hoặc Hủy', { skip }, async () => {
-  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
   await setTaskStatus(taskBody.id, 'IN_PROGRESS');
 
-  const inProgressResponse = await getChatDigest(leaderUser, taskBody.id);
-  await setTaskStatus(taskBody.id, 'SUBMITTED');
-  const submittedResponse = await getChatDigest(leaderUser, taskBody.id);
+  assert.equal((await postAction(leaderUser, taskBody.id, 'complete')).status, 409);
+  assert.equal((await postAction(staffUsers[0], taskBody.id, 'cancel')).status, 403);
+  const cancelResponse = await postAction(leaderUser, taskBody.id, 'cancel');
 
-  assert.equal(inProgressResponse.status, 200);
-  assert.equal(inProgressResponse.body.contractCalls.complete, null);
-  assert.equal(inProgressResponse.body.contractCalls.cancel.method, 'cancel');
-  assert.equal(submittedResponse.body.contractCalls.complete.method, 'complete');
-  assert.equal((await getChatDigest(staffUsers[0], taskBody.id)).status, 403);
+  assert.equal(cancelResponse.status, 200);
+  assert.equal(cancelResponse.body.status, 'CANCELLED');
+  assert.equal(cancelResponse.body.chatDigest, ZERO_HASH); // không có tin chat nào
+  const taskRow = await findTaskRow(taskBody.id);
+  assert.ok(taskRow.closed_at);
+  assert.equal(taskRow.chat_count, 0);
 });
 
 test('Nhiệm vụ đã kết thúc: mọi hành động đều bị từ chối (BR-08)', { skip }, async () => {
@@ -767,200 +822,111 @@ test('Nhiệm vụ đã kết thúc: mọi hành động đều bị từ chối
     (await postAction(staffUsers[0], taskBody.id, 'feedback', { encReason: fakeCiphertext() })).status,
     409,
   );
-  assert.equal((await getChatDigest(leaderUser, taskBody.id)).status, 409);
-});
-
-// ---------- GĐ6: máy trạng thái applyChainEvent ----------
-
-/**
- * Sự kiện TaskEvent giả, đúng dạng M04 truyền vào sau khi đã xác minh giao dịch trên chain.
- * Mỗi sự kiện một txHash ngẫu nhiên, như mỗi giao dịch thật có một mã riêng.
- */
-function buildChainEvent({ action, chainTaskId, dataHash = '0x' + '0'.repeat(64), actor = randomWallet() }) {
-  return {
-    txHash: '0x' + randomBytes(32).toString('hex'),
-    taskId: chainTaskId,
-    action,
-    actor,
-    dataHash,
-    block: 1,
-    at: new Date(),
-  };
-}
-
-async function findTaskRow(taskId) {
-  const [taskRow] = await query('SELECT * FROM tasks WHERE id = ?', [taskId]);
-  return taskRow;
-}
-
-/** Nhiệm vụ vừa tạo (PENDING_CHAIN) kèm formHash server đã tính. */
-async function createPendingTask() {
-  const leaderUser = await createLeader();
-  const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 2 })];
-  const taskBody = buildTaskBody({ staffUsers, classification: 2 });
-  const response = await postTask(leaderUser, taskBody);
-  return { leaderUser, staffUsers, taskBody, formHash: response.body.formHash };
-}
-
-test('Vòng đời đầy đủ: Giao, Nhận, Nộp, Làm lại, Nộp lại, Hoàn thành', { skip }, async () => {
-  const { leaderUser, staffUsers, taskBody, formHash } = await createPendingTask();
-  const submitter = staffUsers[0];
-  const task = { id: taskBody.id };
-  const chainTaskId = fakeChainTaskId++;
-
-  await applyChainEvent(task, buildChainEvent({ action: 'Create', chainTaskId, dataHash: formHash }));
-  assert.equal((await findTaskRow(task.id)).status, 'ASSIGNED');
-
-  await applyChainEvent(task, buildChainEvent({ action: 'Accept', chainTaskId }));
-  assert.equal((await findTaskRow(task.id)).status, 'IN_PROGRESS');
-
-  const firstSubmission = await postAction(submitter, task.id, 'submissions', {
-    encContent: fakeEciesCiphertext(),
-  });
-  const submitEvent = buildChainEvent({
-    action: 'Submit',
-    chainTaskId,
-    dataHash: firstSubmission.body.submissionHash,
-  });
-  await applyChainEvent(task, submitEvent);
-  assert.equal((await findTaskRow(task.id)).status, 'SUBMITTED');
-  const [confirmedSubmission] = await query('SELECT tx_hash FROM submissions WHERE id = ?', [
-    firstSubmission.body.submissionId,
-  ]);
-  assert.equal(confirmedSubmission.tx_hash, submitEvent.txHash); // bài nộp đã gắn với giao dịch
-
-  await applyChainEvent(task, buildChainEvent({ action: 'Rework', chainTaskId }));
-  const afterRework = await findTaskRow(task.id);
-  assert.equal(afterRework.status, 'IN_PROGRESS');
-  assert.equal(afterRework.rework_count, 1);
-
-  const secondSubmission = await postAction(submitter, task.id, 'submissions', {
-    encContent: fakeEciesCiphertext(),
-  });
-  assert.equal(secondSubmission.body.version, 2);
-  await applyChainEvent(
-    task,
-    buildChainEvent({ action: 'Submit', chainTaskId, dataHash: secondSubmission.body.submissionHash }),
-  );
-
-  const digestResponse = await getChatDigest(leaderUser, task.id);
-  await applyChainEvent(
-    task,
-    buildChainEvent({ action: 'Complete', chainTaskId, dataHash: digestResponse.body.chatDigest }),
-  );
-  const closedTask = await findTaskRow(task.id);
-  assert.equal(closedTask.status, 'COMPLETED');
-  assert.ok(closedTask.closed_at);
-  assert.equal(closedTask.chat_digest, digestResponse.body.chatDigest);
-  const chainEventRows = await query(
-    'SELECT action FROM chain_events WHERE task_id = ? ORDER BY applied_at',
-    [task.id],
-  );
-  assert.equal(chainEventRows.length, 6); // 6 giao dịch, mỗi giao dịch một biên nhận
-});
-
-test('Nghiệm thu 4: chuyển sai bảng bị từ chối, không đổi gì, không ghi biên nhận', { skip }, async () => {
-  const { taskBody } = await createAssignedTask();
-  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
-
-  await assert.rejects(
-    applyChainEvent({ id: taskBody.id }, buildChainEvent({ action: 'Complete', chainTaskId })),
-    error => error.status === 422 && error.code === 'INVALID_TRANSITION',
-  );
-  assert.equal((await findTaskRow(taskBody.id)).status, 'ASSIGNED');
-  assert.equal((await query('SELECT tx_hash FROM chain_events WHERE task_id = ?', [taskBody.id])).length, 0);
-});
-
-test('Cùng một giao dịch tới hai lần (confirm-tx và listener): chỉ áp dụng một lần', { skip }, async () => {
-  const { taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'SUBMITTED');
-  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
-  const reworkEvent = buildChainEvent({ action: 'Rework', chainTaskId });
-
-  // Gửi hai lần CÙNG LÚC: FOR UPDATE buộc lần sau chờ lần trước xong, rồi thấy biên nhận và bỏ qua.
-  const results = await Promise.all([
-    applyChainEvent({ id: taskBody.id }, reworkEvent),
-    applyChainEvent({ id: taskBody.id }, reworkEvent),
-  ]);
-
-  assert.deepEqual(results.map(result => result.applied).sort(), [false, true]);
-  assert.equal((await findTaskRow(taskBody.id)).rework_count, 1); // không bị cộng 2 lần
-});
-
-test('T1: hash trên chain khác formHash server đã tính thì không nhận', { skip }, async () => {
-  const { taskBody } = await createPendingTask();
-  const wrongHash = '0x' + 'f'.repeat(64);
-
-  await assert.rejects(
-    applyChainEvent(
-      { id: taskBody.id },
-      buildChainEvent({ action: 'Create', chainTaskId: fakeChainTaskId++, dataHash: wrongHash }),
-    ),
-    error => error.code === 'HASH_MISMATCH',
-  );
-  assert.equal((await findTaskRow(taskBody.id)).status, 'PENDING_CHAIN');
-});
-
-test('Sự kiện của nhiệm vụ khác trên chain thì không nhận', { skip }, async () => {
-  const { taskBody } = await createAssignedTask();
-
-  await assert.rejects(
-    applyChainEvent({ id: taskBody.id }, buildChainEvent({ action: 'Accept', chainTaskId: -1 })),
-    error => error.code === 'TASK_MISMATCH',
-  );
-});
-
-test('T3: phản hồi chỉ hiện sau khi blockchain xác nhận, kèm cờ hasFeedback', { skip }, async () => {
-  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
-  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
-  const feedbackResponse = await postAction(staffUsers[1], taskBody.id, 'feedback', {
-    encReason: fakeCiphertext(),
-  });
-
-  const beforeConfirm = await getTask(leaderUser, taskBody.id);
-  await applyChainEvent(
-    { id: taskBody.id },
-    buildChainEvent({ action: 'Feedback', chainTaskId, dataHash: feedbackResponse.body.reasonHash }),
-  );
-  const afterConfirm = await getTask(leaderUser, taskBody.id);
-
-  assert.equal(beforeConfirm.body.feedbacks.length, 0);
-  assert.equal(beforeConfirm.body.hasFeedback, false);
-  assert.equal(afterConfirm.body.feedbacks.length, 1);
-  assert.equal(afterConfirm.body.hasFeedback, true);
-  assert.equal(afterConfirm.body.status, 'ASSIGNED'); // trạng thái không đổi (BR-04)
-});
-
-test('Hoàn thành: dấu vân tay chat không khớp thì không đóng, không xóa chat', { skip }, async () => {
-  const { taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'SUBMITTED');
-  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
-  const purgedTaskIds = [];
-  const realPurgeChat = integrations.purgeChat;
-  integrations.purgeChat = async (_connection, taskId) => void purgedTaskIds.push(taskId);
-
-  try {
-    await assert.rejects(
-      applyChainEvent(
-        { id: taskBody.id },
-        buildChainEvent({ action: 'Complete', chainTaskId, dataHash: '0x' + '1'.repeat(64) }),
-      ),
-      error => error.code === 'CHAT_DIGEST_MISMATCH',
-    );
-  } finally {
-    integrations.purgeChat = realPurgeChat;
+  for (const action of ['rework', 'complete', 'cancel']) {
+    const body = action === 'rework' ? { encReason: fakeCiphertext() } : undefined;
+    assert.equal((await postAction(leaderUser, taskBody.id, action, body)).status, 409, action);
   }
-  assert.deepEqual(purgedTaskIds, []);
-  assert.equal((await findTaskRow(taskBody.id)).status, 'SUBMITTED');
 });
+
+// ---------- GĐ6: máy trạng thái runTaskAction và nhật ký task_events ----------
+
+test(
+  'Vòng đời đầy đủ qua API: Giao, Nhận, Nộp, Làm lại, Nộp lại, Hoàn thành; nhật ký đủ 6 dòng',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    const submitter = staffUsers[0];
+
+    await postAction(submitter, taskBody.id, 'accept');
+    const firstSubmission = await postAction(submitter, taskBody.id, 'submissions', {
+      encContent: fakeEciesCiphertext(),
+    });
+    const reworkResponse = await postAction(leaderUser, taskBody.id, 'rework', {
+      encReason: fakeCiphertext(),
+    });
+    const secondSubmission = await postAction(submitter, taskBody.id, 'submissions', {
+      encContent: fakeEciesCiphertext(),
+    });
+    const completeResponse = await postAction(leaderUser, taskBody.id, 'complete');
+
+    assert.equal(completeResponse.status, 200);
+    const closedTask = await findTaskRow(taskBody.id);
+    assert.equal(closedTask.status, 'COMPLETED');
+    assert.equal(closedTask.rework_count, 1);
+    assert.equal(closedTask.chat_digest, completeResponse.body.chatDigest);
+
+    // Nhật ký: đúng thứ tự, đúng người làm, đúng hash của từng bước.
+    assert.deepEqual(await findTaskEvents(taskBody.id), [
+      { action: 'create', actor_id: leaderUser.id, data_hash: closedTask.form_hash },
+      { action: 'accept', actor_id: submitter.id, data_hash: ZERO_HASH },
+      { action: 'submit', actor_id: submitter.id, data_hash: firstSubmission.body.submissionHash },
+      { action: 'rework', actor_id: leaderUser.id, data_hash: reworkResponse.body.reasonHash },
+      { action: 'submit', actor_id: submitter.id, data_hash: secondSubmission.body.submissionHash },
+      { action: 'complete', actor_id: leaderUser.id, data_hash: completeResponse.body.chatDigest },
+    ]);
+
+    // Cả Nhân viên (đã kết thúc vẫn xem được lịch sử) lẫn Lãnh đạo đều đọc được nhật ký qua API, kèm tên.
+    const historyResponse = await getHistory(submitter, taskBody.id);
+    assert.equal(historyResponse.status, 200);
+    assert.deepEqual(
+      historyResponse.body.items.map(item => item.action),
+      ['create', 'accept', 'submit', 'rework', 'submit', 'complete'],
+    );
+    assert.equal(historyResponse.body.items[0].actorName, 'Người thử nhiệm vụ');
+    assert.equal((await getHistory(await createTestUser({ clearance: 3 }), taskBody.id)).status, 404);
+  },
+);
+
+test('Nghiệm thu 4: chuyển sai bảng bị từ chối, không đổi gì, không ghi nhật ký', { skip }, async () => {
+  const { leaderUser, taskBody } = await createAssignedTask();
+  const eventsBefore = await findTaskEvents(taskBody.id);
+
+  const response = await postAction(leaderUser, taskBody.id, 'complete'); // ASSIGNED -> COMPLETED: sai
+
+  assert.equal(response.status, 409);
+  assert.equal(await findTaskStatus(taskBody.id), 'ASSIGNED');
+  assert.deepEqual(await findTaskEvents(taskBody.id), eventsBefore);
+});
+
+test('Hai yêu cầu làm lại gửi CÙNG LÚC: chỉ một cái thành công, không cộng 2 lần', { skip }, async () => {
+  const { leaderUser, taskBody } = await createAssignedTask();
+  await setTaskStatus(taskBody.id, 'SUBMITTED');
+  const body = { encReason: fakeCiphertext() };
+
+  // FOR UPDATE buộc yêu cầu sau chờ yêu cầu trước COMMIT, rồi đọc ra IN_PROGRESS và bị 409.
+  const responses = await Promise.all([
+    postAction(leaderUser, taskBody.id, 'rework', body),
+    postAction(leaderUser, taskBody.id, 'rework', body),
+  ]);
+
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  assert.equal((await findTaskRow(taskBody.id)).rework_count, 1);
+  const reworkEvents = (await findTaskEvents(taskBody.id)).filter(event => event.action === 'rework');
+  assert.equal(reworkEvents.length, 1);
+});
+
+test(
+  'Nhật ký chỉ ghi thêm: tài khoản ứng dụng không UPDATE, không DELETE được task_events',
+  { skip },
+  async () => {
+    const { taskBody } = await createAssignedTask();
+
+    // Kể cả code server có lỗi hay bị chiếm quyền, câu lệnh sửa nhật ký cũng bị MySQL từ chối.
+    await assert.rejects(
+      query('UPDATE task_events SET data_hash = ? WHERE task_id = ?', [ZERO_HASH, taskBody.id]),
+      error => error.code === 'ER_TABLEACCESS_DENIED_ERROR',
+    );
+    await assert.rejects(
+      query('DELETE FROM task_events WHERE task_id = ?', [taskBody.id]),
+      error => error.code === 'ER_TABLEACCESS_DENIED_ERROR',
+    );
+    assert.equal((await findTaskEvents(taskBody.id)).length, 1);
+  },
+);
 
 test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, không gửi nội dung', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
-  await setTaskStatus(taskBody.id, 'IN_PROGRESS');
-  const { chain_task_id: chainTaskId } = await findTaskRow(taskBody.id);
-  const submission = await postAction(staffUsers[0], taskBody.id, 'submissions', {
-    encContent: fakeEciesCiphertext(),
-  });
+  await postAction(staffUsers[0], taskBody.id, 'accept');
   const notifications = [];
   const roomBroadcasts = [];
   const realNotifyUser = integrations.notifyUser;
@@ -969,10 +935,7 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
   integrations.broadcastToTask = async (_taskId, message) => void roomBroadcasts.push(message);
 
   try {
-    await applyChainEvent(
-      { id: taskBody.id },
-      buildChainEvent({ action: 'Submit', chainTaskId, dataHash: submission.body.submissionHash }),
-    );
+    await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() });
   } finally {
     integrations.notifyUser = realNotifyUser;
     integrations.broadcastToTask = realBroadcastToTask;
@@ -989,6 +952,23 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
   }
 });
 
+test('Thông báo realtime: giao nhiệm vụ thì báo mọi thành viên ASSIGNED', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUsers = [await createTestUser(), await createTestUser()];
+  const notifiedUserIds = [];
+  const realNotifyUser = integrations.notifyUser;
+  integrations.notifyUser = async (userId, notification) => {
+    if (notification.kind === 'ASSIGNED') notifiedUserIds.push(userId);
+  };
+
+  try {
+    await postTask(leaderUser, buildTaskBody({ staffUsers }));
+  } finally {
+    integrations.notifyUser = realNotifyUser;
+  }
+  assert.deepEqual(notifiedUserIds.sort(), staffUsers.map(staffUser => staffUser.id).sort());
+});
+
 // ---------- GĐ7: Lãnh đạo xem bài nộp, kho lưu trữ ----------
 
 const getSubmissions = (user, taskId) =>
@@ -996,25 +976,20 @@ const getSubmissions = (user, taskId) =>
 const getArchive = (user, queryString = '') =>
   request(app).get(`/api/v1/archive${queryString}`).set('Cookie', user.cookie);
 
-/** Nhiệm vụ đang làm, Người nộp đã nộp và chain đã xác nhận một phiên bản. */
-async function createTaskWithConfirmedSubmission() {
+/** Nhiệm vụ đang làm, Người nộp đã nộp một phiên bản kèm một file. */
+async function createTaskWithSubmission() {
   const assigned = await createAssignedTask();
-  await setTaskStatus(assigned.taskBody.id, 'IN_PROGRESS');
-  const { chain_task_id: chainTaskId } = await findTaskRow(assigned.taskBody.id);
+  await postAction(assigned.staffUsers[0], assigned.taskBody.id, 'accept');
   const attachmentId = await createSubmissionAttachment(assigned.staffUsers[0]);
   const submission = await postAction(assigned.staffUsers[0], assigned.taskBody.id, 'submissions', {
     encContent: fakeEciesCiphertext(),
     attachmentIds: [attachmentId],
   });
-  await applyChainEvent(
-    { id: assigned.taskBody.id },
-    buildChainEvent({ action: 'Submit', chainTaskId, dataHash: submission.body.submissionHash }),
-  );
-  return { ...assigned, submission: submission.body, attachmentId, chainTaskId };
+  return { ...assigned, submission: submission.body, attachmentId };
 }
 
-test('Lãnh đạo xem bài nộp đã lên chain, kèm file, có ghi SUBMISSION_OPENED', { skip }, async () => {
-  const { leaderUser, taskBody, submission, attachmentId } = await createTaskWithConfirmedSubmission();
+test('Lãnh đạo xem bài nộp, kèm file, có ghi SUBMISSION_OPENED', { skip }, async () => {
+  const { leaderUser, taskBody, submission, attachmentId } = await createTaskWithSubmission();
 
   const response = await getSubmissions(leaderUser, taskBody.id);
 
@@ -1036,21 +1011,8 @@ test('Lãnh đạo xem bài nộp đã lên chain, kèm file, có ghi SUBMISSION
   );
 });
 
-test('Bài nộp chưa ký giao dịch thì Lãnh đạo chưa thấy', { skip }, async () => {
-  const { leaderUser, staffUsers, taskBody } = await createTaskWithConfirmedSubmission();
-  await setTaskStatus(taskBody.id, 'IN_PROGRESS'); // giả sử Lãnh đạo đã cho làm lại
-  await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() }); // v2, chưa ký
-
-  const response = await getSubmissions(leaderUser, taskBody.id);
-
-  assert.deepEqual(
-    response.body.items.map(item => item.version),
-    [1],
-  );
-});
-
 test('Người nộp, thành viên khác, Lãnh đạo khác xem bài nộp: 404', { skip }, async () => {
-  const { staffUsers, taskBody } = await createTaskWithConfirmedSubmission();
+  const { staffUsers, taskBody } = await createTaskWithSubmission();
   const otherLeader = await createLeader();
 
   for (const viewer of [staffUsers[0], staffUsers[1], otherLeader]) {
@@ -1170,7 +1132,6 @@ test(
     const upload = await uploadFile(leaderUser, { purpose: 'TASK_FORM', fileBytes });
     const taskBody = { ...buildTaskBody({ staffUsers, classification: 2 }), attachmentIds: [upload.body.id] };
     await postTask(leaderUser, taskBody);
-    await setTaskStatus(taskBody.id, 'ASSIGNED');
 
     const memberDownload = await downloadFile(staffUsers[0], upload.body.id);
     const detail = await getTask(staffUsers[0], taskBody.id);
@@ -1193,7 +1154,6 @@ test('Tải file: người ngoài, file chưa gắn của người khác, id l�
   const taskFile = await uploadFile(leaderUser, { purpose: 'TASK_FORM' });
   const taskBody = { ...buildTaskBody({ staffUsers: [staffUser] }), attachmentIds: [taskFile.body.id] };
   await postTask(leaderUser, taskBody);
-  await setTaskStatus(taskBody.id, 'ASSIGNED');
   const unattachedFile = await uploadFile(leaderUser, { purpose: 'TASK_FORM' });
 
   assert.equal((await downloadFile(outsider, taskFile.body.id)).status, 404);
@@ -1254,15 +1214,15 @@ test('Quá hạn: báo Lãnh đạo và mọi thành viên đúng một lần, t
   assert.equal((await findTaskRow(taskBody.id)).status, 'IN_PROGRESS'); // BR-03: không tự đổi trạng thái
 });
 
-test('Quá hạn: không báo nhiệm vụ chưa quá hạn, chưa lên chain hoặc đã kết thúc', { skip }, async () => {
+test('Quá hạn: không báo nhiệm vụ chưa quá hạn hoặc đã kết thúc', { skip }, async () => {
   const notYetDue = await createAssignedTask();
-  const pending = await createPendingTask();
   const completed = await createAssignedTask();
-  await moveDeadlineToPast(pending.taskBody.id);
-  await moveDeadlineToPast(completed.taskBody.id);
+  const cancelled = await createAssignedTask();
+  for (const closedTask of [completed, cancelled]) await moveDeadlineToPast(closedTask.taskBody.id);
   await setTaskStatus(completed.taskBody.id, 'COMPLETED');
+  await setTaskStatus(cancelled.taskBody.id, 'CANCELLED');
 
-  for (const { taskBody } of [notYetDue, pending, completed]) {
+  for (const { taskBody } of [notYetDue, completed, cancelled]) {
     assert.deepEqual(await runOverdueCheckCollecting(taskBody.id), [], taskBody.id);
   }
 });

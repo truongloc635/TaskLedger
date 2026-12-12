@@ -1,8 +1,8 @@
 // Cách tính hash của nhiệm vụ (mục 8 tài liệu thiết kế), gói M05.
 //
 // Vì sao đặt ở thư mục shared/ (dùng chung) mà không đặt trong server:
-//   formHash được tính ở HAI nơi. Server tính để ghi vào database và trả cho trình duyệt; trình
-//   duyệt tự tính lại để "xác minh toàn vẹn" (US-22) bằng cách so với hash trên blockchain. Hai nơi
+//   formHash được tính ở HAI nơi. Server tính để ghi vào database và nhật ký task_events; trình
+//   duyệt tự tính lại để "xác minh toàn vẹn" (US-22) bằng cách so với hash trong nhật ký. Hai nơi
 //   phải ra CÙNG MỘT kết quả từng bit một. Dùng chung đúng một hàm là cách chắc chắn nhất; mỗi bên
 //   tự viết một bản thì chỉ cần lệch một dấu cách cũng ra hash khác và báo "Đã bị thay đổi" sai.
 import { canonicalJson } from './canonicalJson.js';
@@ -13,21 +13,22 @@ const sortedCopy = values => [...values].sort();
 
 /**
  * formHash = SHA-256 của JSON chuẩn:
- *   { v: 1, encTitle, encDescription, attachments, classification, deadline, members, submitter }
+ *   { v: 2, encTitle, encDescription, attachments, classification, deadline, members, submitter }
  *
- * - v: 1             số phiên bản công thức. Sau này đổi công thức thì tăng lên 2, hash cũ vẫn
- *                    kiểm lại được theo công thức cũ.
+ * - v: 2             số phiên bản công thức. Bản 1 (phi tập trung) băm địa chỉ ví; bản 2 (tập trung)
+ *                    băm id tài khoản vì không còn ví. Đổi công thức thì tăng số này để hai loại hash
+ *                    không bao giờ bị nhầm với nhau.
  * - encTitle, encDescription   BẢN MÃ { ct, iv }. Hash tính trên bản mã, không phải nội dung thật,
  *                    nên server tính được mà không cần biết nội dung.
  * - attachments      danh sách sha256 của file đính kèm, ĐÃ SẮP XẾP.
- * - deadline         số GIÂY (không phải mili giây), cùng đơn vị với block.timestamp trên contract.
- * - members, submitter   địa chỉ ví CHỮ THƯỜNG, members ĐÃ SẮP XẾP.
+ * - deadline         số GIÂY (không phải mili giây), cùng đơn vị với API.
+ * - members, submitter   id tài khoản (UUID) CHỮ THƯỜNG, members ĐÃ SẮP XẾP.
  *
  * Vì sao phải sắp xếp và đổi chữ thường: cùng một nhiệm vụ nhưng trình duyệt gửi thành viên theo
- * thứ tự [B, A] còn database trả [A, B], hay ví viết "0xAb" và "0xab", thì JSON khác nhau, ra hash
- * khác nhau. Chuẩn hóa trước khi băm để thứ tự và kiểu chữ không làm đổi kết quả.
+ * thứ tự [B, A] còn database trả [A, B], hay id viết hoa viết thường lẫn lộn, thì JSON khác nhau, ra
+ * hash khác nhau. Chuẩn hóa trước khi băm để thứ tự và kiểu chữ không làm đổi kết quả.
  *
- * @returns {Promise<string>} "0x" + 64 ký tự hex, đúng kiểu bytes32 của contract
+ * @returns {Promise<string>} "0x" + 64 ký tự hex (cột CHAR(66) trong MySQL)
  */
 export function computeFormHash({
   encTitle,
@@ -35,18 +36,18 @@ export function computeFormHash({
   attachmentHashes,
   classification,
   deadlineSeconds,
-  memberWallets,
-  submitterWallet,
+  memberIds,
+  submitterId,
 }) {
   const hashInput = {
-    v: 1,
+    v: 2,
     encTitle,
     encDescription,
     attachments: sortedCopy(attachmentHashes.map(hash => hash.toLowerCase())),
     classification,
     deadline: deadlineSeconds,
-    members: sortedCopy(memberWallets.map(wallet => wallet.toLowerCase())),
-    submitter: submitterWallet.toLowerCase(),
+    members: sortedCopy(memberIds.map(memberId => memberId.toLowerCase())),
+    submitter: submitterId.toLowerCase(),
   };
   return sha256Hex(canonicalJson(hashInput));
 }
@@ -63,16 +64,16 @@ export function computeReasonHash({ ct, iv }) {
 
 /**
  * submissionHash = SHA-256 của JSON chuẩn:
- *   { v: 1, chainTaskId, version, encContent, attachments: sha256 đã sắp xếp }
+ *   { v: 2, taskId, version, encContent, attachments: sha256 đã sắp xếp }
  *
- * Vì sao có chainTaskId và version trong hash: nếu chỉ băm nội dung, người nộp có thể nộp lại Y HỆT
+ * Vì sao có taskId và version trong hash: nếu chỉ băm nội dung, người nộp có thể nộp lại Y HỆT
  * bài v1 làm bài v3, hay đem bài của nhiệm vụ này nộp cho nhiệm vụ khác, mà hash vẫn trùng. Gắn mã
  * nhiệm vụ và số phiên bản vào hash thì mỗi lần nộp có một dấu vân tay riêng, không thể dùng lại.
  */
-export function computeSubmissionHash({ chainTaskId, version, encContent, attachmentHashes }) {
+export function computeSubmissionHash({ taskId, version, encContent, attachmentHashes }) {
   const hashInput = {
-    v: 1,
-    chainTaskId,
+    v: 2, // bản 1 băm số nhiệm vụ trên blockchain; bản 2 băm id nhiệm vụ (UUID)
+    taskId,
     version,
     encContent,
     attachments: sortedCopy(attachmentHashes.map(hash => hash.toLowerCase())),
@@ -81,9 +82,9 @@ export function computeSubmissionHash({ chainTaskId, version, encContent, attach
 }
 
 /**
- * chatDigest: "dấu vân tay" của toàn bộ cuộc chat, ghi lên blockchain khi nhiệm vụ kết thúc (mục 8,
- * BR-06). Sau đó chat bị xóa vĩnh viễn; ai giữ bản sao chat muốn chứng minh "đây đúng là cuộc chat đó"
- * thì tính lại và so với dấu vân tay trên chain.
+ * chatDigest: "dấu vân tay" của toàn bộ cuộc chat, ghi vào nhật ký task_events khi nhiệm vụ kết thúc
+ * (mục 8, BR-06). Sau đó chat bị xóa vĩnh viễn; ai giữ bản sao chat muốn chứng minh "đây đúng là cuộc
+ * chat đó" thì tính lại và so với dấu vân tay trong nhật ký.
  *
  *   chatDigest = SHA-256( h1 || h2 || ... || hn ),  với hi = SHA-256(ct + iv) của tin thứ i
  *

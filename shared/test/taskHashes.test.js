@@ -11,32 +11,33 @@ import {
 import { canonicalJson } from '../src/canonicalJson.js';
 import { sha256Hex, ZERO_HASH } from '../src/hash.js';
 
-const WALLET_A = '0x' + 'a'.repeat(40);
-const WALLET_B = '0x' + 'b'.repeat(40);
+// Id tài khoản (UUID v4): công thức v2 băm id thay cho địa chỉ ví của bản phi tập trung.
+const MEMBER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const MEMBER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const sampleTask = {
   encTitle: { ct: 'Y3Q=', iv: 'aXY=' },
   encDescription: { ct: 'ZGVzYw==', iv: 'aXY=' },
   attachmentHashes: ['0x02', '0x01'],
   classification: 2,
   deadlineSeconds: 1_900_000_000,
-  memberWallets: [WALLET_B, WALLET_A],
-  submitterWallet: WALLET_A,
+  memberIds: [MEMBER_B, MEMBER_A],
+  submitterId: MEMBER_A,
 };
 
 test('đúng công thức mục 8: JSON chuẩn, danh sách đã sắp xếp, deadline bằng giây', async () => {
   const expectedJson =
     '{"attachments":["0x01","0x02"],"classification":2,"deadline":1900000000,' +
     '"encDescription":{"ct":"ZGVzYw==","iv":"aXY="},"encTitle":{"ct":"Y3Q=","iv":"aXY="},' +
-    `"members":["${WALLET_A}","${WALLET_B}"],"submitter":"${WALLET_A}","v":1}`;
+    `"members":["${MEMBER_A}","${MEMBER_B}"],"submitter":"${MEMBER_A}","v":2}`;
   assert.equal(await computeFormHash(sampleTask), await sha256Hex(expectedJson));
 });
 
-test('thứ tự thành viên, thứ tự file và chữ hoa chữ thường của ví không làm đổi hash', async () => {
+test('thứ tự thành viên, thứ tự file và chữ hoa chữ thường của id không làm đổi hash', async () => {
   const reordered = {
     ...sampleTask,
     attachmentHashes: ['0x01', '0x02'],
-    memberWallets: [WALLET_A.toUpperCase().replace('0X', '0x'), WALLET_B],
-    submitterWallet: WALLET_A.toUpperCase().replace('0X', '0x'),
+    memberIds: [MEMBER_A.toUpperCase(), MEMBER_B],
+    submitterId: MEMBER_A.toUpperCase(),
   };
   assert.equal(await computeFormHash(reordered), await computeFormHash(sampleTask));
 });
@@ -49,9 +50,9 @@ test('đổi một chi tiết (cấp mật) thì hash đổi', async () => {
 });
 
 test('không sửa mảng gốc của người gọi', async () => {
-  const memberWallets = [WALLET_B, WALLET_A];
-  await computeFormHash({ ...sampleTask, memberWallets });
-  assert.deepEqual(memberWallets, [WALLET_B, WALLET_A]);
+  const memberIds = [MEMBER_B, MEMBER_A];
+  await computeFormHash({ ...sampleTask, memberIds });
+  assert.deepEqual(memberIds, [MEMBER_B, MEMBER_A]);
 });
 
 test('canonicalJson dùng chung: object khác thứ tự khóa cho cùng chuỗi', () => {
@@ -64,14 +65,15 @@ test('reasonHash = SHA-256 của ct nối iv', async () => {
 
 test('submissionHash đúng công thức, và khác nhau khi chỉ đổi số phiên bản', async () => {
   const submission = {
-    chainTaskId: 7,
+    taskId: MEMBER_A, // một UUID bất kỳ làm id nhiệm vụ
     version: 1,
     encContent: { ct: 'Y3Q=', iv: 'aXY=', ephPub: { kty: 'EC' } },
     attachmentHashes: ['0x02', '0x01'],
   };
   const expectedJson =
-    '{"attachments":["0x01","0x02"],"chainTaskId":7,' +
-    '"encContent":{"ct":"Y3Q=","ephPub":{"kty":"EC"},"iv":"aXY="},"v":1,"version":1}';
+    '{"attachments":["0x01","0x02"],' +
+    '"encContent":{"ct":"Y3Q=","ephPub":{"kty":"EC"},"iv":"aXY="},' +
+    `"taskId":"${MEMBER_A}","v":2,"version":1}`;
   assert.equal(await computeSubmissionHash(submission), await sha256Hex(expectedJson));
   assert.notEqual(
     await computeSubmissionHash({ ...submission, version: 2 }),

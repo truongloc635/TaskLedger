@@ -5,8 +5,7 @@
   "type": "module",
   "main": "src/index.js",
   "exports": {
-    ".": "./src/index.js",
-    "./contract.json": "./contract.json"
+    ".": "./src/index.js"
   },
   "scripts": {
     "test": "node --test"

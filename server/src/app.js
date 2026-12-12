@@ -11,7 +11,6 @@ import { usersRouter } from './routes/users.js';
 import { archiveRouter } from './routes/archive.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import { wsTicketRouter } from './routes/wsTicket.js';
-import { walletRouter } from './routes/wallet.js';
 import { errorHandler } from './auth/errors.js';
 import { csrf } from './auth/csrf.js';
 import { config } from './config.js';
@@ -29,7 +28,7 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
-        connectSrc: ["'self'", `wss://localhost:${config.port}`, config.chain.rpcUrl],
+        connectSrc: ["'self'", `wss://localhost:${config.port}`],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
         frameAncestors: ["'none'"],
@@ -61,7 +60,6 @@ app.use('/api/v1/health', health);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/me', meRouter);
 app.use('/api/v1/admin', adminRouter);
-app.use('/api/v1/wallet', walletRouter); // M04
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05

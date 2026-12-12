@@ -6,8 +6,9 @@ export const ROLE_LABEL = Object.freeze({ ADMIN: 'Quản trị viên', LEADER: '
 export const CLEARANCE = Object.freeze({ MAT: 1, TOI_MAT: 2, TUYET_MAT: 3 });
 export const CLEARANCE_LABEL = Object.freeze({ 1: 'Mật', 2: 'Tối mật', 3: 'Tuyệt mật' });
 
+// Hệ thống tập trung: nhiệm vụ tạo xong là ASSIGNED ngay, không còn trạng thái "chờ blockchain xác
+// nhận" (PENDING_CHAIN) như bản phi tập trung cũ.
 export const TASK_STATUS = Object.freeze({
-  PENDING_CHAIN: 'PENDING_CHAIN',
   ASSIGNED: 'ASSIGNED',
   IN_PROGRESS: 'IN_PROGRESS',
   SUBMITTED: 'SUBMITTED',
@@ -15,7 +16,6 @@ export const TASK_STATUS = Object.freeze({
   CANCELLED: 'CANCELLED',
 });
 export const TASK_STATUS_LABEL = Object.freeze({
-  PENDING_CHAIN: 'Chờ xác nhận',
   ASSIGNED: 'Đã giao',
   IN_PROGRESS: 'Đang thực hiện',
   SUBMITTED: 'Đã nộp',
@@ -24,18 +24,29 @@ export const TASK_STATUS_LABEL = Object.freeze({
 });
 export const isClosed = status => status === TASK_STATUS.COMPLETED || status === TASK_STATUS.CANCELLED;
 
-/** Thứ tự enum Action trong TaskLedger.sol, KHÔNG đổi thứ tự. */
-export const CHAIN_ACTIONS = Object.freeze([
-  'Create',
-  'Accept',
-  'Feedback',
-  'Submit',
-  'Rework',
-  'Complete',
-  'Cancel',
+/**
+ * Các hành động trên một nhiệm vụ, đúng 7 dòng T1 đến T7 của bảng chuyển trạng thái. Mỗi lần một
+ * hành động thành công, server ghi MỘT dòng vào nhật ký task_events với đúng tên này.
+ * Viết chữ thường để trùng tên với bảng quyền (policy) và đường dẫn API (/tasks/:id/accept...).
+ */
+export const TASK_ACTIONS = Object.freeze([
+  'create', // T1 Lãnh đạo giao nhiệm vụ
+  'accept', // T2 Người nộp nhận việc
+  'feedback', // T3 thành viên báo không thực hiện được
+  'submit', // T4 Người nộp nộp bài
+  'rework', // T5 Lãnh đạo yêu cầu làm lại
+  'complete', // T6 Lãnh đạo duyệt hoàn thành
+  'cancel', // T7 Lãnh đạo hủy
 ]);
-/** Thứ tự enum Role trong TaskLedger.sol. */
-export const CHAIN_ROLES = Object.freeze(['None', 'Leader', 'Staff']);
+export const TASK_ACTION_LABEL = Object.freeze({
+  create: 'Giao nhiệm vụ',
+  accept: 'Nhận việc',
+  feedback: 'Báo không thực hiện được',
+  submit: 'Nộp bài',
+  rework: 'Yêu cầu làm lại',
+  complete: 'Hoàn thành',
+  cancel: 'Hủy',
+});
 
 export const SECURITY_MODE = Object.freeze({ SECURE: 'SECURE', VULNERABLE: 'VULNERABLE' });
 

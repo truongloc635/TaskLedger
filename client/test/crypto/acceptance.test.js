@@ -59,8 +59,8 @@ describe('fixture dùng chung với M05', () => {
       attachmentHashes: [],
       classification: body.classification,
       deadlineSeconds: body.deadline,
-      memberWallets: [member.wallet],
-      submitterWallet: member.wallet,
+      memberIds: [member.userId],
+      submitterId: member.userId,
     });
     expect(recomputedFormHash).toBe(task.formHash);
     expect(await computeReasonHash(reason.encReason)).toBe(reason.reasonHash);

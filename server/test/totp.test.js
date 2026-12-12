@@ -10,7 +10,6 @@ import { authenticator } from 'otplib';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { encryptSecret, decryptSecret, verifyAndConsume } from '../src/auth/totp.js';
 import { requireAuth } from '../src/auth/index.js';
@@ -23,7 +22,6 @@ let seq = 0;
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02f\\_%']);
-  provider.destroy();
   await pool.end();
 });
 

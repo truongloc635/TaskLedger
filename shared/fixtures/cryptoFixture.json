@@ -31,8 +31,7 @@
       "salt": "KZGQhuw9WaTSLv755X80fg==",
       "iterations": 310000
     },
-    "fingerprint": "3FED C79E 26C8 B67A EA06 8812 0AB2 B66B",
-    "wallet": "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+    "fingerprint": "3FED C79E 26C8 B67A EA06 8812 0AB2 B66B"
   },
   "task": {
     "createTaskBody": {
@@ -77,7 +76,7 @@
     },
     "plainTitle": "Kiểm kê kho hồ sơ mật quý IV",
     "plainDescription": "Đối chiếu danh mục, ghi lại hồ sơ thiếu. Hoàn thành trước thứ Sáu.",
-    "formHash": "0xbc10487a9bedcff92227017934024f68aaf53cd87c97af659b5f2fd6c82dba5d"
+    "formHash": "0xdd9cc0ddf1ac72a23c20173d4cfef5445ee3ee6d4b4fcf3e1c634d188ccf2c34"
   },
   "reason": {
     "encReason": {

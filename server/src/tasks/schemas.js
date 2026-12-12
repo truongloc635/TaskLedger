@@ -15,7 +15,7 @@ import { publicKeySchema } from '../auth/schemas.js';
 export const MAX_TITLE_BYTES = 1024; // tiêu đề sau khi giải base64 tối đa 1 KB
 export const MAX_DESCRIPTION_BYTES = 8 * 1024; // mô tả tối đa 8 KB
 export const MIN_MEMBERS = 1;
-export const MAX_MEMBERS = 10; // contract cũng chặn quá 10 thành viên, server chặn sớm hơn
+export const MAX_MEMBERS = 10; // BR-01: tối đa 10 thành viên một nhiệm vụ
 export const MAX_ATTACHMENTS_PER_FORM = 5;
 export const MIN_DEADLINE_AHEAD_SECONDS = 60 * 60; // hạn chót phải cách hiện tại ít nhất 1 giờ
 
@@ -78,9 +78,9 @@ export const createTaskSchema = z
     classification: z.number().int().min(1).max(3),
     encTitle: ciphertextSchema(MAX_TITLE_BYTES),
     encDescription: ciphertextSchema(MAX_DESCRIPTION_BYTES),
-    // Hạn chót tính bằng GIÂY (Unix time), cùng đơn vị với contract và với công thức formHash.
-    // GĐ1 nhận chuỗi ngày ISO; đổi sang giây để giá trị lưu, giá trị băm và giá trị ghi lên chain
-    // là MỘT con số, không phải đổi qua đổi lại rồi lệch nhau vì làm tròn.
+    // Hạn chót tính bằng GIÂY (Unix time), cùng đơn vị với công thức formHash.
+    // GĐ1 nhận chuỗi ngày ISO; đổi sang giây để giá trị lưu và giá trị băm là MỘT con số, không
+    // phải đổi qua đổi lại rồi lệch nhau vì làm tròn.
     deadline: z.number().int().positive(),
     submitterId: uuidV4,
     leaderKeyWrap: keyWrapSchema,
@@ -104,9 +104,7 @@ export const createTaskSchema = z
 // Tham số trên URL luôn là CHUỖI ("2"), nên dùng z.coerce để đổi sang số trước khi kiểm tra.
 export const listTasksQuerySchema = z
   .object({
-    status: z
-      .enum(['PENDING_CHAIN', 'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED', 'CANCELLED'])
-      .optional(),
+    status: z.enum(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED', 'CANCELLED']).optional(),
     page: z.coerce.number().int().min(1).max(10_000).default(1),
   })
   .strict();

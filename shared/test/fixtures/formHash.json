@@ -1,5 +1,5 @@
 {
-  "_note": "Dữ liệu mẫu dùng chung M05 (server) và M06 (trình duyệt): cùng input phải ra đúng expectedFormHash (tiêu chí nghiệm thu 3 của M05). Không sửa expectedFormHash bằng tay.",
+  "_note": "Dữ liệu mẫu dùng chung server và trình duyệt: cùng input phải ra đúng expectedFormHash (công thức v2, băm id tài khoản). Không sửa expectedFormHash bằng tay: chạy lại computeFormHash khi đổi công thức.",
   "input": {
     "encTitle": {
       "ct": "q0n3cGF9yDxCvfr8n0Yj3KZ0n1lqvB7x9aX2QYbd",
@@ -15,11 +15,8 @@
     ],
     "classification": 2,
     "deadlineSeconds": 1900000000,
-    "memberWallets": [
-      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-      "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
-    ],
-    "submitterWallet": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+    "memberIds": ["5f0c8a52-3c1e-4d7b-9a61-2b8e4f1d6c03", "1e7d9b44-8a2f-4c6e-b135-7f9a0c2d4e58"],
+    "submitterId": "5f0c8a52-3c1e-4d7b-9a61-2b8e4f1d6c03"
   },
-  "expectedFormHash": "0x5952dd6e3fda592a036c915d9a32d6b8259bbcdcdbe8836ce668483b7c44738c"
+  "expectedFormHash": "0x4c245c9d90894e9ffa6d8ba8e0220f2011b941d47589e4458ce33394182d02fc"
 }

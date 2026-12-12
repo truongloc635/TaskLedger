@@ -49,12 +49,12 @@ export function broadcastToRoom(taskId, message) {
 
 // ---------- Khóa phòng khi chuẩn bị đóng nhiệm vụ (M08-R09, mục 9.5) ----------
 //
-// Lãnh đạo bấm Hoàn thành hoặc Hủy: server tính chatDigest rồi Lãnh đạo ký giao dịch. Giữa hai việc
-// đó mà còn ai gửi tin thì chat trong database khác với dấu vân tay sắp ghi lên chain, và M05 sẽ từ
-// chối đóng nhiệm vụ (CHAT_DIGEST_MISMATCH). Nên phải KHÓA phòng trước khi tính.
+// Lãnh đạo bấm Hoàn thành hoặc Hủy: server tính chatDigest, rồi xóa chat và đóng nhiệm vụ. Giữa hai
+// việc đó mà còn ai gửi tin thì tin đó bị xóa mà không nằm trong dấu vân tay ghi vào nhật ký. Nên
+// phải KHÓA phòng trước khi tính.
 //
-// Tự mở lại sau 2 phút: Lãnh đạo có thể bấm Từ chối trong hộp thoại ký, hoặc giao dịch thất bại. Không mở lại
-// thì phòng bị khóa mãi, nhóm không chat được nữa.
+// Đóng nhiệm vụ thất bại thì routes/taskActions.js mở lại phòng ngay (unlockChat). Bộ hẹn giờ 2 phút
+// là lưới an toàn cuối: lỡ có đường lỗi nào quên mở thì phòng cũng không bị khóa mãi.
 
 export const ROOM_LOCK_DURATION_MS = 2 * 60 * 1000;
 

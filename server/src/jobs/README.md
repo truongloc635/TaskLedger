@@ -1,3 +1,3 @@
 # server/src/jobs
 
-M04, M05: job định kỳ (xóa PENDING_CHAIN quá 15 phút, thông báo quá hạn)
+M05: job định kỳ thông báo nhiệm vụ quá hạn (`overdue.js`, mỗi 5 phút). Job chỉ báo, không bao giờ tự đổi trạng thái.

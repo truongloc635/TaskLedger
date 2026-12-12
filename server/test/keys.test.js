@@ -6,7 +6,6 @@ import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import request from 'supertest';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 
 const dbUp = await ping();
@@ -15,7 +14,6 @@ let seq = 0;
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02k\\_%']);
-  provider.destroy();
   await pool.end();
 });
 
