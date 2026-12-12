@@ -24,6 +24,8 @@
     "db:password": "node scripts/db-password.mjs",
     "db:shell": "node scripts/db-shell.mjs",
     "seed:admin": "npm run seed:admin -w server",
+    "anchor:export": "npm run anchor:export -w server --",
+    "anchor:verify": "npm run anchor:verify -w server --",
     "dev": "concurrently --kill-others-on-fail -n server,client -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "lint": "eslint .",
     "format": "prettier --write .",

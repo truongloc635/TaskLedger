@@ -302,7 +302,7 @@ export function AssignTaskPage() {
         });
         if (!keyStore.getSigningKey()) {
           throw new TaskActionError(
-            'Tài khoản chưa có khóa ký nên chưa giao được việc. Nhờ Quản trị viên đặt lại khóa.',
+            'Tài khoản chưa có khóa ký nên chưa giao được việc. Hãy báo Quản trị viên (hệ thống chưa có chức năng tạo lại khóa).',
           );
         }
         const signature = await signTaskAction(keyStore.getSigningKey(), {

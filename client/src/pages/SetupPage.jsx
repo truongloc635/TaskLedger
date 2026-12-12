@@ -206,8 +206,8 @@ function EnableTotpStep({ totalSteps, onDone }) {
 }
 
 /**
- * Bước 3: sinh cặp khóa ECDH và khóa ví trong trình duyệt, bọc chung bằng mật khẩu khóa (M06, M07 GĐ13),
- * rồi tự liên kết ví: người dùng không phải cài MetaMask hay chép khóa ví ở đâu cả.
+ * Bước 3: sinh cặp khóa mã hóa ECDH và cặp khóa ký ECDSA (A GĐ6) ngay trong trình duyệt, bọc chung bằng
+ * mật khẩu khóa (M06), rồi gửi hai khóa CÔNG KHAI cùng bản mã lên server. Khóa bí mật không rời trình duyệt.
  */
 function CreateKeysStep({ totalSteps, onDone }) {
   const [passphrase, setPassphrase] = useState('');

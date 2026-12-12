@@ -862,37 +862,6 @@ tr.click:hover td {
 .skip:focus {
   top: 8px;
 }
-/* Các bước của một giao dịch blockchain trong ConfirmTxModal. */
-.steps {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 14px;
-}
-.steps li {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.steps li::before {
-  content: '○';
-  width: 1.2em;
-  color: var(--muted);
-}
-.steps li.done::before {
-  content: '✓';
-  color: var(--ok);
-}
-.steps li.now {
-  font-weight: 700;
-}
-.steps li.now::before {
-  content: '●';
-  color: var(--brick);
-}
 .center {
   min-height: 60vh;
   display: grid;

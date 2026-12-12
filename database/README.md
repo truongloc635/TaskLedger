@@ -20,7 +20,7 @@ docker compose up -d
 docker compose logs -f mysql  # chờ dòng "ready for connections" lần thứ hai
 ```
 
-Lần đầu khởi động, MySQL tự chạy 4 file trên theo thứ tự tên. Các lần sau không chạy lại.
+Lần đầu khởi động, MySQL tự chạy 5 file trên theo thứ tự tên (04 chỉ có tác dụng với dữ liệu mẫu). Các lần sau không chạy lại.
 Muốn tạo lại từ đầu: `docker compose down -v` (xóa hết dữ liệu) rồi `docker compose up -d`.
 
 Vào MySQL trong container:
@@ -38,6 +38,7 @@ mysql -u root -p < database/01_schema.sql
 mysql -u root -p < database/02_app_user.sql
 mysql -u root -p < database/03_events.sql
 mysql -u root -p < database/04_seed_demo.sql    # chỉ máy demo
+mysql -u root -p < database/05_signing_keys.sql
 ```
 
 Bật Event Scheduler để dọn dữ liệu tự động: thêm `event_scheduler=ON` vào mục `[mysqld]` của `my.cnf` (Windows: `my.ini`) rồi khởi động lại MySQL.
@@ -60,4 +61,4 @@ SHOW GRANTS FOR 'taskledger_app'@'%';
 - Kết nối bằng tài khoản `taskledger_app`, không dùng `root`.
 - Đặt `timezone: 'Z'` trong cấu hình pool để thời gian luôn là UTC.
 - Mọi chuyển trạng thái nhiệm vụ chạy trong một transaction.
-- Thay đổi cấu trúc bảng: thêm file mới `05_...sql`, `06_...sql`; không sửa file đã chạy. Báo cả nhóm.
+- Thay đổi cấu trúc bảng: thêm file mới `06_...sql`, `07_...sql`; không sửa file đã chạy. Báo cả nhóm.

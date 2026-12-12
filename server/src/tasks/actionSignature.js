@@ -63,7 +63,7 @@ export async function assertValidActionSignature({
     throw httpError(
       409,
       'SIGNING_KEY_MISSING',
-      'Tài khoản chưa có khóa ký (khóa tạo trước khi có chữ ký hành động). Nhờ Quản trị viên đặt lại khóa.',
+      'Tài khoản chưa có khóa ký (khóa tạo trước khi có chữ ký hành động). Hãy báo Quản trị viên (hệ thống chưa có chức năng tạo lại khóa).',
     );
   }
 
