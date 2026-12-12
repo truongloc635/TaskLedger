@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { passwordProblems, PASSWORD_RULES } from '@taskledger/shared';
 import { api, apiErrorMessage } from '../api/client.js';
-import { generateUserKeys, unlockPrivateKey, keyStore } from '../crypto/index.js';
+import { generateUserKeys, unlockUserKeys, keyStore } from '../crypto/index.js';
 import { useSession, needsEncryptionKeys, isSetupComplete, homePathFor } from '../session.jsx';
 import { AuthShell } from './AuthShell.jsx';
 
@@ -227,13 +227,17 @@ function CreateKeysStep({ totalSteps, onDone }) {
     setIsBusy(true);
     try {
       // PBKDF2 310000 vòng mất vài trăm mili giây: nút hiện "Đang tạo khóa…" để người dùng không bấm lại.
-      const { publicKeyJwk, encPrivateKey, walletPrivateKey } = await generateUserKeys(passphrase);
-      await api.put('/me/keys', { publicKey: publicKeyJwk, encPrivateKey });
+      const { publicKeyJwk, signingPublicKeyJwk, encPrivateKey } = await generateUserKeys(passphrase);
+      // Gửi hai khóa CÔNG KHAI (mã hóa, ký) và bản mã của hai khóa bí mật. Server không mở được bản mã.
+      await api.put('/me/keys', {
+        publicKey: publicKeyJwk,
+        encPrivateKey,
+        signingPublicKey: signingPublicKeyJwk,
+      });
       // Vừa đặt mật khẩu khóa xong thì mở khóa luôn, khỏi bắt nhập lại ở SC04.
-      keyStore.setPrivateKey(await unlockPrivateKey(encPrivateKey, passphrase));
-      // Bản tập trung chưa dùng tới khóa thứ hai này (khóa ví cũ). GĐ6 sẽ đổi nó thành khóa ký hành động;
-      // giờ xóa trắng ngay để khỏi nằm thừa trong bộ nhớ.
-      walletPrivateKey.fill(0);
+      const { privateKey, signingKey } = await unlockUserKeys(encPrivateKey, passphrase);
+      keyStore.setPrivateKey(privateKey);
+      keyStore.setSigningKey(signingKey);
       await onDone();
     } catch (error) {
       setErrorMessage(apiErrorMessage(error, 'Không tạo được khóa mã hóa, vui lòng thử lại.'));
@@ -246,8 +250,9 @@ function CreateKeysStep({ totalSteps, onDone }) {
     <form onSubmit={submit} noValidate>
       <StepHeader stepNumber={3} totalSteps={totalSteps} title="Tạo khóa mã hóa" />
       <p className="muted" style={{ marginTop: 8 }}>
-        Trình duyệt sinh cặp khóa ECDH P-256 để mã hóa. Khóa bí mật được khóa bằng mật khẩu khóa trước khi gửi
-        lên server, nên server không đọc được nội dung nhiệm vụ. Không cần cài thêm tiện ích nào.
+        Trình duyệt sinh hai cặp khóa P-256: một để mã hóa (ECDH), một để ký mỗi hành động của bạn (ECDSA).
+        Hai khóa bí mật được khóa bằng mật khẩu khóa trước khi gửi lên server, nên server không đọc được nội
+        dung nhiệm vụ và không ký thay bạn được. Không cần cài thêm tiện ích nào.
       </p>
       <label className="f" htmlFor="setup-passphrase">
         Mật khẩu khóa

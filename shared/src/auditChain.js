@@ -27,6 +27,8 @@ export const GENESIS_PREV_HASH = ZERO_HASH;
 /**
  * entry_hash = SHA-256 của JSON chuẩn:
  *   { v: 1, prevHash, taskId, action, actorId, dataHash, createdAt }
+ * hoặc, khi dòng có chữ ký người dùng (GĐ6):
+ *   { v: 2, ...như trên, signature, signedAt }
  *
  * - Không có cột id: id do MySQL tự tăng, chỉ biết SAU khi INSERT, mà ta cần hash TRƯỚC khi INSERT.
  *   Thứ tự đã được prev_hash giữ, nên không cần id.
@@ -36,25 +38,41 @@ export const GENESIS_PREV_HASH = ZERO_HASH;
  *
  * @returns {Promise<string>} "0x" + 64 ký tự hex
  */
-export function computeTaskEventHash({ prevHash, taskId, action, actorId, dataHash, createdAt }) {
-  return sha256Hex(
-    canonicalJson({
-      v: 1,
-      prevHash: prevHash.toLowerCase(),
-      taskId: taskId.toLowerCase(),
-      action,
-      actorId: actorId.toLowerCase(),
-      dataHash: dataHash.toLowerCase(),
-      createdAt: new Date(createdAt).toISOString(), // chấp nhận cả Date lẫn chuỗi, đưa về một dạng
-    }),
-  );
+export function computeTaskEventHash({
+  prevHash,
+  taskId,
+  action,
+  actorId,
+  dataHash,
+  createdAt,
+  signature = null,
+  signedAt = null,
+}) {
+  const hashInput = {
+    v: 1,
+    prevHash: prevHash.toLowerCase(),
+    taskId: taskId.toLowerCase(),
+    action,
+    actorId: actorId.toLowerCase(),
+    dataHash: dataHash.toLowerCase(),
+    createdAt: new Date(createdAt).toISOString(), // chấp nhận cả Date lẫn chuỗi, đưa về một dạng
+  };
+  // GĐ6: dòng có chữ ký của người dùng thì băm cả chữ ký (v: 2). Nhờ vậy root có xóa hay tráo chữ ký
+  // trong dòng thì chuỗi cũng đứt như khi sửa bất kỳ cột nào khác.
+  // Dòng ghi trước GĐ6 (chưa có chữ ký) vẫn dùng công thức v: 1, để chuỗi cũ không bị coi là hỏng.
+  if (signature) {
+    hashInput.v = 2;
+    hashInput.signature = signature;
+    hashInput.signedAt = new Date(signedAt).toISOString();
+  }
+  return sha256Hex(canonicalJson(hashInput));
 }
 
 /**
  * Kiểm cả chuỗi, từ dòng đầu đến dòng cuối. Hàm thuần: server dùng để kiểm toàn bảng; sau này trình
  * duyệt cũng dùng được.
  *
- * @param {Array<{ id, prevHash, entryHash, taskId, action, actorId, dataHash, createdAt }>} events
+ * @param {Array<{ id, prevHash, entryHash, taskId, action, actorId, dataHash, createdAt, signature?, signedAt? }>} events
  *        ĐÃ sắp theo id tăng dần
  * @param {{ lastEventId: number, lastEntryHash: string } | null} chainHead dòng "đầu chuỗi" server
  *        lưu riêng. Có nó thì phát hiện được cả việc xóa các dòng CUỐI (không còn dòng sau để báo đứt).

@@ -121,3 +121,29 @@ test('root chèn một dòng giả vào giữa: bị phát hiện', async () => 
   assert.equal(result.ok, false);
   assert.equal(result.brokenAt.id, 3); // dòng sau dòng giả vẫn trỏ vào dòng thật trước đó
 });
+
+// ---------- A GĐ6: chữ ký nằm trong entry_hash ----------
+
+test('dòng có chữ ký dùng công thức v2: root tráo hay xóa chữ ký trong dòng là đứt chuỗi', async () => {
+  const signedEvent = {
+    id: 1,
+    taskId: TASK_ID,
+    action: 'accept',
+    actorId: STAFF_ID,
+    dataHash: ZERO_HASH,
+    prevHash: GENESIS_PREV_HASH,
+    createdAt: new Date('2026-12-12T01:00:00.000Z'),
+    signature: 'A'.repeat(86) + '==',
+    signedAt: new Date('2026-12-12T00:59:59.500Z'),
+  };
+  signedEvent.entryHash = await computeTaskEventHash(signedEvent);
+  // Cùng nội dung nhưng không có chữ ký thì ra hash khác (v1): không thể "bỏ chữ ký" mà giữ hash.
+  assert.notEqual(signedEvent.entryHash, await computeTaskEventHash({ ...signedEvent, signature: null }));
+
+  const head = { lastEventId: 1, lastEntryHash: signedEvent.entryHash };
+  assert.equal((await verifyTaskEventChain([signedEvent], head)).ok, true);
+  const swapped = { ...signedEvent, signature: 'B'.repeat(86) + '==' };
+  assert.equal((await verifyTaskEventChain([swapped], head)).brokenAt.id, 1);
+  const removed = { ...signedEvent, signature: null, signedAt: null };
+  assert.equal((await verifyTaskEventChain([removed], head)).ok, false);
+});

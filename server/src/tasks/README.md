@@ -16,6 +16,7 @@ Gói M05: API nghiệp vụ nhiệm vụ, **bản tập trung** (không blockcha
   - Tài khoản ứng dụng chỉ có quyền `INSERT`, `SELECT` trên bảng này, nên không sửa hay xóa được dòng cũ.
   - Trigger (`01_schema.sql`) từ chối mọi `UPDATE`, `DELETE`, kể cả của root.
   - **Chuỗi hash (GĐ5, `shared/src/auditChain.js`)**: `prev_hash` = `entry_hash` của dòng ngay trước, `entry_hash` = SHA-256 nội dung dòng kèm `prev_hash`. Sửa, xóa hay chèn một dòng là đứt chuỗi. Bảng `task_event_chain_head` giữ dòng cuối, vừa để khóa xếp hàng khi ghi (không rẽ nhánh), vừa để phát hiện xóa các dòng cuối.
+  - **Chữ ký người làm (GĐ6, `tasks/actionSignature.js`)**: mọi hành động (kể cả giao việc) gửi kèm `signature: { value, signedAt }`, ký bằng khóa ECDSA P-256 của người dùng trên câu `buildActionStatement` (shared). Server tự dựng lại câu từ `actorId` của phiên và `dataHash` NÓ tự tính, kiểm chữ ký TRƯỚC khi ghi nhật ký; sai thì 400 `INVALID_SIGNATURE`, rollback cả transaction. Chữ ký quá 5 phút: 400 `SIGNATURE_EXPIRED`. Gửi lại cùng chữ ký: 409 `SIGNATURE_REUSED` (cột `signature` UNIQUE). Tài khoản chưa có khóa ký: 409 `SIGNING_KEY_MISSING`. Hoàn thành, Hủy ký 32 byte 0 vì chatDigest chỉ có sau khi ký. Chữ ký nằm trong `entry_hash` (công thức v2).
   - Giới hạn: người có root vẫn có thể tính lại cả chuỗi từ chỗ sửa trở đi. GĐ7 chặn bằng cách đem hash đầu chuỗi ra ngoài (biên nhận, mốc neo).
 
 ## Bảng chuyển trạng thái

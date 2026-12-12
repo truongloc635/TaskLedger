@@ -28,9 +28,10 @@ import { pool, query } from './pool.js';
  * Transaction rollback (ví dụ bước sau đó lỗi) thì cả dòng nhật ký lẫn việc dời đầu chuỗi cùng mất,
  * chuỗi vẫn liền.
  *
+ * @param {{ value: string, signedAt: Date }} signature chữ ký ĐÃ được kiểm (assertValidActionSignature)
  * @returns {Promise<{ id: number, entryHash: string, prevHash: string, createdAt: Date }>}
  */
-export async function insertTaskEvent(connection, { taskId, action, actorId, dataHash }) {
+export async function insertTaskEvent(connection, { taskId, action, actorId, dataHash, signature }) {
   const [[chainHead]] = await connection.execute(
     'SELECT last_entry_hash FROM task_event_chain_head WHERE id = 1 FOR UPDATE',
   );
@@ -39,12 +40,22 @@ export async function insertTaskEvent(connection, { taskId, action, actorId, dat
   // Date của JavaScript vốn chỉ tới mili giây, khớp đúng cột DATETIME(3): giá trị đọc ra sau này sẽ
   // bằng đúng giá trị đã đem băm.
   const createdAt = new Date();
-  const entryHash = await computeTaskEventHash({ prevHash, taskId, action, actorId, dataHash, createdAt });
+  const entryHash = await computeTaskEventHash({
+    prevHash,
+    taskId,
+    action,
+    actorId,
+    dataHash,
+    createdAt,
+    signature: signature.value,
+    signedAt: signature.signedAt,
+  });
 
   const [insertResult] = await connection.execute(
-    `INSERT INTO task_events (task_id, action, actor_id, data_hash, prev_hash, entry_hash, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [taskId, action, actorId, dataHash, prevHash, entryHash, createdAt],
+    `INSERT INTO task_events
+       (task_id, action, actor_id, data_hash, signature, signed_at, prev_hash, entry_hash, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [taskId, action, actorId, dataHash, signature.value, signature.signedAt, prevHash, entryHash, createdAt],
   );
   await connection.execute(
     'UPDATE task_event_chain_head SET last_event_id = ?, last_entry_hash = ? WHERE id = 1',
@@ -60,7 +71,8 @@ export async function insertTaskEvent(connection, { taskId, action, actorId, dat
 export function listTaskEvents(taskId) {
   return query(
     `SELECT task_events.id, task_events.action, task_events.actor_id, users.display_name AS actor_name,
-            task_events.data_hash, task_events.prev_hash, task_events.entry_hash, task_events.created_at
+            task_events.data_hash, task_events.signature, task_events.signed_at,
+            task_events.prev_hash, task_events.entry_hash, task_events.created_at
      FROM task_events LEFT JOIN users ON users.id = task_events.actor_id
      WHERE task_events.task_id = ?
      ORDER BY task_events.id`,
@@ -86,7 +98,7 @@ export async function verifyTaskEventLog() {
   try {
     await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
     [eventRows] = await connection.execute(
-      `SELECT id, task_id, action, actor_id, data_hash, prev_hash, entry_hash, created_at
+      `SELECT id, task_id, action, actor_id, data_hash, signature, signed_at, prev_hash, entry_hash, created_at
        FROM task_events ORDER BY id`,
     );
     [[chainHead]] = await connection.execute(
@@ -106,6 +118,8 @@ export async function verifyTaskEventLog() {
       prevHash: eventRow.prev_hash,
       entryHash: eventRow.entry_hash,
       createdAt: eventRow.created_at,
+      signature: eventRow.signature,
+      signedAt: eventRow.signed_at,
     })),
     { lastEventId: Number(chainHead.last_event_id), lastEntryHash: chainHead.last_entry_hash },
   );

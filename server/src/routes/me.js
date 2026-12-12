@@ -1,6 +1,7 @@
 // Router /api/v1/me: khóa mã hóa của chính người gọi (M02-R10, US-02 bước 3, SC03, SC04).
 //
-// Cặp khóa ECDH P-256 sinh trong trình duyệt (M06). Server chỉ nhận khóa công khai và khóa bí mật
+// Cặp khóa ECDH P-256 sinh trong trình duyệt (M06), và từ A GĐ6 thêm cặp khóa KÝ ECDSA P-256 để ký
+// mỗi hành động trên nhiệm vụ. Server chỉ nhận khóa công khai và khóa bí mật
 // ĐÃ BỌC bằng mật khẩu khóa (người dùng tự đặt, server không biết), nên không bao giờ đọc được nội
 // dung mật. Hệ quả (mục 14 tài liệu thiết kế): quên mật khẩu khóa là mất quyền đọc dữ liệu cũ,
 // Quản trị viên không khôi phục được.
@@ -30,12 +31,18 @@ function assertValidPublicKey({ kty, crv, x, y }) {
 meRouter.put(
   '/keys',
   asyncHandler(async (req, res) => {
-    const { publicKey, encPrivateKey } = putKeysSchema.parse(req.body);
+    const { publicKey, encPrivateKey, signingPublicKey } = putKeysSchema.parse(req.body);
     assertValidPublicKey(publicKey);
-    if (!(await setKeysOnce(req.user.id, publicKey, encPrivateKey))) {
+    assertValidPublicKey(signingPublicKey);
+    // Khóa ký là cặp RIÊNG, không dùng lại khóa ECDH: một khóa dùng cho hai việc (mã hóa và ký) là
+    // điều các chuẩn mật mã khuyên tránh, vì lỗi ở việc này có thể làm lộ khóa của việc kia.
+    if (signingPublicKey.x === publicKey.x && signingPublicKey.y === publicKey.y) {
+      throw httpError(400, 'SAME_KEY', 'Khóa ký phải khác khóa mã hóa.');
+    }
+    if (!(await setKeysOnce(req.user.id, publicKey, encPrivateKey, signingPublicKey))) {
       throw httpError(409, 'KEYS_ALREADY_SET', 'Tài khoản đã có khóa mã hóa, không thể đặt lại.');
     }
-    res.status(201).json({ publicKey });
+    res.status(201).json({ publicKey, signingPublicKey });
   }),
 );
 
@@ -45,6 +52,10 @@ meRouter.get(
   asyncHandler(async (req, res) => {
     const row = await findKeys(req.user.id);
     if (!row?.public_key) throw httpError(404, 'KEYS_NOT_SET', 'Tài khoản chưa tạo khóa mã hóa.');
-    res.json({ publicKey: row.public_key, encPrivateKey: row.enc_private_key });
+    res.json({
+      publicKey: row.public_key,
+      encPrivateKey: row.enc_private_key,
+      signingPublicKey: row.signing_public_key, // null: tài khoản tạo khóa trước GĐ6
+    });
   }),
 );

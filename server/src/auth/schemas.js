@@ -71,8 +71,14 @@ export const encPrivateKeySchema = z
   })
   .strict();
 
+// A GĐ6: thêm signingPublicKey, khóa ký CÔNG KHAI ECDSA P-256. Cùng dạng JWK với khóa ECDH (kty EC,
+// crv P-256, x, y), nên dùng lại publicKeySchema. Khóa ký bí mật nằm trong encPrivateKey.
 export const putKeysSchema = z
-  .object({ publicKey: publicKeySchema, encPrivateKey: encPrivateKeySchema })
+  .object({
+    publicKey: publicKeySchema,
+    encPrivateKey: encPrivateKeySchema,
+    signingPublicKey: publicKeySchema,
+  })
   .strict();
 
 // ---------- Quản trị (M02-R11, R14) ----------

@@ -6,6 +6,7 @@
 | 02_app_user.sql | Tạo tài khoản `taskledger_app` với quyền tối thiểu | Có |
 | 03_events.sql | Event tự dọn dữ liệu hết hạn (thay cho TTL) | Có |
 | 04_seed_demo.sql | 7 tài khoản mẫu, mật khẩu `Matkhau@123` | Chỉ máy demo |
+| 05_signing_keys.sql | A GĐ6: cột khóa ký và chữ ký hành động (chỉ thêm cột, chạy được trên database đã có dữ liệu) | Có |
 
 Trước khi chạy, mở `02_app_user.sql` đổi mật khẩu `Doi_Mat_Khau_Nay@2026`, rồi ghi cùng mật khẩu vào `MYSQL_PASSWORD` trong `.env`.
 

@@ -13,7 +13,7 @@
 //   2. kiểm LẠI trạng thái trên dữ liệu đã khóa
 //   3. ghi dữ liệu riêng của hành động (bài nộp, phản hồi, xóa chat...) do route truyền vào
 //   4. đổi trạng thái theo máy trạng thái chung (shared/taskStateMachine.js)
-//   5. ghi nhật ký task_events
+//   5. kiểm chữ ký của người làm trên đúng dataHash vừa tính (A GĐ6), rồi ghi nhật ký task_events
 //   6. COMMIT, rồi mới báo realtime
 import { nextStatusAfter } from '@taskledger/shared';
 import { httpError } from '../auth/index.js';
@@ -27,6 +27,7 @@ import {
   closeTask,
 } from '../db/tasks.js';
 import { insertTaskEvent } from '../db/taskEvents.js';
+import { assertValidActionSignature } from './actionSignature.js';
 import { integrations } from '../integrations/index.js';
 import { isAllowedInStatus } from '../policy.js';
 
@@ -54,12 +55,13 @@ export const ZERO_DATA_HASH = '0x' + '0'.repeat(64);
  * @param {object} options.user      người gọi (req.user), đã qua loadTaskForAction
  * @param {object} options.task      nhiệm vụ đã qua loadTaskForAction (đúng quyền, đúng vai)
  * @param {string} options.action    'accept' | 'feedback' | 'submit' | 'rework' | 'complete' | 'cancel'
+ * @param {{ value: string, signedAt: string }} options.signature  chữ ký của người làm (A GĐ6)
  * @param {Function} [options.saveActionData]  async (connection, lockedTask) => { dataHash, ...thêm }
  *        Ghi dữ liệu riêng của hành động trong CÙNG transaction và trả hash để ghi nhật ký. Không
  *        truyền thì dataHash là 32 byte 0.
  * @returns {Promise<{ status: string, dataHash: string, [key: string]: any }>}
  */
-export async function runTaskAction({ user, task, action, saveActionData }) {
+export async function runTaskAction({ user, task, action, signature, saveActionData }) {
   if (!(action in TASK_NOTIFICATIONS)) throw new Error(`Hành động không tồn tại: ${action}`); // lỗi lập trình
 
   const result = await withTransaction(async connection => {
@@ -80,8 +82,31 @@ export async function runTaskAction({ user, task, action, saveActionData }) {
     const nextStatus = nextStatusAfter(lockedTask.status, action);
     await applyStatusChange(connection, { taskId: task.id, action, nextStatus, actionData });
 
-    // Bước 5: nhật ký. Người làm lấy từ PHIÊN đăng nhập (user.id), không bao giờ lấy từ body.
-    await insertTaskEvent(connection, { taskId: task.id, action, actorId: user.id, dataHash });
+    // Bước 5: chữ ký rồi nhật ký. Người làm lấy từ PHIÊN đăng nhập (user.id), không bao giờ lấy từ body.
+    // Kiểm chữ ký SAU khi đã tính dataHash từ dữ liệu thật: chữ ký sai thì ném lỗi, cả transaction
+    // rollback, bài nộp hay phản hồi vừa ghi ở bước 3 cũng mất theo.
+    const verifiedSignature = await assertValidActionSignature({
+      actorId: user.id,
+      taskId: task.id,
+      action,
+      dataHash,
+      signature,
+    });
+    try {
+      await insertTaskEvent(connection, {
+        taskId: task.id,
+        action,
+        actorId: user.id,
+        dataHash,
+        signature: verifiedSignature,
+      });
+    } catch (error) {
+      // Cột signature UNIQUE: cùng một chữ ký gửi lại lần hai (bấm hai lần, hay kẻ gian phát lại).
+      if (error.code === 'ER_DUP_ENTRY') {
+        throw httpError(409, 'SIGNATURE_REUSED', 'Chữ ký này đã được dùng. Hãy thao tác lại.');
+      }
+      throw error;
+    }
 
     return { ...actionData, dataHash, status: nextStatus };
   });

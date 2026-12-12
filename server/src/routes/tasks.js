@@ -44,6 +44,7 @@ import { findSubmissionAttachments, findTaskAttachments } from '../db/attachment
 import { loadVisibleTask, findCallerKeyWrap } from '../tasks/access.js';
 import { taskActionsRouter } from './taskActions.js';
 import { notifyParticipantsSafely } from '../tasks/runTaskAction.js';
+import { assertValidActionSignature } from '../tasks/actionSignature.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
 
 export const tasksRouter = Router();
@@ -185,7 +186,17 @@ tasksRouter.post(
           submitterId: taskInput.submitterId,
         });
 
-        // 4c. Ghi nhiệm vụ, thành viên, rồi gắn file vào nhiệm vụ.
+        // 4c. Lãnh đạo phải đã ký ĐÚNG formHash server vừa tính (A GĐ6). Kiểm trước khi ghi gì: sai
+        // thì ném lỗi, transaction rollback, không còn dấu vết nào.
+        const verifiedSignature = await assertValidActionSignature({
+          actorId: leader.id,
+          taskId: taskInput.id,
+          action: 'create',
+          dataHash: computedFormHash,
+          signature: taskInput.signature,
+        });
+
+        // 4d. Ghi nhiệm vụ, thành viên, rồi gắn file vào nhiệm vụ.
         await insertTask(connection, {
           id: taskInput.id,
           leaderId: leader.id,
@@ -208,13 +219,14 @@ tasksRouter.post(
           await attachToTask(connection, { attachmentId, taskId: taskInput.id });
         }
 
-        // 4d. Dòng nhật ký đầu tiên của nhiệm vụ (T1), kèm formHash: sau này ai nghi form giao bị
-        // sửa trong database thì tính lại hash và so với dòng này.
+        // 4e. Dòng nhật ký đầu tiên của nhiệm vụ (T1), kèm formHash và chữ ký của Lãnh đạo: sau này ai
+        // nghi form giao bị sửa trong database thì tính lại hash và so với dòng này.
         await insertTaskEvent(connection, {
           taskId: taskInput.id,
           action: 'create',
           actorId: leader.id,
           dataHash: computedFormHash,
+          signature: verifiedSignature,
         });
 
         return computedFormHash;

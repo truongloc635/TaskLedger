@@ -1,4 +1,5 @@
-// SC04 Mở khóa mã hóa (M07-R04): sau mỗi lần đăng nhập, nhập mật khẩu khóa để mở khóa bí mật ECDH.
+// SC04 Mở khóa mã hóa (M07-R04): sau mỗi lần đăng nhập, nhập mật khẩu khóa để mở khóa bí mật ECDH và
+// khóa ký ECDSA (A GĐ6).
 //
 // Khóa đã mở chỉ nằm trong bộ nhớ của tab (keyStore, M06-R10). Tải lại trang hay mở tab mới là phải
 // nhập lại: đó là cố ý, không lưu khóa xuống bộ nhớ lưu bền nào của trình duyệt.
@@ -27,12 +28,12 @@ export function UnlockPage() {
     setIsBusy(true);
     try {
       const { data } = await api.get('/me/keys');
-      const { privateKey, walletPrivateKey } = await unlockUserKeys(data.encPrivateKey, passphrase);
+      const { privateKey, signingKey } = await unlockUserKeys(data.encPrivateKey, passphrase);
       keyStore.setPrivateKey(privateKey);
+      // Tài khoản tạo khóa trước GĐ6 không có khóa ký: vẫn cho vào đọc nhiệm vụ, chat; trang chi tiết sẽ
+      // báo là chưa thao tác được (TaskDetailPage).
+      if (signingKey) keyStore.setSigningKey(signingKey);
       setPassphrase('');
-
-      // Khóa ví cũ (nếu bản mã có) chưa dùng ở bản tập trung: xóa trắng ngay (GĐ6 sẽ thay bằng khóa ký).
-      walletPrivateKey?.fill(0);
       session.markKeyUnlocked();
       navigate(homePathFor(session.user), { replace: true });
     } catch (error) {
@@ -49,7 +50,7 @@ export function UnlockPage() {
       <form onSubmit={submit} noValidate>
         <h1 style={{ fontSize: 30 }}>Mở khóa mã hóa</h1>
         <p className="muted" style={{ marginTop: 8 }}>
-          Nhập mật khẩu khóa để giải mã khóa bí mật ECDH ngay trên trình duyệt. Khóa chỉ nằm trong bộ nhớ của
+          Nhập mật khẩu khóa để mở khóa mã hóa và khóa ký ngay trên trình duyệt. Khóa chỉ nằm trong bộ nhớ của
           tab này.
         </p>
         <label className="f" htmlFor="unlock-passphrase">

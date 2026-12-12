@@ -11,10 +11,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeFormHash, computeReasonHash } from '@taskledger/shared';
+import { computeFormHash, computeReasonHash, computeSubmissionHash } from '@taskledger/shared';
 import {
   generateUserKeys,
-  unlockPrivateKey,
+  unlockUserKeys,
+  signTaskAction,
   fingerprint,
   newTaskKey,
   wrapKeyFor,
@@ -32,9 +33,19 @@ const outputPath = path.resolve(
 );
 
 async function createFixtureUser() {
-  const { publicKeyJwk, encPrivateKey } = await generateUserKeys(FIXTURE_PASSPHRASE);
-  return { userId: randomUUID(), publicKeyJwk, encPrivateKey, fingerprint: await fingerprint(publicKeyJwk) };
+  const { publicKeyJwk, signingPublicKeyJwk, encPrivateKey } = await generateUserKeys(FIXTURE_PASSPHRASE);
+  return {
+    userId: randomUUID(),
+    publicKeyJwk,
+    signingPublicKeyJwk, // A GĐ6
+    encPrivateKey,
+    fingerprint: await fingerprint(publicKeyJwk),
+  };
 }
+
+/** Khóa ký đã mở của một người trong fixture (không ghi vào file, chỉ dùng để ký). */
+const openSigningKey = async user =>
+  (await unlockUserKeys(user.encPrivateKey, FIXTURE_PASSPHRASE)).signingKey;
 
 const leader = await createFixtureUser();
 const member = await createFixtureUser();
@@ -81,9 +92,32 @@ const chatNonce = newNonce();
 const plainChat = 'Chào cả nhóm, mình bắt đầu từ kệ A nhé.';
 const encChat = await encryptText(taskKey, plainChat, chatAad(taskId, member.userId, chatTs, chatNonce));
 
-// Tự kiểm trước khi ghi: mật khẩu fixture mở được khóa của cả hai người.
-await unlockPrivateKey(leader.encPrivateKey, FIXTURE_PASSPHRASE);
-await unlockPrivateKey(member.encPrivateKey, FIXTURE_PASSPHRASE);
+// A GĐ6: chữ ký THẬT do Web Crypto tạo, để server kiểm chéo bằng node:crypto (cryptoFixture.test.js).
+// signedAt là lúc sinh fixture, nên server thật sẽ coi là quá hạn: test chỉ kiểm phần mật mã.
+const reasonHash = await computeReasonHash(encReason);
+const submissionHash = await computeSubmissionHash({ taskId, version: 1, encContent, attachmentHashes: [] });
+const leaderSigningKey = await openSigningKey(leader);
+const memberSigningKey = await openSigningKey(member);
+const signatures = {
+  create: await signTaskAction(leaderSigningKey, {
+    taskId,
+    action: 'create',
+    actorId: leader.userId,
+    dataHash: formHash,
+  }),
+  feedback: await signTaskAction(memberSigningKey, {
+    taskId,
+    action: 'feedback',
+    actorId: member.userId,
+    dataHash: reasonHash,
+  }),
+  submit: await signTaskAction(memberSigningKey, {
+    taskId,
+    action: 'submit',
+    actorId: member.userId,
+    dataHash: submissionHash,
+  }),
+};
 
 const fixture = {
   _comment: 'Sinh bởi client/scripts/generateCryptoFixture.mjs. CHỈ DÙNG CHO TEST.',
@@ -91,8 +125,9 @@ const fixture = {
   leader,
   member,
   task: { createTaskBody, plainTitle, plainDescription, formHash },
-  reason: { encReason, plainReason, reasonHash: await computeReasonHash(encReason) },
-  submission: { encContent, plainSubmission },
+  reason: { encReason, plainReason, reasonHash },
+  submission: { encContent, plainSubmission, submissionHash },
+  signatures,
   chat: { senderId: member.userId, ts: chatTs, nonce: chatNonce, enc: encChat, plainChat },
 };
 

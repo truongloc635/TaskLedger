@@ -11,7 +11,13 @@ import { Link, useParams } from 'react-router-dom';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
 import { useWs, useWsMessages } from '../ws/WsProvider.jsx';
-import { availableActions, roleInTask } from '@taskledger/shared';
+import {
+  availableActions,
+  roleInTask,
+  computeReasonHash,
+  computeSubmissionHash,
+  ZERO_HASH,
+} from '@taskledger/shared';
 import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
 import { readTaskHistory, verifyTaskForm, verifyReason, verifySubmission } from '../tasks/integrity.js';
 import {
@@ -21,6 +27,7 @@ import {
   decryptFromStaff,
   fingerprint,
   keyStore,
+  signTaskAction,
 } from '../crypto/index.js';
 import {
   openTaskKey,
@@ -321,10 +328,19 @@ export function TaskDetailPage() {
     return result;
   };
 
+  /**
+   * Ký một hành động bằng khóa ký của mình (A GĐ6). dataHash phải tính ĐÚNG như server sẽ tính từ bản mã
+   * gửi đi: server dựng lại câu được ký từ hash nó tự tính, lệch một bit là 400 và không ghi gì.
+   */
+  const signAction = (action, dataHash) =>
+    signTaskAction(keyStore.getSigningKey(), { taskId: task.id, action, actorId: user.id, dataHash });
+
   const runAccept = () =>
     runAndReload({
       successMessage: 'Đã nhận nhiệm vụ.',
-      perform: () => api.post(`/tasks/${task.id}/accept`),
+      // Nhận việc không kèm dữ liệu: ký 32 byte 0.
+      perform: async () =>
+        api.post(`/tasks/${task.id}/accept`, { signature: await signAction('accept', ZERO_HASH) }),
     });
 
   const runFeedback = async reason => {
@@ -334,7 +350,8 @@ export function TaskDetailPage() {
       perform: async () => {
         // Mã hóa bằng khóa nhiệm vụ NGAY TRÊN TRÌNH DUYỆT: server chỉ nhận bản mã.
         const encReason = await encryptText(detail.taskKey, reason);
-        return api.post(`/tasks/${task.id}/feedback`, { encReason });
+        const signature = await signAction('feedback', await computeReasonHash(encReason));
+        return api.post(`/tasks/${task.id}/feedback`, { encReason, signature });
       },
     });
   };
@@ -345,7 +362,8 @@ export function TaskDetailPage() {
       successMessage: 'Đã yêu cầu làm lại.',
       perform: async () => {
         const encReason = await encryptText(detail.taskKey, reason);
-        return api.post(`/tasks/${task.id}/rework`, { encReason });
+        const signature = await signAction('rework', await computeReasonHash(encReason));
+        return api.post(`/tasks/${task.id}/rework`, { encReason, signature });
       },
     });
     // Server chỉ lưu hash của lý do (để đối chiếu trong nhật ký). Để Người nộp đọc được lý do, đăng nó
@@ -381,9 +399,18 @@ export function TaskDetailPage() {
           },
           task.id,
         );
+        // Số phiên bản server sắp gán = số lần làm lại + 1: lần nộp đầu là v1, mỗi lần "làm lại" mở đúng
+        // một lần nộp mới. Con số này nằm trong submissionHash nên phải tính đúng thì chữ ký mới khớp.
+        const submissionHash = await computeSubmissionHash({
+          taskId: task.id,
+          version: task.reworkCount + 1,
+          encContent,
+          attachmentHashes: uploadedFiles.map(uploaded => uploaded.sha256),
+        });
         return api.post(`/tasks/${task.id}/submissions`, {
           encContent,
           attachmentIds: uploadedFiles.map(uploaded => uploaded.id),
+          signature: await signAction('submit', submissionHash),
         });
       },
     });
@@ -397,7 +424,9 @@ export function TaskDetailPage() {
     setOpenModal(null);
     await runAndReload({
       successMessage: closeAction === 'complete' ? 'Đã ghi nhận hoàn thành.' : 'Đã hủy nhiệm vụ.',
-      perform: () => api.post(`/tasks/${task.id}/${closeAction}`),
+      // Người dùng ký "đồng ý đóng" (32 byte 0): chatDigest chỉ có SAU khi server khóa phòng chat.
+      perform: async () =>
+        api.post(`/tasks/${task.id}/${closeAction}`, { signature: await signAction(closeAction, ZERO_HASH) }),
     });
   };
 
@@ -447,7 +476,9 @@ export function TaskDetailPage() {
   };
   // Thứ tự HIỂN THỊ: nút chính đứng đầu (Nộp trước Báo không làm được), Hủy luôn ở cuối.
   const BUTTON_DISPLAY_ORDER = ['accept', 'submit', 'feedback', 'rework', 'complete', 'cancel'];
-  const allowedActions = availableActions(task.status, myRole);
+  // Tài khoản tạo khóa trước GĐ6 không có khóa ký: không ký được thì không hiện nút nào (bấm cũng 409).
+  const hasSigningKey = Boolean(keyStore.getSigningKey());
+  const allowedActions = hasSigningKey ? availableActions(task.status, myRole) : [];
   const actionButtons = BUTTON_DISPLAY_ORDER.filter(action => allowedActions.includes(action)).map(action => {
     const config = actionButtonConfig[action];
     return (
@@ -497,6 +528,12 @@ export function TaskDetailPage() {
         <div className="row">{actionButtons}</div>
       </div>
 
+      {!hasSigningKey && !isClosed && (
+        <div className="note warn" style={{ marginBottom: 12 }}>
+          Tài khoản của bạn tạo khóa trước khi có chữ ký hành động nên chưa thao tác được (vẫn đọc và chat
+          được). Nhờ Quản trị viên đặt lại khóa.
+        </div>
+      )}
       {isSubmitter && task.status === 'SUBMITTED' && (
         <div className="note lock" style={{ marginBottom: 12 }}>
           Bạn đã nộp bài. Nội dung được mã hóa bằng khóa công khai của Lãnh đạo nên chỉ Lãnh đạo đọc được, kể

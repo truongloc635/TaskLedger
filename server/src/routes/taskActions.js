@@ -28,18 +28,19 @@ import { listTaskEvents } from '../db/taskEvents.js';
 import { integrations } from '../integrations/index.js';
 import { loadTaskForAction, loadVisibleTask } from '../tasks/access.js';
 import { runTaskAction } from '../tasks/runTaskAction.js';
-import { reasonSchema, submissionSchema } from '../tasks/schemas.js';
+import { reasonSchema, submissionSchema, signedOnlySchema } from '../tasks/schemas.js';
 
 export const taskActionsRouter = Router();
 
 // ---------- POST /tasks/:id/accept: Người nộp nhận việc (T2) ----------
 //
-// Không có body: nhận việc không kèm dữ liệu gì, nên dataHash trong nhật ký là 32 byte 0.
+// Body chỉ có chữ ký: nhận việc không kèm dữ liệu gì, nên dataHash trong nhật ký là 32 byte 0.
 taskActionsRouter.post(
   '/:id/accept',
   asyncHandler(async (req, res) => {
     const task = await loadTaskForAction(req.user, req.params.id, 'accept');
-    const result = await runTaskAction({ user: req.user, task, action: 'accept' });
+    const { signature } = signedOnlySchema.parse(req.body);
+    const result = await runTaskAction({ user: req.user, task, action: 'accept', signature });
     res.json({ status: result.status });
   }),
 );
@@ -52,12 +53,13 @@ taskActionsRouter.post(
   '/:id/feedback',
   asyncHandler(async (req, res) => {
     const task = await loadTaskForAction(req.user, req.params.id, 'feedback');
-    const { encReason } = reasonSchema.parse(req.body);
+    const { encReason, signature } = reasonSchema.parse(req.body);
 
     const result = await runTaskAction({
       user: req.user,
       task,
       action: 'feedback',
+      signature,
       saveActionData: async connection => {
         // Lý do mã hóa bằng KHÓA NHIỆM VỤ, nên Lãnh đạo và các thành viên khác đều đọc được.
         // Server tự tính hash từ chính bản mã nó lưu, không nhận hash từ trình duyệt.
@@ -92,6 +94,7 @@ taskActionsRouter.post(
       user: submitter,
       task,
       action: 'submit',
+      signature: submissionInput.signature,
       saveActionData: async connection => {
         // File đính kèm: phải của chính Người nộp, đúng loại SUBMISSION, chưa thuộc bài nộp nào.
         const attachmentHashes = [];
@@ -150,13 +153,14 @@ taskActionsRouter.post(
   '/:id/rework',
   asyncHandler(async (req, res) => {
     const task = await loadTaskForAction(req.user, req.params.id, 'rework');
-    const { encReason } = reasonSchema.parse(req.body);
+    const { encReason, signature } = reasonSchema.parse(req.body);
     const reasonHash = await computeReasonHash(encReason);
 
     const result = await runTaskAction({
       user: req.user,
       task,
       action: 'rework',
+      signature,
       saveActionData: async () => ({ dataHash: reasonHash }),
     });
     res.json({ reasonHash, status: result.status });
@@ -176,6 +180,8 @@ taskActionsRouter.post(
 function closeTaskRoute(action) {
   return asyncHandler(async (req, res) => {
     const task = await loadTaskForAction(req.user, req.params.id, action);
+    // Kiểm body TRƯỚC khi khóa phòng chat: body sai thì trả 400 ngay, không làm nhóm chat bị chặn.
+    const { signature } = signedOnlySchema.parse(req.body);
     const { chatDigest, chatCount } = await integrations.computeChatDigest(task.id); // khóa phòng + tính
 
     let result;
@@ -184,6 +190,7 @@ function closeTaskRoute(action) {
         user: req.user,
         task,
         action,
+        signature,
         saveActionData: async connection => {
           await integrations.purgeChat(connection, task.id); // cùng transaction: đóng lỗi thì chat còn
           return { dataHash: chatDigest, chatDigest, chatCount };
@@ -217,6 +224,9 @@ taskActionsRouter.get(
         actorId: eventRow.actor_id,
         actorName: eventRow.actor_name, // null nếu tài khoản đã bị xóa
         dataHash: eventRow.data_hash,
+        // GĐ6: chữ ký của người làm (null với dòng ghi trước GĐ6). Trả ra để bất kỳ ai cũng tự kiểm được.
+        signature: eventRow.signature,
+        signedAt: eventRow.signed_at,
         // GĐ5: hai mắt xích của chuỗi hash. Trả cho trình duyệt để người dùng có thể giữ lại entryHash
         // làm bằng chứng (GĐ7 biên nhận dựa trên đúng con số này).
         prevHash: eventRow.prev_hash,

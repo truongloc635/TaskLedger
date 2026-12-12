@@ -3,8 +3,10 @@
 // Khi bấm "Giao nhiệm vụ":
 //   1. Trình duyệt sinh khóa nhiệm vụ, mã hóa tiêu đề, mô tả, từng file; bọc khóa cho Lãnh đạo và từng
 //      thành viên.
-//   2. POST /tasks. Server lưu bản mã, nhiệm vụ ở trạng thái ASSIGNED ngay, ghi formHash vào nhật ký.
-//   3. Trình duyệt TỰ tính lại formHash và so với hash server trả về: lệch là báo động ngay.
+//   2. Tự tính formHash và KÝ bằng khóa ký của Lãnh đạo (A GĐ6).
+//   3. POST /tasks kèm chữ ký. Server tự tính lại formHash, kiểm chữ ký, lưu bản mã; nhiệm vụ ở trạng
+//      thái ASSIGNED ngay, nhật ký ghi formHash và chữ ký.
+//   4. So formHash server trả về với hash mình đã ký: lệch là báo động ngay.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, apiErrorMessage } from '../api/client.js';
@@ -13,7 +15,8 @@ import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
 import { Stamp } from '../components/Badges.jsx';
 import { FilePick } from '../components/FilePick.jsx';
 import { CLEARANCE_LABEL } from '../labels.js';
-import { buildCreateTaskBody, verifyFormHash } from '../tasks/taskCrypto.js';
+import { buildCreateTaskBody, computeBodyFormHash, verifyFormHash } from '../tasks/taskCrypto.js';
+import { keyStore, signTaskAction } from '../crypto/index.js';
 import {
   validateAssignForm,
   localInputToSeconds,
@@ -296,7 +299,18 @@ export function AssignTaskPage() {
           id: user.id,
           publicKey: myKeys.publicKey,
         });
-        const { data: createResponse } = await api.post('/tasks', body);
+        if (!keyStore.getSigningKey()) {
+          throw new TaskActionError(
+            'Tài khoản chưa có khóa ký nên chưa giao được việc. Nhờ Quản trị viên đặt lại khóa.',
+          );
+        }
+        const signature = await signTaskAction(keyStore.getSigningKey(), {
+          taskId: body.id,
+          action: 'create',
+          actorId: user.id,
+          dataHash: await computeBodyFormHash(body, attachmentHashes),
+        });
+        const { data: createResponse } = await api.post('/tasks', { ...body, signature });
         createdTaskId = createResponse.id;
         if (!(await verifyFormHash(body, attachmentHashes, createResponse))) {
           // Nhiệm vụ ĐÃ được tạo, nhưng hash trong nhật ký không phải hash của form mình gửi: báo to để

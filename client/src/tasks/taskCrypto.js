@@ -131,7 +131,15 @@ export async function buildCreateTaskBody(form, leader) {
  * thì phát hiện được ngay lúc giao.
  */
 export async function verifyFormHash(body, attachmentHashes, createResponse) {
-  const expectedHash = await computeFormHash({
+  return (await computeBodyFormHash(body, attachmentHashes)) === createResponse.formHash;
+}
+
+/**
+ * formHash của body sắp gửi, tính bằng đúng công thức của server (shared). Dùng hai lần: TRƯỚC khi gửi
+ * để Lãnh đạo ký (A GĐ6), và SAU khi gửi để so với hash server trả về.
+ */
+export function computeBodyFormHash(body, attachmentHashes) {
+  return computeFormHash({
     encTitle: body.encTitle,
     encDescription: body.encDescription,
     attachmentHashes,
@@ -140,5 +148,4 @@ export async function verifyFormHash(body, attachmentHashes, createResponse) {
     memberIds: body.members.map(member => member.userId),
     submitterId: body.submitterId,
   });
-  return expectedHash === createResponse.formHash;
 }

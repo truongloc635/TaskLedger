@@ -19,6 +19,7 @@ import { pool, ping, query } from '../src/db/pool.js';
 import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
 import { config } from '../src/config.js';
+import { generateSigningKeyPair, signActionAs, signActionBody, signTaskBody } from './actionSigning.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -67,10 +68,20 @@ async function createTestUser({
     username: `m05x_${RUN_ID}${userCounter++}`,
     role,
     publicKey: hasPublicKey ? fakeEphemeralPublicKey() : null,
+    // A GĐ6: có khóa mã hóa thì có luôn khóa ký, như trình duyệt sinh cả hai ở SC03.
+    ...(hasPublicKey ? generateSigningKeyPair() : { signingPublicKey: null, signingPrivateKey: null }),
   };
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, public_key) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?)",
-    [user.id, user.username, role, clearance, status, user.publicKey && JSON.stringify(user.publicKey)],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, public_key, signing_public_key) VALUES (?, ?, 'Người thử nhiệm vụ', 'chua-dung-toi', FALSE, TRUE, ?, ?, ?, ?, ?)",
+    [
+      user.id,
+      user.username,
+      role,
+      clearance,
+      status,
+      user.publicKey && JSON.stringify(user.publicKey),
+      user.signingPublicKey && JSON.stringify(user.signingPublicKey),
+    ],
   );
   const session = await createSession(user.id);
   user.cookie = `tl_at=${session.access}`;
@@ -128,7 +139,12 @@ async function createTaskFormAttachment(ownerUser) {
   return attachment;
 }
 
-const postTask = (user, body) => request(app).post('/api/v1/tasks').set('Cookie', user.cookie).send(body);
+/** Giao nhiệm vụ, tự ký formHash như trình duyệt (A GĐ6). Body có sẵn `signature` thì gửi y nguyên. */
+const postTask = async (user, body) =>
+  request(app)
+    .post('/api/v1/tasks')
+    .set('Cookie', user.cookie)
+    .send(await signTaskBody(user, body));
 const getTask = (user, taskId) => request(app).get(`/api/v1/tasks/${taskId}`).set('Cookie', user.cookie);
 
 /** Đếm số dòng của nhiệm vụ trong tasks, task_members, task_events: kiểm tra "không để lại rác". */
@@ -619,8 +635,12 @@ const fakeEciesCiphertext = (plainBytes = 300) => ({
   ephPub: fakeEphemeralPublicKey(),
 });
 
-const postAction = (user, taskId, action, body) =>
-  request(app).post(`/api/v1/tasks/${taskId}/${action}`).set('Cookie', user.cookie).send(body);
+/** Gọi một hành động, tự ký dataHash như trình duyệt (A GĐ6). Body có sẵn `signature` thì gửi y nguyên. */
+const postAction = async (user, taskId, action, body) =>
+  request(app)
+    .post(`/api/v1/tasks/${taskId}/${action}`)
+    .set('Cookie', user.cookie)
+    .send(await signActionBody(user, taskId, action, body));
 const getHistory = (user, taskId) =>
   request(app).get(`/api/v1/tasks/${taskId}/history`).set('Cookie', user.cookie);
 
@@ -946,7 +966,7 @@ test(
     await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() });
 
     const eventRows = await query(
-      `SELECT id, task_id, action, actor_id, data_hash, prev_hash, entry_hash, created_at
+      `SELECT id, task_id, action, actor_id, data_hash, signature, signed_at, prev_hash, entry_hash, created_at
        FROM task_events WHERE task_id = ? ORDER BY id`,
       [taskBody.id],
     );
@@ -966,6 +986,8 @@ test(
         actorId: eventRow.actor_id,
         dataHash: eventRow.data_hash,
         createdAt: eventRow.created_at,
+        signature: eventRow.signature, // GĐ6: chữ ký cũng nằm trong entry_hash
+        signedAt: eventRow.signed_at,
       });
       assert.equal(recomputedHash, eventRow.entry_hash);
     }
@@ -1037,6 +1059,125 @@ test('Đầu chuỗi: tài khoản ứng dụng không xóa được, không ch�
     error => error.code === 'ER_TABLEACCESS_DENIED_ERROR',
   );
 });
+
+// ---------- A GĐ6: chữ ký hành động ----------
+
+const countFeedbacks = async taskId =>
+  Number((await query('SELECT COUNT(*) AS total FROM task_feedbacks WHERE task_id = ?', [taskId]))[0].total);
+
+test('Chữ ký: mỗi dòng nhật ký có chữ ký của chính người làm, lịch sử trả về chữ ký', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+  assert.equal((await postAction(staffUsers[0], taskBody.id, 'accept')).status, 200);
+  const historyResponse = await getHistory(leaderUser, taskBody.id);
+  for (const item of historyResponse.body.items) {
+    assert.match(item.signature, /^[A-Za-z0-9+/]{86}==$/); // 64 byte base64
+    assert.ok(item.signedAt);
+  }
+});
+
+test('Chữ ký: thiếu chữ ký thì 400, không đổi trạng thái', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const response = await request(app)
+    .post(`/api/v1/tasks/${taskBody.id}/accept`)
+    .set('Cookie', staffUsers[0].cookie)
+    .send({});
+  assert.equal(response.status, 400);
+  assert.equal(await findTaskStatus(taskBody.id), 'ASSIGNED');
+});
+
+test('Chữ ký: server (hay ai đó) ký THAY người làm thì 400 INVALID_SIGNATURE', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  // Thành viên thứ hai ký câu "nhận việc" rồi gửi dưới phiên của Người nộp: câu server dựng lại có
+  // actorId là Người nộp, khóa công khai là của Người nộp, nên chữ ký không khớp.
+  const forgedSignature = signActionAs(
+    { ...staffUsers[1], id: staffUsers[0].id },
+    { taskId: taskBody.id, action: 'accept', dataHash: ZERO_HASH },
+  );
+  const response = await postAction(staffUsers[0], taskBody.id, 'accept', { signature: forgedSignature });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'INVALID_SIGNATURE');
+  assert.equal(await findTaskStatus(taskBody.id), 'ASSIGNED');
+  assert.equal((await findTaskEvents(taskBody.id)).length, 1); // chỉ có dòng giao việc
+});
+
+test('Chữ ký: ký lý do A nhưng gửi lý do B thì 400, phản hồi KHÔNG được lưu', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const signedReason = fakeCiphertext();
+  const signature = signActionAs(staffUsers[1], {
+    taskId: taskBody.id,
+    action: 'feedback',
+    dataHash: await computeReasonHash(signedReason),
+  });
+  const response = await postAction(staffUsers[1], taskBody.id, 'feedback', {
+    encReason: fakeCiphertext(), // bản mã khác
+    signature,
+  });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'INVALID_SIGNATURE');
+  // Phản hồi đã được INSERT ở bước 3 rồi bị rollback cùng transaction: không còn dấu vết.
+  assert.equal(await countFeedbacks(taskBody.id), 0);
+  assert.equal(Boolean((await findTaskRow(taskBody.id)).has_feedback), false);
+});
+
+test(
+  'Chữ ký: Lãnh đạo ký form rồi form bị tráo Người nộp trên đường đi thì 400, không tạo gì',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const staffUsers = [await createTestUser({ clearance: 2 }), await createTestUser({ clearance: 2 })];
+    const taskBody = buildTaskBody({ staffUsers, classification: 2 });
+    const { signature } = await signTaskBody(leaderUser, taskBody);
+    const tamperedBody = { ...taskBody, submitterId: staffUsers[1].id, signature };
+    const response = await postTask(leaderUser, tamperedBody);
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error.code, 'INVALID_SIGNATURE');
+    assert.deepEqual(await countSavedRows(taskBody.id), { tasks: 0, members: 0, events: 0 });
+  },
+);
+
+test('Chữ ký: ký quá 5 phút trước thì 400 SIGNATURE_EXPIRED', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const oldSignature = signActionAs(staffUsers[0], {
+    taskId: taskBody.id,
+    action: 'accept',
+    dataHash: ZERO_HASH,
+    signedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+  });
+  const response = await postAction(staffUsers[0], taskBody.id, 'accept', { signature: oldSignature });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error.code, 'SIGNATURE_EXPIRED');
+});
+
+test(
+  'Chữ ký: gửi lại y nguyên một phản hồi đã ký (phát lại) thì 409, chỉ ghi một lần',
+  { skip },
+  async () => {
+    const { staffUsers, taskBody } = await createAssignedTask();
+    const signedBody = await signActionBody(staffUsers[0], taskBody.id, 'feedback', {
+      encReason: fakeCiphertext(),
+    });
+    assert.equal((await postAction(staffUsers[0], taskBody.id, 'feedback', signedBody)).status, 201);
+    const replayResponse = await postAction(staffUsers[0], taskBody.id, 'feedback', signedBody);
+    assert.equal(replayResponse.status, 409);
+    assert.equal(replayResponse.body.error.code, 'SIGNATURE_REUSED');
+    assert.equal(await countFeedbacks(taskBody.id), 1);
+  },
+);
+
+test(
+  'Chữ ký: tài khoản chưa có khóa ký (tạo khóa trước GĐ6) thì 409 SIGNING_KEY_MISSING',
+  { skip },
+  async () => {
+    const { staffUsers, taskBody } = await createAssignedTask();
+    const submitter = staffUsers[0];
+    const signedBody = await signActionBody(submitter, taskBody.id, 'accept', {});
+    // Tài khoản ứng dụng có quyền UPDATE users: giả lập tài khoản cũ bằng cách bỏ khóa ký.
+    await query('UPDATE users SET signing_public_key = NULL WHERE id = ?', [submitter.id]);
+    const response = await postAction(submitter, taskBody.id, 'accept', signedBody);
+    assert.equal(response.status, 409);
+    assert.equal(response.body.error.code, 'SIGNING_KEY_MISSING');
+  },
+);
 
 test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, không gửi nội dung', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask();

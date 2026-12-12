@@ -28,11 +28,17 @@ async function newUser({ role = 'STAFF', setupDone = true } = {}) {
   return u;
 }
 
-/** Cặp khóa như trình duyệt sinh (M06): khóa công khai JWK, khóa bí mật đã bọc. */
+/**
+ * Cặp khóa như trình duyệt sinh (M06): khóa công khai JWK, khóa bí mật đã bọc, và từ A GĐ6 thêm khóa
+ * ký công khai (cặp ECDSA P-256 riêng).
+ */
 function browserKeys() {
   const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { publicKey: signingKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { kty, crv, x, y } = signingKey.export({ format: 'jwk' });
   return {
     publicKey: { ...publicKey.export({ format: 'jwk' }), ext: true, key_ops: [] },
+    signingPublicKey: { kty, crv, x, y },
     encPrivateKey: {
       ct: randomBytes(154).toString('base64'),
       iv: randomBytes(12).toString('base64'),
@@ -90,10 +96,15 @@ test('từ chối khóa sai định dạng; gửi nhầm khóa BÍ MẬT cũng b
     { ...ok, encPrivateKey: { ...ok.encPrivateKey, plain: 'lộ' } },
     { ...ok, extra: 1 },
     { publicKey: ok.publicKey },
+    { publicKey: ok.publicKey, encPrivateKey: ok.encPrivateKey }, // A GĐ6: thiếu khóa ký
+    { ...ok, signingPublicKey: privateKey.export({ format: 'jwk' }) }, // khóa ký BÍ MẬT gửi nhầm
   ];
   for (const body of bad) await putKeys(u, body).expect(400);
   const res = await putKeys(u, { ...ok, publicKey: offCurve }).expect(400);
   assert.equal(res.body.error.code, 'INVALID_PUBLIC_KEY');
+  // Dùng chung một cặp cho mã hóa và ký: từ chối (mỗi việc một khóa riêng).
+  const sameKey = await putKeys(u, { ...ok, signingPublicKey: ok.publicKey }).expect(400);
+  assert.equal(sameKey.body.error.code, 'SAME_KEY');
   await getKeys(u).expect(404); // không lần nào ghi được
 });
 

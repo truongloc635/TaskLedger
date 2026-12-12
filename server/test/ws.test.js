@@ -14,6 +14,7 @@ import { pool, ping, query, withTransaction } from '../src/db/pool.js';
 import { purgeChat } from '../src/ws/chatClosing.js';
 import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
+import { generateSigningKeyPair, signActionBody } from './actionSigning.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -49,10 +50,16 @@ after(async () => {
 
 /** Tài khoản đã thiết lập xong, kèm cookie phiên (như tasks.test.js). */
 async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
-  const user = { id: randomUUID(), username: `m08x_${RUN_ID}${userCounter++}`, role };
+  // A GĐ6: kèm khóa ký để Lãnh đạo ký được hành động Hoàn thành.
+  const user = {
+    id: randomUUID(),
+    username: `m08x_${RUN_ID}${userCounter++}`,
+    role,
+    ...generateSigningKeyPair(),
+  };
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE')",
-    [user.id, user.username, role, clearance],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, signing_public_key) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE', ?)",
+    [user.id, user.username, role, clearance, JSON.stringify(user.signingPublicKey)],
   );
   user.cookie = `tl_at=${(await createSession(user.id)).access}`;
   return user;
@@ -600,11 +607,12 @@ const countTaskMessages = async taskId =>
 
 // POST phải qua lớp chống CSRF (cookie csrf khớp header X-CSRF-Token), như giao diện thật vẫn gửi.
 const TEST_CSRF_TOKEN = 'csrf-cua-test-ws-0123456789abcdefghijklmnopq';
-const completeTask = (leaderUser, taskId) =>
+const completeTask = async (leaderUser, taskId) =>
   request(httpServer)
     .post(`/api/v1/tasks/${taskId}/complete`)
     .set('Cookie', `${leaderUser.cookie}; csrf=${TEST_CSRF_TOKEN}`)
-    .set('X-CSRF-Token', TEST_CSRF_TOKEN);
+    .set('X-CSRF-Token', TEST_CSRF_TOKEN)
+    .send(await signActionBody(leaderUser, taskId, 'complete', {})); // Lãnh đạo ký (A GĐ6)
 
 test(
   'Nghiệm thu 4 và 5: Hoàn thành thì dấu vân tay khớp cách tính độc lập, ghi vào nhật ký, xóa sạch chat và báo chat.purged',
