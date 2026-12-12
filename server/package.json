@@ -8,7 +8,9 @@
     "dev": "node --watch-path=./src --watch-path=../shared/src src/index.js",
     "start": "node src/index.js",
     "test": "node --test --test-concurrency=1",
-    "seed:admin": "node scripts/seed-admin.js"
+    "seed:admin": "node scripts/seed-admin.js",
+    "anchor:export": "node scripts/anchor.js export",
+    "anchor:verify": "node scripts/anchor.js verify"
   },
   "dependencies": {
     "@taskledger/shared": "*",

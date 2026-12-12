@@ -14,7 +14,7 @@
 //   3. ghi dữ liệu riêng của hành động (bài nộp, phản hồi, xóa chat...) do route truyền vào
 //   4. đổi trạng thái theo máy trạng thái chung (shared/taskStateMachine.js)
 //   5. kiểm chữ ký của người làm trên đúng dataHash vừa tính (A GĐ6), rồi ghi nhật ký task_events
-//   6. COMMIT, rồi mới báo realtime
+//   6. COMMIT, rồi mới báo realtime và ký biên nhận cho người làm (A GĐ7)
 import { nextStatusAfter } from '@taskledger/shared';
 import { httpError } from '../auth/index.js';
 import { withTransaction } from '../db/pool.js';
@@ -28,6 +28,7 @@ import {
 } from '../db/tasks.js';
 import { insertTaskEvent } from '../db/taskEvents.js';
 import { assertValidActionSignature } from './actionSignature.js';
+import { issueEventReceipt } from '../audit/receipts.js';
 import { integrations } from '../integrations/index.js';
 import { isAllowedInStatus } from '../policy.js';
 
@@ -59,7 +60,7 @@ export const ZERO_DATA_HASH = '0x' + '0'.repeat(64);
  * @param {Function} [options.saveActionData]  async (connection, lockedTask) => { dataHash, ...thêm }
  *        Ghi dữ liệu riêng của hành động trong CÙNG transaction và trả hash để ghi nhật ký. Không
  *        truyền thì dataHash là 32 byte 0.
- * @returns {Promise<{ status: string, dataHash: string, [key: string]: any }>}
+ * @returns {Promise<{ status: string, dataHash: string, receipt: object, [key: string]: any }>}
  */
 export async function runTaskAction({ user, task, action, signature, saveActionData }) {
   if (!(action in TASK_NOTIFICATIONS)) throw new Error(`Hành động không tồn tại: ${action}`); // lỗi lập trình
@@ -92,8 +93,9 @@ export async function runTaskAction({ user, task, action, signature, saveActionD
       dataHash,
       signature,
     });
+    let insertedEvent;
     try {
-      await insertTaskEvent(connection, {
+      insertedEvent = await insertTaskEvent(connection, {
         taskId: task.id,
         action,
         actorId: user.id,
@@ -108,14 +110,23 @@ export async function runTaskAction({ user, task, action, signature, saveActionD
       throw error;
     }
 
-    return { ...actionData, dataHash, status: nextStatus };
+    return { ...actionData, dataHash, status: nextStatus, insertedEvent };
   });
 
   // Bước 6: báo realtime SAU KHI đã COMMIT. Báo trước mà sau đó rollback thì người dùng thấy
   // "Đã nộp" trong khi database vẫn là trạng thái cũ. Báo lỗi thì chỉ ghi log: trạng thái ĐÃ đổi thật,
   // ném lỗi lúc này sẽ báo "thất bại" sai sự thật cho trình duyệt.
   await notifyParticipantsSafely(task.id, action, result.status);
-  return result;
+
+  // Biên nhận ký SAU khi COMMIT: chỉ xác nhận những gì đã thật sự nằm trong nhật ký.
+  const { insertedEvent, ...actionResult } = result;
+  const receipt = await issueEventReceipt(insertedEvent, {
+    taskId: task.id,
+    action,
+    actorId: user.id,
+    dataHash: result.dataHash,
+  });
+  return { ...actionResult, receipt };
 }
 
 /** Thay đổi trong bảng tasks ứng với từng hành động (cột "Hệ quả" của bảng T2 đến T7). */

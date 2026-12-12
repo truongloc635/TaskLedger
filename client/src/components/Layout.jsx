@@ -11,6 +11,7 @@ const NAV_ITEMS_BY_ROLE = {
     ['/quan-tri/tai-khoan', 'Tài khoản'],
     ['/quan-tri/nhat-ky', 'Nhật ký truy cập'],
     ['/quan-tri/an-ninh', 'Giám sát an ninh'],
+    ['/quan-tri/toan-ven', 'Toàn vẹn nhật ký'], // A GĐ7
     ['/ho-so', 'Hồ sơ'],
   ],
   LEADER: [

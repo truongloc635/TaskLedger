@@ -17,6 +17,7 @@ import { FilePick } from '../components/FilePick.jsx';
 import { CLEARANCE_LABEL } from '../labels.js';
 import { buildCreateTaskBody, computeBodyFormHash, verifyFormHash } from '../tasks/taskCrypto.js';
 import { keyStore, signTaskAction } from '../crypto/index.js';
+import { saveReceipt } from '../tasks/receipts.js';
 import {
   validateAssignForm,
   localInputToSeconds,
@@ -312,6 +313,7 @@ export function AssignTaskPage() {
         });
         const { data: createResponse } = await api.post('/tasks', { ...body, signature });
         createdTaskId = createResponse.id;
+        saveReceipt(user.id, createResponse.receipt); // A GĐ7: cất biên nhận dòng "giao việc"
         if (!(await verifyFormHash(body, attachmentHashes, createResponse))) {
           // Nhiệm vụ ĐÃ được tạo, nhưng hash trong nhật ký không phải hash của form mình gửi: báo to để
           // Lãnh đạo hủy nhiệm vụ và báo Quản trị viên, không âm thầm bỏ qua.

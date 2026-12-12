@@ -8,6 +8,9 @@ node_modules/
 certs/*
 !certs/.gitkeep
 attacks/.env.attack
+# A GĐ7: khóa ký biên nhận của server và các file mốc neo xuất ra (cất ở nơi khác, không để trong repo)
+server/keys/
+anchors/
 
 # Sinh ra khi chạy
 client/dist/

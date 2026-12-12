@@ -37,7 +37,9 @@ Chốt chặn điều hướng (`session.jsx`, `requiredGatePath`): chưa đăng
 ## Những chỗ đáng chú ý
 
 - **Trình duyệt tự tính lại `formHash` ngay sau khi giao**, từ chính form vừa gửi (bản mã, cấp mật, hạn chót, id thành viên, id Người nộp), rồi so với hash server ghi vào nhật ký. Lệch là báo động ngay.
-- **Kiểm toàn vẹn** (nút “Xác minh toàn vẹn”): hash tự tính phải khớp dòng nhật ký `task_events`. Bắt được trường hợp ai đó sửa bản mã trong bảng `tasks` mà không sửa được nhật ký (tài khoản ứng dụng chỉ có INSERT, SELECT). Chưa chặn được người có quyền root MySQL: việc đó để GĐ5 đến GĐ7 (chuỗi hash, chữ ký, mốc neo).
+- **Kiểm toàn vẹn** (nút “Xác minh toàn vẹn”): hash tự tính phải khớp dòng nhật ký `task_events`. Bắt được trường hợp ai đó sửa bản mã trong bảng `tasks` mà không sửa được nhật ký (tài khoản ứng dụng chỉ có INSERT, SELECT).
+- **Kiểm tra toàn vẹn** (tab cùng tên, A GĐ7): với từng dòng nhật ký của nhiệm vụ, trình duyệt tự tính lại hash dòng, kiểm chữ ký của người làm (GĐ6) và so với biên nhận server đã cấp cho mình. Biên nhận cất trong `localStorage` (ngoại lệ duy nhất của nghiệm thu 3: không có gì bí mật) và tải về được dạng JSON. Khóa server được ghi nhớ ở lần đầu; đổi khóa thì báo động.
+- **Toàn vẹn nhật ký** (Quản trị viên, `/quan-tri/toan-ven`): kiểm cả chuỗi hash, tải mốc neo, nạp mốc neo cũ để so.
 - **Bài nộp mã hóa ECIES tới khóa công khai của Lãnh đạo.** Khóa của từng file đính kèm nằm trong bản mã đó, không nằm trong `encMeta` (vốn mã bằng khóa nhiệm vụ mà mọi thành viên đều có). Hộp nộp hiện dấu vân tay khóa của Lãnh đạo để đối chiếu trực tiếp.
 - **Lý do yêu cầu làm lại** chỉ có hash trên server, nên giao diện tự đăng lý do vào chat (mã hóa đầu-cuối) để Người nộp đọc được.
 - **Màn SC15, SC16 dùng API của M09.** Chưa có M09 thì các API đó trả 404 và màn hình báo "cần gói M09".

@@ -71,7 +71,7 @@ export async function insertTaskEvent(connection, { taskId, action, actorId, dat
 export function listTaskEvents(taskId) {
   return query(
     `SELECT task_events.id, task_events.action, task_events.actor_id, users.display_name AS actor_name,
-            task_events.data_hash, task_events.signature, task_events.signed_at,
+            users.signing_public_key AS actor_signing_public_key, task_events.data_hash, task_events.signature, task_events.signed_at,
             task_events.prev_hash, task_events.entry_hash, task_events.created_at
      FROM task_events LEFT JOIN users ON users.id = task_events.actor_id
      WHERE task_events.task_id = ?
@@ -123,4 +123,33 @@ export async function verifyTaskEventLog() {
     })),
     { lastEventId: Number(chainHead.last_event_id), lastEntryHash: chainHead.last_entry_hash },
   );
+}
+
+/**
+ * Đầu chuỗi cùng số dòng, đọc trong một snapshot để hai con số khớp nhau (A GĐ7, dùng cho mốc neo).
+ * @returns {Promise<{ lastEventId: number, lastEntryHash: string, eventCount: number }>}
+ */
+export async function readChainHeadSnapshot() {
+  const connection = await pool.getConnection();
+  try {
+    await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+    const [[chainHead]] = await connection.execute(
+      'SELECT last_event_id, last_entry_hash FROM task_event_chain_head WHERE id = 1',
+    );
+    const [[countRow]] = await connection.execute('SELECT COUNT(*) AS event_count FROM task_events');
+    await connection.query('COMMIT');
+    return {
+      lastEventId: Number(chainHead.last_event_id),
+      lastEntryHash: chainHead.last_entry_hash,
+      eventCount: Number(countRow.event_count),
+    };
+  } finally {
+    connection.release();
+  }
+}
+
+/** entry_hash hiện tại của một dòng nhật ký, hoặc null nếu không còn dòng đó. */
+export async function findTaskEventEntryHash(eventId) {
+  const [eventRow] = await query('SELECT entry_hash FROM task_events WHERE id = ?', [eventId]);
+  return eventRow?.entry_hash ?? null;
 }

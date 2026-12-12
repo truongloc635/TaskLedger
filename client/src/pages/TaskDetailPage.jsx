@@ -43,6 +43,7 @@ import { SubmitModal } from '../components/SubmitModal.jsx';
 import { TaskChat } from '../components/TaskChat.jsx';
 import { sendChatText } from '../tasks/chatCrypto.js';
 import { DataTable } from '../components/DataTable.jsx';
+import { IntegrityTab } from '../components/IntegrityTab.jsx';
 import { useToast } from '../components/Toast.jsx';
 import {
   ACTION_LABEL,
@@ -506,6 +507,7 @@ export function TaskDetailPage() {
     ['content', 'Nội dung'],
     ...(isLeader ? [['submissions', 'Bài nộp']] : []),
     ['history', `Nhật ký${history?.items ? ` (${history.items.length})` : ''}`],
+    ['integrity', 'Kiểm tra toàn vẹn'], // A GĐ7
   ];
 
   return (
@@ -639,6 +641,12 @@ export function TaskDetailPage() {
           {activeTab === 'history' && (
             <div role="tabpanel">
               <HistoryTab history={history} />
+            </div>
+          )}
+
+          {activeTab === 'integrity' && (
+            <div role="tabpanel">
+              <IntegrityTab taskId={task.id} myUserId={user.id} />
             </div>
           )}
         </div>

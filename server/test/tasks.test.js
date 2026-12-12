@@ -2,7 +2,7 @@
 // Tài khoản thử có tiền tố "m05x_" và bị xóa hết sau khi chạy xong.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
+import { randomUUID, randomBytes, generateKeyPairSync, createPublicKey, verify } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
@@ -13,6 +13,9 @@ import {
   computeTaskEventHash,
   GENESIS_PREV_HASH,
   serverMessageSchema,
+  buildEventReceiptStatement,
+  buildChainAnchorStatement,
+  serverKeyIdFor,
 } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
@@ -20,6 +23,7 @@ import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
 import { config } from '../src/config.js';
 import { generateSigningKeyPair, signActionAs, signActionBody, signTaskBody } from './actionSigning.js';
+import { signWithServerKey } from '../src/audit/serverSigningKey.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -1178,6 +1182,150 @@ test(
     assert.equal(response.body.error.code, 'SIGNING_KEY_MISSING');
   },
 );
+
+// ---------- A GĐ7: biên nhận do server ký và mốc neo ----------
+
+/** Kiểm chữ ký server bằng khóa công khai lấy từ GET /server-key, đúng như trình duyệt sẽ làm. */
+async function isSignedByPublishedServerKey(statement, signatureBase64) {
+  const keyResponse = await request(app).get('/api/v1/server-key');
+  return verify(
+    'sha256',
+    Buffer.from(statement, 'utf8'),
+    { key: createPublicKey({ key: keyResponse.body.publicKey, format: 'jwk' }), dsaEncoding: 'ieee-p1363' },
+    Buffer.from(signatureBase64, 'base64'),
+  );
+}
+
+const fetchAnchor = adminUser =>
+  request(app).get('/api/v1/admin/task-events/anchor').set('Cookie', adminUser.cookie);
+const verifyAnchor = (adminUser, anchor) =>
+  request(app).post('/api/v1/admin/task-events/anchor/verify').set('Cookie', adminUser.cookie).send(anchor);
+
+test('Khóa server: công khai không cần đăng nhập, keyId đúng là SHA-256 của khóa', { skip }, async () => {
+  const response = await request(app).get('/api/v1/server-key');
+  assert.equal(response.status, 200);
+  assert.deepEqual(Object.keys(response.body.publicKey).sort(), ['crv', 'kty', 'x', 'y']);
+  assert.equal(response.body.keyId, await serverKeyIdFor(response.body.publicKey));
+});
+
+test(
+  'Biên nhận: giao việc và mọi hành động đều trả biên nhận có chữ ký server, khớp dòng nhật ký',
+  { skip },
+  async () => {
+    const leaderUser = await createLeader();
+    const staffUser = await createTestUser();
+    const taskBody = buildTaskBody({ staffUsers: [staffUser] });
+    const createResponse = await postTask(leaderUser, taskBody);
+    const acceptResponse = await postAction(staffUser, taskBody.id, 'accept');
+    const keyId = (await request(app).get('/api/v1/server-key')).body.keyId;
+
+    for (const [receipt, expected] of [
+      [
+        createResponse.body.receipt,
+        { action: 'create', actorId: leaderUser.id, dataHash: createResponse.body.formHash },
+      ],
+      [acceptResponse.body.receipt, { action: 'accept', actorId: staffUser.id, dataHash: ZERO_HASH }],
+    ]) {
+      assert.equal(receipt.taskId, taskBody.id);
+      assert.equal(receipt.action, expected.action);
+      assert.equal(receipt.actorId, expected.actorId);
+      assert.equal(receipt.dataHash, expected.dataHash);
+      assert.equal(receipt.keyId, keyId);
+      assert.equal(
+        await isSignedByPublishedServerKey(buildEventReceiptStatement(receipt), receipt.signature),
+        true,
+      );
+      const [eventRow] = await query('SELECT entry_hash, created_at FROM task_events WHERE id = ?', [
+        receipt.eventId,
+      ]);
+      assert.equal(receipt.entryHash, eventRow.entry_hash);
+      assert.equal(receipt.createdAt, eventRow.created_at.toISOString());
+    }
+    // Sửa một trường của biên nhận (ví dụ tự nhận là Lãnh đạo đã làm): chữ ký không còn khớp.
+    const forgedReceipt = { ...acceptResponse.body.receipt, actorId: leaderUser.id };
+    assert.equal(
+      await isSignedByPublishedServerKey(buildEventReceiptStatement(forgedReceipt), forgedReceipt.signature),
+      false,
+    );
+  },
+);
+
+test('Biên nhận: hành động bị từ chối thì không có biên nhận', { skip }, async () => {
+  const { staffUsers, taskBody } = await createAssignedTask();
+  const response = await postAction(staffUsers[1], taskBody.id, 'accept'); // không phải Người nộp
+  assert.equal(response.status, 403);
+  assert.equal(response.body.receipt, undefined);
+});
+
+test('Lịch sử trả khóa ký công khai của người làm, để trình duyệt tự kiểm chữ ký', { skip }, async () => {
+  const { leaderUser, taskBody } = await createAssignedTask();
+  const historyResponse = await getHistory(leaderUser, taskBody.id);
+  assert.deepEqual(historyResponse.body.items[0].actorSigningPublicKey, leaderUser.signingPublicKey);
+});
+
+test('Mốc neo: xuất ra đúng đầu chuỗi, có chữ ký server; nạp lại ngay thì khớp', { skip }, async () => {
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+  await createAssignedTask();
+  const anchorResponse = await fetchAnchor(adminUser);
+  assert.equal(anchorResponse.status, 200);
+  const anchor = anchorResponse.body;
+  const [chainHead] = await query('SELECT last_event_id, last_entry_hash FROM task_event_chain_head');
+  assert.equal(anchor.lastEventId, Number(chainHead.last_event_id));
+  assert.equal(anchor.lastEntryHash, chainHead.last_entry_hash);
+  assert.equal(await isSignedByPublishedServerKey(buildChainAnchorStatement(anchor), anchor.signature), true);
+
+  await createAssignedTask(); // chuỗi dài thêm sau mốc neo: mốc neo cũ vẫn phải khớp
+  const verifyResponse = await verifyAnchor(adminUser, anchor);
+  assert.equal(verifyResponse.status, 200);
+  assert.equal(verifyResponse.body.ok, true, verifyResponse.body.message);
+  assert.ok(verifyResponse.body.eventsSinceAnchor >= 1);
+});
+
+test('Mốc neo: file bị sửa, khóa lạ, dòng không còn, hash khác đều bị báo', { skip }, async () => {
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+  await createAssignedTask();
+  const anchor = (await fetchAnchor(adminUser)).body;
+
+  // Sửa hash trong file mà không ký lại được (không có khóa server).
+  const editedFile = { ...anchor, lastEntryHash: '0x' + 'a'.repeat(64) };
+  assert.equal((await verifyAnchor(adminUser, editedFile)).body.reason, 'BAD_SIGNATURE');
+
+  // Ký bằng khóa khác.
+  assert.equal(
+    (await verifyAnchor(adminUser, { ...anchor, keyId: '0x' + 'b'.repeat(64) })).body.reason,
+    'UNKNOWN_KEY',
+  );
+
+  // Hai trường hợp "database đã bị viết lại" sau khi xuất mốc neo. Trigger chặn sửa thật, nên giả lập
+  // ngược lại: một mốc neo THẬT (server ký) ghi hash khác với dòng hiện có, hoặc trỏ tới dòng đã mất.
+  const signAnchor = async anchorFields => ({
+    ...anchorFields,
+    signature: await signWithServerKey(buildChainAnchorStatement(anchorFields)),
+  });
+  const anchorFields = { ...anchor };
+  delete anchorFields.signature; // ký lại từ đầu bằng khóa server
+  const rewrittenResponse = await verifyAnchor(
+    adminUser,
+    await signAnchor({ ...anchorFields, lastEntryHash: '0x' + 'c'.repeat(64) }),
+  );
+  assert.equal(rewrittenResponse.body.ok, false);
+  assert.equal(rewrittenResponse.body.reason, 'ANCHOR_MISMATCH');
+  const missingResponse = await verifyAnchor(
+    adminUser,
+    await signAnchor({ ...anchorFields, lastEventId: anchor.lastEventId + 1_000_000 }),
+  );
+  assert.equal(missingResponse.body.reason, 'ANCHOR_EVENT_MISSING');
+});
+
+test('Mốc neo: chỉ Quản trị viên; file sai định dạng 400', { skip }, async () => {
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+  const leaderUser = await createLeader();
+  assert.equal((await fetchAnchor(leaderUser)).status, 403);
+  assert.equal((await verifyAnchor(leaderUser, {})).status, 403);
+  const anchor = (await fetchAnchor(adminUser)).body;
+  assert.equal((await verifyAnchor(adminUser, { ...anchor, extra: 1 })).status, 400);
+  assert.equal((await verifyAnchor(adminUser, { ...anchor, signature: 'abc' })).status, 400);
+});
 
 test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, không gửi nội dung', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask();

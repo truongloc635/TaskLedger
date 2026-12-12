@@ -41,7 +41,7 @@ taskActionsRouter.post(
     const task = await loadTaskForAction(req.user, req.params.id, 'accept');
     const { signature } = signedOnlySchema.parse(req.body);
     const result = await runTaskAction({ user: req.user, task, action: 'accept', signature });
-    res.json({ status: result.status });
+    res.json({ status: result.status, receipt: result.receipt });
   }),
 );
 
@@ -74,9 +74,12 @@ taskActionsRouter.post(
       },
     });
 
-    res
-      .status(201)
-      .json({ feedbackId: result.feedbackId, reasonHash: result.dataHash, status: result.status });
+    res.status(201).json({
+      feedbackId: result.feedbackId,
+      reasonHash: result.dataHash,
+      status: result.status,
+      receipt: result.receipt,
+    });
   }),
 );
 
@@ -141,6 +144,7 @@ taskActionsRouter.post(
       version: result.version,
       submissionHash: result.dataHash,
       status: result.status,
+      receipt: result.receipt,
     });
   }),
 );
@@ -163,7 +167,7 @@ taskActionsRouter.post(
       signature,
       saveActionData: async () => ({ dataHash: reasonHash }),
     });
-    res.json({ reasonHash, status: result.status });
+    res.json({ reasonHash, status: result.status, receipt: result.receipt });
   }),
 );
 
@@ -200,7 +204,7 @@ function closeTaskRoute(action) {
       integrations.unlockChat(task.id);
       throw error;
     }
-    res.json({ status: result.status, chatDigest, chatCount });
+    res.json({ status: result.status, chatDigest, chatCount, receipt: result.receipt });
   });
 }
 
@@ -227,6 +231,8 @@ taskActionsRouter.get(
         // GĐ6: chữ ký của người làm (null với dòng ghi trước GĐ6). Trả ra để bất kỳ ai cũng tự kiểm được.
         signature: eventRow.signature,
         signedAt: eventRow.signed_at,
+        // GĐ7: khóa ký công khai của người làm, để tab "Kiểm tra toàn vẹn" tự kiểm chữ ký trên trình duyệt.
+        actorSigningPublicKey: eventRow.actor_signing_public_key,
         // GĐ5: hai mắt xích của chuỗi hash. Trả cho trình duyệt để người dùng có thể giữ lại entryHash
         // làm bằng chứng (GĐ7 biên nhận dựa trên đúng con số này).
         prevHash: eventRow.prev_hash,

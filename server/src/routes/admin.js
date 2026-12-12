@@ -7,6 +7,8 @@
 //   POST  /users/:id/reset-password    mật khẩu tạm mới; không đụng tới 2FA và khóa mã hóa
 //   GET   /access-logs                 lọc userId, event, from, to; 50 dòng mỗi trang
 //   GET   /task-events/verify          kiểm toàn bộ chuỗi hash của nhật ký nhiệm vụ (A GĐ5)
+//   GET   /task-events/anchor          xuất mốc neo của đầu chuỗi, có chữ ký server (A GĐ7)
+//   POST  /task-events/anchor/verify   nạp lại một mốc neo cũ để so với dữ liệu hiện tại (A GĐ7)
 //
 // Mọi thay đổi ghi nhật ký (ADMIN_USER_CHANGED, ADMIN_UNLOCK). Cột target chỉ chứa
 // "<id người bị sửa>:<các thao tác>", không chứa mật khẩu tạm.
@@ -35,6 +37,7 @@ import {
 } from '../db/users.js';
 import { LOG_PAGE_SIZE, listAccessLogs } from '../db/accessLogs.js';
 import { verifyTaskEventLog } from '../db/taskEvents.js';
+import { chainAnchorSchema, createChainAnchor, verifyChainAnchor } from '../audit/anchors.js';
 import { integrations } from '../integrations/index.js';
 
 export const adminRouter = Router();
@@ -199,5 +202,25 @@ adminRouter.get(
   '/task-events/verify',
   asyncHandler(async (req, res) => {
     res.json(await verifyTaskEventLog());
+  }),
+);
+
+// ---------- Mốc neo của chuỗi nhật ký (A GĐ7) ----------
+//
+// Xuất: Quản trị viên tải file về rồi cất NGOÀI máy chủ. Cũng như phép kiểm chuỗi, mốc neo chỉ có số
+// dòng và hash, không có nội dung nhiệm vụ nào.
+adminRouter.get(
+  '/task-events/anchor',
+  asyncHandler(async (req, res) => {
+    res.json(await createChainAnchor());
+  }),
+);
+
+// Kiểm: trả 200 kể cả khi không khớp (phép kiểm đã chạy xong, kết quả là ok: false). File sai định
+// dạng thì 400 như mọi body sai khác.
+adminRouter.post(
+  '/task-events/anchor/verify',
+  asyncHandler(async (req, res) => {
+    res.json(await verifyChainAnchor(chainAnchorSchema.parse(req.body)));
   }),
 );

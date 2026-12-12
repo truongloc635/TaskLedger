@@ -24,7 +24,7 @@ export {
 } from './ecies.js';
 
 // Ký hành động trên nhiệm vụ bằng khóa ký ECDSA P-256 (A GĐ6)
-export { signTaskAction } from './signing.js';
+export { signTaskAction, verifyEcdsaSignature } from './signing.js';
 
 // Văn bản, AAD chat, nonce (R05, R06)
 export { encryptText, decryptText, chatAad, newNonce } from './symmetric.js';

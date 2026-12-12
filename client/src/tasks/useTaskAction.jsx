@@ -4,7 +4,8 @@
 // chờ đào block, báo server xác nhận. Bản tập trung chỉ còn MỘT lời gọi API: server kiểm quyền, đổi
 // trạng thái và ghi nhật ký ngay trong một transaction. Hook này chỉ lo phần "giao diện" chung:
 //   - khóa nút trong lúc chờ (isActionRunning), để bấm hai lần không gửi hai yêu cầu;
-//   - thành công thì báo một câu (toast); lỗi thì báo đúng câu tiếng Việt server trả về.
+//   - thành công thì báo một câu (toast); lỗi thì báo đúng câu tiếng Việt server trả về;
+//   - thành công thì CẤT biên nhận server trả kèm (A GĐ7), để tab "Kiểm tra toàn vẹn" so về sau.
 //
 // Cách dùng:
 //   const { runTaskAction, isActionRunning } = useTaskAction();
@@ -13,12 +14,15 @@
 import { useCallback, useState } from 'react';
 import { apiErrorMessage } from '../api/client.js';
 import { useToast } from '../components/Toast.jsx';
+import { useSession } from '../session.jsx';
+import { saveReceipt } from './receipts.js';
 
 /** Lỗi do chính giao diện ném ra (chưa gọi server), ví dụ thiếu khóa công khai của Lãnh đạo. */
 export class TaskActionError extends Error {}
 
 export function useTaskAction() {
   const showToast = useToast();
+  const myUserId = useSession()?.user?.id; // null khi dùng ngoài SessionProvider (test form)
   const [isActionRunning, setIsActionRunning] = useState(false);
 
   const runTaskAction = useCallback(
@@ -26,6 +30,8 @@ export function useTaskAction() {
       setIsActionRunning(true);
       try {
         const result = await perform();
+        // Mọi API hành động trả { ..., receipt }; perform trả nguyên phản hồi axios nên lấy ở data.
+        if (myUserId && result?.data?.receipt) saveReceipt(myUserId, result.data.receipt);
         if (successMessage) showToast(successMessage);
         return result ?? true; // perform không trả gì thì vẫn coi là thành công
       } catch (error) {
@@ -36,7 +42,7 @@ export function useTaskAction() {
         setIsActionRunning(false);
       }
     },
-    [showToast],
+    [showToast, myUserId],
   );
 
   return { runTaskAction, isActionRunning };

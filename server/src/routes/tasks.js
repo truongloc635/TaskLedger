@@ -46,6 +46,7 @@ import { taskActionsRouter } from './taskActions.js';
 import { notifyParticipantsSafely } from '../tasks/runTaskAction.js';
 import { assertValidActionSignature } from '../tasks/actionSignature.js';
 import { createTaskSchema, listTasksQuerySchema, MIN_DEADLINE_AHEAD_SECONDS } from '../tasks/schemas.js';
+import { issueEventReceipt } from '../audit/receipts.js';
 
 export const tasksRouter = Router();
 
@@ -156,6 +157,7 @@ tasksRouter.post(
     // nhất vẫn còn đó: một nhiệm vụ "mồ côi" không có thành viên. Có transaction thì hoặc TẤT CẢ
     // được ghi, hoặc KHÔNG GÌ được ghi (rollback), không có trạng thái nửa vời.
     let formHash;
+    let createEvent; // dòng nhật ký 'create' vừa ghi, để ký biên nhận sau khi COMMIT (A GĐ7)
     try {
       formHash = await withTransaction(async connection => {
         // 4a. Khóa và kiểm tra file đính kèm: phải của chính Lãnh đạo và chưa thuộc nhiệm vụ nào.
@@ -221,7 +223,7 @@ tasksRouter.post(
 
         // 4e. Dòng nhật ký đầu tiên của nhiệm vụ (T1), kèm formHash và chữ ký của Lãnh đạo: sau này ai
         // nghi form giao bị sửa trong database thì tính lại hash và so với dòng này.
-        await insertTaskEvent(connection, {
+        createEvent = await insertTaskEvent(connection, {
           taskId: taskInput.id,
           action: 'create',
           actorId: leader.id,
@@ -242,7 +244,13 @@ tasksRouter.post(
 
     // Bước 5: báo các thành viên có việc mới (SAU khi đã COMMIT), rồi trả kết quả.
     await notifyParticipantsSafely(taskInput.id, 'create', INITIAL_TASK_STATUS);
-    res.status(201).json({ id: taskInput.id, status: INITIAL_TASK_STATUS, formHash });
+    const receipt = await issueEventReceipt(createEvent, {
+      taskId: taskInput.id,
+      action: 'create',
+      actorId: leader.id,
+      dataHash: formHash,
+    });
+    res.status(201).json({ id: taskInput.id, status: INITIAL_TASK_STATUS, formHash, receipt });
   }),
 );
 

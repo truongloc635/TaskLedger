@@ -33,6 +33,13 @@ export const config = Object.freeze({
   allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()),
   demoMode: process.env.DEMO_MODE === 'true',
   uploadDir: path.resolve(ROOT, process.env.UPLOAD_DIR || 'server/uploads'),
+  // A GĐ7: khóa ký biên nhận và mốc neo của server. Chưa có file thì server tự sinh ở lần chạy đầu.
+  serverSigningKeyFile: path.resolve(
+    ROOT,
+    process.env.SERVER_SIGNING_KEY_FILE || 'server/keys/server-signing-key.pem',
+  ),
+  // Thư mục mặc định của lệnh xuất mốc neo (npm run anchor:export -w server).
+  anchorDir: path.resolve(ROOT, process.env.ANCHOR_DIR || 'anchors'),
   jwtSecret: process.env.JWT_SECRET,
   totpEncKey: Buffer.from(process.env.TOTP_ENC_KEY, 'hex'),
   mysql: {
