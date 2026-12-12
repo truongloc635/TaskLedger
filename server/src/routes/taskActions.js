@@ -217,6 +217,10 @@ taskActionsRouter.get(
         actorId: eventRow.actor_id,
         actorName: eventRow.actor_name, // null nếu tài khoản đã bị xóa
         dataHash: eventRow.data_hash,
+        // GĐ5: hai mắt xích của chuỗi hash. Trả cho trình duyệt để người dùng có thể giữ lại entryHash
+        // làm bằng chứng (GĐ7 biên nhận dựa trên đúng con số này).
+        prevHash: eventRow.prev_hash,
+        entryHash: eventRow.entry_hash,
         at: eventRow.created_at,
       })),
     });

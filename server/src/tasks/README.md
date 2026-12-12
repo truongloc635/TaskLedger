@@ -14,6 +14,9 @@ Gói M05: API nghiệp vụ nhiệm vụ, **bản tập trung** (không blockcha
 - **Nhật ký `task_events` thay cho blockchain.**
   - Mỗi dòng có: nhiệm vụ, hành động, người làm (lấy từ phiên), hash dữ liệu, thời điểm.
   - Tài khoản ứng dụng chỉ có quyền `INSERT`, `SELECT` trên bảng này, nên không sửa hay xóa được dòng cũ.
+  - Trigger (`01_schema.sql`) từ chối mọi `UPDATE`, `DELETE`, kể cả của root.
+  - **Chuỗi hash (GĐ5, `shared/src/auditChain.js`)**: `prev_hash` = `entry_hash` của dòng ngay trước, `entry_hash` = SHA-256 nội dung dòng kèm `prev_hash`. Sửa, xóa hay chèn một dòng là đứt chuỗi. Bảng `task_event_chain_head` giữ dòng cuối, vừa để khóa xếp hàng khi ghi (không rẽ nhánh), vừa để phát hiện xóa các dòng cuối.
+  - Giới hạn: người có root vẫn có thể tính lại cả chuỗi từ chỗ sửa trở đi. GĐ7 chặn bằng cách đem hash đầu chuỗi ra ngoài (biên nhận, mốc neo).
 
 ## Bảng chuyển trạng thái
 
@@ -42,7 +45,8 @@ Gói M05: API nghiệp vụ nhiệm vụ, **bản tập trung** (không blockcha
 | POST   | `/tasks/:id/rework`          | Lãnh đạo             | T5, trả `{ reasonHash, status }`                                           |
 | POST   | `/tasks/:id/complete`        | Lãnh đạo             | T6: khóa chat, tính dấu vân tay, xóa chat, đóng nhiệm vụ                   |
 | POST   | `/tasks/:id/cancel`          | Lãnh đạo             | T7: như T6 nhưng sang CANCELLED                                            |
-| GET    | `/tasks/:id/history`         | Ai xem được nhiệm vụ | Nhật ký `task_events`, kèm tên người làm                                   |
+| GET    | `/tasks/:id/history`         | Ai xem được nhiệm vụ | Nhật ký `task_events`, kèm tên người làm, `prevHash`, `entryHash`          |
+| GET    | `/admin/task-events/verify`  | Quản trị viên        | Kiểm cả chuỗi hash: `{ ok, checkedCount, headHash, brokenAt? }`            |
 | GET    | `/archive?status=&month=`    | Lãnh đạo             | Nhiệm vụ đã kết thúc của mình                                              |
 | POST   | `/attachments`               | Lãnh đạo, Nhân viên  | Multipart `file`, `purpose`, `encMeta`; trả `id`, `sha256`                 |
 | GET    | `/attachments/:id`           | Theo form chứa file  | Bản mã dạng `application/octet-stream`, tải xuống                          |

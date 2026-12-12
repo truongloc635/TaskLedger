@@ -1,6 +1,6 @@
 -- =====================================================================
 -- TaskLedger · Hệ thống Quản lý Nhiệm vụ Bí mật (bản tập trung)
--- 01_schema.sql · Tạo database và 13 bảng · MySQL 8.0 trở lên
+-- 01_schema.sql · Tạo database và 14 bảng · MySQL 8.0 trở lên
 --
 -- Chạy tay:   mysql -u root -p < 01_schema.sql
 -- Docker:     tự chạy khi container MySQL khởi động lần đầu (volume trống)
@@ -175,6 +175,10 @@ CREATE TABLE IF NOT EXISTS messages (
 --    transaction với việc đổi trạng thái: có trạng thái mới thì chắc chắn có dòng nhật ký.
 --    Không đặt khóa ngoại tới tasks: nhật ký phải còn nguyên kể cả khi dòng nhiệm vụ bị xóa
 --    (giống access_logs), và ON DELETE CASCADE sẽ xóa luôn nhật ký mà không qua quyền nào.
+--
+--    GĐ5: CHUỖI HASH (shared/src/auditChain.js). prev_hash = entry_hash của dòng ngay trước,
+--    entry_hash = SHA-256 của nội dung dòng kèm prev_hash. Sửa hay xóa một dòng là đứt chuỗi.
+--    created_at do server tự đặt (không dùng DEFAULT) vì nó nằm trong entry_hash.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS task_events (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -182,10 +186,42 @@ CREATE TABLE IF NOT EXISTS task_events (
   action      ENUM('create','accept','feedback','submit','rework','complete','cancel') NOT NULL,
   actor_id    CHAR(36)     NOT NULL COMMENT 'Người làm, lấy từ phiên đăng nhập',
   data_hash   CHAR(66)     NOT NULL COMMENT 'formHash, submissionHash, reasonHash, chatDigest hoặc 32 byte 0',
-  created_at  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  prev_hash   CHAR(66)     NOT NULL COMMENT 'entry_hash của dòng ngay trước (dòng đầu: 32 byte 0)',
+  entry_hash  CHAR(66)     NOT NULL COMMENT 'SHA-256 nội dung dòng này kèm prev_hash',
+  created_at  DATETIME(3)  NOT NULL,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_task_events_prev (prev_hash) COMMENT 'Mỗi mắt xích chỉ có MỘT dòng nối tiếp: chặn rẽ nhánh',
   KEY idx_task_events_task (task_id, id)
 ) ENGINE=InnoDB;
+
+-- Lớp chặn thứ hai, chặn được cả root: trigger từ chối mọi UPDATE, DELETE trên nhật ký.
+-- Vì sao cần dù tài khoản ứng dụng đã không có quyền UPDATE/DELETE: quyền chỉ chặn tài khoản ứng
+-- dụng, còn trigger chặn MỌI tài khoản. Root muốn sửa phải DROP TRIGGER trước, một thao tác lộ liễu
+-- (nằm trong binlog), và dù vậy chuỗi hash vẫn tố cáo dòng bị sửa.
+-- (TRUNCATE không chạy trigger, nhưng cần quyền DROP mà tài khoản ứng dụng không có.)
+CREATE TRIGGER task_events_no_update BEFORE UPDATE ON task_events FOR EACH ROW
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'task_events chỉ được ghi thêm, không được sửa';
+CREATE TRIGGER task_events_no_delete BEFORE DELETE ON task_events FOR EACH ROW
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'task_events chỉ được ghi thêm, không được xóa';
+
+-- Đầu chuỗi: đúng MỘT dòng, giữ id và entry_hash của dòng nhật ký mới nhất.
+-- Vì sao cần bảng riêng thay vì đọc "dòng có id lớn nhất":
+--   1. KHÓA để xếp hàng: hai hành động cùng lúc mà cùng đọc một dòng cuối thì sẽ ghi hai dòng có cùng
+--      prev_hash (chuỗi rẽ nhánh). Mọi lần ghi nhật ký đều SELECT ... FOR UPDATE dòng này trước, nên
+--      lần ghi sau phải chờ lần trước COMMIT xong.
+--   2. Phát hiện xóa các dòng CUỐI: xóa dòng cuối thì không còn dòng sau để báo đứt; so với đầu
+--      chuỗi thì thấy ngay bảng ngắn hơn.
+CREATE TABLE IF NOT EXISTS task_event_chain_head (
+  id               TINYINT UNSIGNED NOT NULL,
+  last_event_id    BIGINT UNSIGNED  NOT NULL,
+  last_entry_hash  CHAR(66)         NOT NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT chk_chain_head_single CHECK (id = 1)
+) ENGINE=InnoDB;
+INSERT INTO task_event_chain_head (id, last_event_id, last_entry_hash)
+VALUES (1, 0, CONCAT('0x', REPEAT('0', 64)));
+CREATE TRIGGER task_event_chain_head_no_delete BEFORE DELETE ON task_event_chain_head FOR EACH ROW
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Không được xóa đầu chuỗi nhật ký';
 
 -- ---------------------------------------------------------------------
 -- 9. access_logs: nhật ký truy cập. Ứng dụng chỉ được INSERT và SELECT (xem 02_app_user.sql)

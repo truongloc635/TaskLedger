@@ -27,6 +27,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON taskledger.ip_bans         TO 'taskledge
 -- Bảng chỉ ghi thêm (append-only): không có UPDATE, DELETE
 GRANT SELECT, INSERT ON taskledger.access_logs     TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT ON taskledger.task_events     TO 'taskledger_app'@'%';
+-- Đầu chuỗi: cần UPDATE để dời đầu chuỗi sau mỗi lần ghi (và để SELECT ... FOR UPDATE được). Sửa bậy
+-- bảng này không xóa được nhật ký, chỉ làm phép kiểm chuỗi báo lỗi, nên không mở thêm lỗ hổng.
+GRANT SELECT, UPDATE ON taskledger.task_event_chain_head TO 'taskledger_app'@'%';
 GRANT SELECT, INSERT ON taskledger.security_events TO 'taskledger_app'@'%';
 
 FLUSH PRIVILEGES;

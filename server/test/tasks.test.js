@@ -10,6 +10,8 @@ import {
   computeFormHash,
   computeReasonHash,
   computeSubmissionHash,
+  computeTaskEventHash,
+  GENESIS_PREV_HASH,
   serverMessageSchema,
 } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
@@ -923,6 +925,118 @@ test(
     assert.equal((await findTaskEvents(taskBody.id)).length, 1);
   },
 );
+
+// ---------- A GĐ5: chuỗi hash của nhật ký ----------
+
+/** Dòng nhật ký ngay trước một id trong bảng CHUNG (có thể thuộc nhiệm vụ khác). */
+async function findPreviousEventRow(eventId) {
+  const [previousRow] = await query(
+    'SELECT entry_hash FROM task_events WHERE id < ? ORDER BY id DESC LIMIT 1',
+    [eventId],
+  );
+  return previousRow ?? null;
+}
+
+test(
+  'Chuỗi hash: mỗi dòng móc vào dòng ngay trước, entry_hash tính lại đúng, lịch sử trả về cả hai hash',
+  { skip },
+  async () => {
+    const { leaderUser, staffUsers, taskBody } = await createAssignedTask();
+    await postAction(staffUsers[0], taskBody.id, 'accept');
+    await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() });
+
+    const eventRows = await query(
+      `SELECT id, task_id, action, actor_id, data_hash, prev_hash, entry_hash, created_at
+       FROM task_events WHERE task_id = ? ORDER BY id`,
+      [taskBody.id],
+    );
+    assert.deepEqual(
+      eventRows.map(eventRow => eventRow.action),
+      ['create', 'accept', 'submit'],
+    );
+    for (const eventRow of eventRows) {
+      // prev_hash phải đúng entry_hash của dòng liền trước trong bảng chung (hoặc 0 nếu là dòng đầu).
+      const previousRow = await findPreviousEventRow(eventRow.id);
+      assert.equal(eventRow.prev_hash, previousRow?.entry_hash ?? GENESIS_PREV_HASH);
+      // Đọc ra từ MySQL rồi tính lại vẫn đúng từng bit: created_at giữ đủ mili giây.
+      const recomputedHash = await computeTaskEventHash({
+        prevHash: eventRow.prev_hash,
+        taskId: eventRow.task_id,
+        action: eventRow.action,
+        actorId: eventRow.actor_id,
+        dataHash: eventRow.data_hash,
+        createdAt: eventRow.created_at,
+      });
+      assert.equal(recomputedHash, eventRow.entry_hash);
+    }
+
+    const historyResponse = await request(app)
+      .get(`/api/v1/tasks/${taskBody.id}/history`)
+      .set('Cookie', leaderUser.cookie);
+    assert.equal(historyResponse.status, 200);
+    assert.deepEqual(
+      historyResponse.body.items.map(item => item.entryHash),
+      eventRows.map(eventRow => eventRow.entry_hash),
+    );
+    assert.equal(historyResponse.body.items[1].prevHash, eventRows[1].prev_hash);
+  },
+);
+
+test(
+  'Chuỗi hash: nhiều nhiệm vụ giao CÙNG LÚC vẫn ra một chuỗi thẳng, không rẽ nhánh; Quản trị viên kiểm thấy ok',
+  { skip },
+  async () => {
+    const adminUser = await createTestUser({ role: 'ADMIN', clearance: null });
+    // 6 Lãnh đạo giao việc cùng một lúc: khóa đầu chuỗi buộc họ xếp hàng ghi nhật ký.
+    const setups = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const leaderUser = await createLeader();
+        const staffUsers = [await createTestUser({ clearance: 2 })];
+        return { leaderUser, taskBody: buildTaskBody({ staffUsers, classification: 2 }) };
+      }),
+    );
+    const responses = await Promise.all(
+      setups.map(({ leaderUser, taskBody }) => postTask(leaderUser, taskBody)),
+    );
+    assert.deepEqual(
+      responses.map(response => response.status),
+      Array(6).fill(201),
+    );
+
+    const verifyResponse = await request(app)
+      .get('/api/v1/admin/task-events/verify')
+      .set('Cookie', adminUser.cookie);
+    assert.equal(verifyResponse.status, 200);
+    assert.equal(verifyResponse.body.ok, true, JSON.stringify(verifyResponse.body.brokenAt));
+    assert.ok(verifyResponse.body.checkedCount >= 6);
+
+    // Đầu chuỗi trỏ đúng vào dòng cuối của bảng.
+    const [chainHead] = await query('SELECT last_event_id, last_entry_hash FROM task_event_chain_head');
+    const [lastRow] = await query('SELECT id, entry_hash FROM task_events ORDER BY id DESC LIMIT 1');
+    assert.equal(Number(chainHead.last_event_id), Number(lastRow.id));
+    assert.equal(chainHead.last_entry_hash, lastRow.entry_hash);
+  },
+);
+
+test('Kiểm chuỗi hash: chỉ Quản trị viên (Lãnh đạo, Nhân viên 403)', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser({ clearance: 1 });
+  for (const user of [leaderUser, staffUser]) {
+    const response = await request(app).get('/api/v1/admin/task-events/verify').set('Cookie', user.cookie);
+    assert.equal(response.status, 403);
+  }
+});
+
+test('Đầu chuỗi: tài khoản ứng dụng không xóa được, không chèn thêm được', { skip }, async () => {
+  await assert.rejects(
+    query('DELETE FROM task_event_chain_head'),
+    error => error.code === 'ER_TABLEACCESS_DENIED_ERROR',
+  );
+  await assert.rejects(
+    query('INSERT INTO task_event_chain_head VALUES (2, 0, ?)', [ZERO_HASH]),
+    error => error.code === 'ER_TABLEACCESS_DENIED_ERROR',
+  );
+});
 
 test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, không gửi nội dung', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask();

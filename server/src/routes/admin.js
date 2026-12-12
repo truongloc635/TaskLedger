@@ -6,6 +6,7 @@
 //   POST  /users/:id/unlock            mở khóa, đưa các bộ đếm về 0
 //   POST  /users/:id/reset-password    mật khẩu tạm mới; không đụng tới 2FA và khóa mã hóa
 //   GET   /access-logs                 lọc userId, event, from, to; 50 dòng mỗi trang
+//   GET   /task-events/verify          kiểm toàn bộ chuỗi hash của nhật ký nhiệm vụ (A GĐ5)
 //
 // Mọi thay đổi ghi nhật ký (ADMIN_USER_CHANGED, ADMIN_UNLOCK). Cột target chỉ chứa
 // "<id người bị sửa>:<các thao tác>", không chứa mật khẩu tạm.
@@ -33,6 +34,7 @@ import {
   toAdminUser,
 } from '../db/users.js';
 import { LOG_PAGE_SIZE, listAccessLogs } from '../db/accessLogs.js';
+import { verifyTaskEventLog } from '../db/taskEvents.js';
 import { integrations } from '../integrations/index.js';
 
 export const adminRouter = Router();
@@ -182,5 +184,20 @@ adminRouter.get(
     const filter = accessLogsQuery.parse(req.query);
     const { items, total } = await listAccessLogs(filter);
     res.json({ items, total, page: filter.page, pageSize: LOG_PAGE_SIZE });
+  }),
+);
+
+// ---------- Kiểm chuỗi hash của nhật ký nhiệm vụ (A GĐ5) ----------
+//
+// Vì sao giao cho Quản trị viên: đây là việc giám sát hệ thống, không phải nghiệp vụ. Kết quả chỉ có
+// số dòng, hash và id dòng bị đứt; không có nội dung hay tên nhiệm vụ nào, nên không trái R-ACL-06
+// (Quản trị viên không được xem nhiệm vụ).
+//
+// Trả 200 kể cả khi chuỗi đứt: phép kiểm đã CHẠY XONG, kết quả là "đứt" (ok: false). Mã lỗi HTTP
+// dành cho trường hợp không kiểm được (database tắt...).
+adminRouter.get(
+  '/task-events/verify',
+  asyncHandler(async (req, res) => {
+    res.json(await verifyTaskEventLog());
   }),
 );
