@@ -35,17 +35,7 @@ export const changePasswordSchema = z
 
 // ---------- Khóa mã hóa của người dùng (M02-R10, mục 9 tài liệu thiết kế) ----------
 
-const b64 = z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Phải là chuỗi base64');
 const b64url = z.string().regex(/^[A-Za-z0-9_-]+$/, 'Phải là chuỗi base64url');
-/** Chuỗi base64 giải mã ra đúng (hoặc trong khoảng) số byte cho trước. */
-const b64Bytes = (min, max = min) =>
-  b64.refine(
-    s => {
-      const n = Buffer.from(s, 'base64').length;
-      return n >= min && n <= max;
-    },
-    `Phải dài ${min === max ? min : `${min}-${max}`} byte`,
-  );
 
 // Khóa công khai ECDH P-256 dạng JWK, đúng như Web Crypto exportKey('jwk') trả về.
 // .strict() đồng thời chặn gửi nhầm khóa BÍ MẬT (JWK của khóa bí mật có thêm trường "d").
@@ -60,23 +50,14 @@ export const publicKeySchema = z
   })
   .strict();
 
-// Khóa bí mật đã bọc bằng mật khẩu khóa: AES-256-GCM, khóa lấy từ PBKDF2-SHA256(salt 16 byte,
-// 310000 vòng). Server chỉ lưu và trả lại, không bao giờ mở được.
-export const encPrivateKeySchema = z
-  .object({
-    ct: b64Bytes(32, 512), // JWK/PKCS8 của khóa P-256 đã mã hóa, kèm tag 16 byte
-    iv: b64Bytes(12),
-    salt: b64Bytes(16),
-    iterations: z.number().int().min(310_000).max(5_000_000),
-  })
-  .strict();
-
 // A GĐ6: thêm signingPublicKey, khóa ký CÔNG KHAI ECDSA P-256. Cùng dạng JWK với khóa ECDH (kty EC,
-// crv P-256, x, y), nên dùng lại publicKeySchema. Khóa ký bí mật nằm trong encPrivateKey.
+// crv P-256, x, y), nên dùng lại publicKeySchema.
+// A GĐ9: bỏ encPrivateKey. Server chỉ nhận hai khóa CÔNG KHAI; bản bọc khóa bí mật nằm lại trong
+// trình duyệt đã tạo khóa (client/src/crypto/deviceKeys.js). strict(): trình duyệt cũ còn gửi kèm
+// encPrivateKey thì bị 400, server không lỡ tay nhận giữ khóa bí mật của ai.
 export const putKeysSchema = z
   .object({
     publicKey: publicKeySchema,
-    encPrivateKey: encPrivateKeySchema,
     signingPublicKey: publicKeySchema,
   })
   .strict();

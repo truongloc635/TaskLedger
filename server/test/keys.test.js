@@ -29,8 +29,8 @@ async function newUser({ role = 'STAFF', setupDone = true } = {}) {
 }
 
 /**
- * Cặp khóa như trình duyệt sinh (M06): khóa công khai JWK, khóa bí mật đã bọc, và từ A GĐ6 thêm khóa
- * ký công khai (cặp ECDSA P-256 riêng).
+ * Khóa như trình duyệt gửi lên: khóa công khai JWK và từ A GĐ6 thêm khóa ký công khai (cặp ECDSA
+ * P-256 riêng). A GĐ9: không còn khóa bí mật đã bọc, nó nằm lại trên thiết bị.
  */
 function browserKeys() {
   const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -39,14 +39,16 @@ function browserKeys() {
   return {
     publicKey: { ...publicKey.export({ format: 'jwk' }), ext: true, key_ops: [] },
     signingPublicKey: { kty, crv, x, y },
-    encPrivateKey: {
-      ct: randomBytes(154).toString('base64'),
-      iv: randomBytes(12).toString('base64'),
-      salt: randomBytes(16).toString('base64'),
-      iterations: 310_000,
-    },
   };
 }
+
+/** Bản bọc khóa bí mật đúng định dạng của trình duyệt (dùng để thử server có từ chối nhận không). */
+const wrappedPrivateKey = () => ({
+  ct: randomBytes(154).toString('base64'),
+  iv: randomBytes(12).toString('base64'),
+  salt: randomBytes(16).toString('base64'),
+  iterations: 310_000,
+});
 const putKeys = (u, body) => request(app).put('/api/v1/me/keys').set('Cookie', u.cookie).send(body);
 const getKeys = u => request(app).get('/api/v1/me/keys').set('Cookie', u.cookie);
 
@@ -90,13 +92,8 @@ test('từ chối khóa sai định dạng; gửi nhầm khóa BÍ MẬT cũng b
     { ...ok, publicKey: privateKey.export({ format: 'jwk' }) }, // có trường d
     { ...ok, publicKey: p384 },
     { ...ok, publicKey: { ...ok.publicKey, kty: 'RSA' } },
-    { ...ok, encPrivateKey: { ...ok.encPrivateKey, iterations: 1000 } },
-    { ...ok, encPrivateKey: { ...ok.encPrivateKey, iv: randomBytes(16).toString('base64') } },
-    { ...ok, encPrivateKey: { ...ok.encPrivateKey, salt: 'khong phai base64!' } },
-    { ...ok, encPrivateKey: { ...ok.encPrivateKey, plain: 'lộ' } },
     { ...ok, extra: 1 },
-    { publicKey: ok.publicKey },
-    { publicKey: ok.publicKey, encPrivateKey: ok.encPrivateKey }, // A GĐ6: thiếu khóa ký
+    { publicKey: ok.publicKey }, // A GĐ6: thiếu khóa ký
     { ...ok, signingPublicKey: privateKey.export({ format: 'jwk' }) }, // khóa ký BÍ MẬT gửi nhầm
   ];
   for (const body of bad) await putKeys(u, body).expect(400);
@@ -123,4 +120,20 @@ test('chưa xong thiết lập: 403 SETUP_REQUIRED; chưa đăng nhập: 401', {
 test('Lãnh đạo cũng đặt được khóa', { skip }, async () => {
   const leader = await newUser({ role: 'LEADER' });
   await putKeys(leader, browserKeys()).expect(201);
+});
+
+test('A GĐ9: server không nhận giữ khóa bí mật đã bọc, GET không trả khóa bí mật', { skip }, async () => {
+  const u = await newUser();
+  const keys = browserKeys();
+  // Trình duyệt cũ (trước GĐ9) gửi kèm bản bọc: từ chối cả yêu cầu, không ghi gì.
+  await putKeys(u, { ...keys, encPrivateKey: wrappedPrivateKey() }).expect(400);
+  await getKeys(u).expect(404);
+  await putKeys(u, keys).expect(201);
+  const body = (await getKeys(u).expect(200)).body;
+  assert.deepEqual(Object.keys(body).sort(), ['publicKey', 'signingPublicKey']);
+  // Cột enc_private_key đã bị xóa khỏi bảng (database/06): server không còn chỗ để giữ.
+  const columns = await query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'enc_private_key'",
+  );
+  assert.equal(columns.length, 0);
 });

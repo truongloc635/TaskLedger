@@ -32,20 +32,21 @@ export async function updatePassword(id, passwordHash) {
   );
 }
 
-/** Lưu khóa mã hóa. Chỉ ghi được MỘT lần (M02-R10): trả false nếu đã có khóa. */
-export async function setKeysOnce(id, publicKey, encPrivateKey, signingPublicKey) {
+/**
+ * Lưu hai khóa CÔNG KHAI (mã hóa, ký). Chỉ ghi được MỘT lần (M02-R10): trả false nếu đã có khóa.
+ * A GĐ9: không còn khóa bí mật đã bọc; nó chỉ nằm trên thiết bị đã tạo khóa.
+ */
+export async function setKeysOnce(id, publicKey, signingPublicKey) {
   const r = await query(
-    `UPDATE users SET public_key = ?, enc_private_key = ?, signing_public_key = ?
+    `UPDATE users SET public_key = ?, signing_public_key = ?
      WHERE id = ? AND public_key IS NULL`,
-    [JSON.stringify(publicKey), JSON.stringify(encPrivateKey), JSON.stringify(signingPublicKey), id],
+    [JSON.stringify(publicKey), JSON.stringify(signingPublicKey), id],
   );
   return r.affectedRows === 1;
 }
 
 export async function findKeys(id) {
-  const rows = await query('SELECT public_key, enc_private_key, signing_public_key FROM users WHERE id = ?', [
-    id,
-  ]);
+  const rows = await query('SELECT public_key, signing_public_key FROM users WHERE id = ?', [id]);
   return rows[0] || null;
 }
 

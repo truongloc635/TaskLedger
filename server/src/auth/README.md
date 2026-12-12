@@ -46,7 +46,7 @@ Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ
   - **Không gọi refresh song song**, kể cả từ nhiều tab. Hãy dùng chung một promise: token bị xoay vòng hai lần sẽ bị coi là đánh cắp, và mọi phiên bị thu hồi.
 - **Sai mật khẩu cũ khi đổi mật khẩu** trả 400 `WRONG_PASSWORD`, không phải 401. Phiên vẫn còn, đừng chuyển về trang đăng nhập.
 - **Chính sách mật khẩu:** `passwordProblems(password, username)` và `PASSWORD_RULES` trong `@taskledger/shared` trả đúng các mã lỗi server dùng.
-- **Khóa bí mật bọc bằng mật khẩu khóa:** `encPrivateKey = { ct, iv, salt, iterations }`, trong đó `ct`, `iv`, `salt` là base64 chuẩn; `iv` 12 byte, `salt` 16 byte, `iterations` từ 310000 trở lên.
+- **Khóa của người dùng (A GĐ9):** `PUT /me/keys` chỉ nhận hai khóa CÔNG KHAI `{ publicKey, signingPublicKey }`. Gửi kèm `encPrivateKey` bị 400: khóa bí mật đã bọc chỉ cất trên thiết bị đã tạo khóa, server không giữ.
 
 ## File
 

@@ -1,7 +1,8 @@
 // SC03 Thiết lập lần đầu (M07-R03, R04, US-02): 3 bước, làm lần lượt, mỗi bước xong mới mở bước sau.
 //   Bước 1  đổi mật khẩu tạm (Quản trị viên cấp) thành mật khẩu của mình
 //   Bước 2  quét QR bằng Google Authenticator, nhập một mã đúng để bật 2FA
-//   Bước 3  (Lãnh đạo, Nhân viên) đặt mật khẩu khóa, sinh cặp khóa ECDH ngay trong trình duyệt (M06)
+//   Bước 3  (Lãnh đạo, Nhân viên) đặt mật khẩu khóa, sinh cặp khóa ECDH ngay trong trình duyệt (M06).
+//           A GĐ9: bản bọc khóa bí mật cất trên CHÍNH thiết bị này, server chỉ nhận khóa công khai.
 // Bước hiện tại suy ra từ dữ liệu server (setup, hasKeys), không lưu ở trình duyệt: tải lại trang giữa
 // chừng thì vẫn mở đúng bước còn thiếu.
 import { useState } from 'react';
@@ -9,6 +10,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { passwordProblems, PASSWORD_RULES } from '@taskledger/shared';
 import { api, apiErrorMessage } from '../api/client.js';
 import { generateUserKeys, unlockUserKeys, keyStore } from '../crypto/index.js';
+import { saveDeviceKeys, forgetDeviceKeys } from '../deviceKeys.js';
 import { useSession, needsEncryptionKeys, isSetupComplete, homePathFor } from '../session.jsx';
 import { AuthShell } from './AuthShell.jsx';
 
@@ -207,9 +209,10 @@ function EnableTotpStep({ totalSteps, onDone }) {
 
 /**
  * Bước 3: sinh cặp khóa mã hóa ECDH và cặp khóa ký ECDSA (A GĐ6) ngay trong trình duyệt, bọc chung bằng
- * mật khẩu khóa (M06), rồi gửi hai khóa CÔNG KHAI cùng bản mã lên server. Khóa bí mật không rời trình duyệt.
+ * mật khẩu khóa (M06). A GĐ9: bản bọc cất trên thiết bị này (deviceKeys.js), chỉ hai khóa CÔNG KHAI
+ * lên server. Khóa bí mật không bao giờ rời thiết bị, kể cả ở dạng đã bọc.
  */
-function CreateKeysStep({ totalSteps, onDone }) {
+function CreateKeysStep({ user, totalSteps, onDone }) {
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [understood, setUnderstood] = useState(false);
@@ -227,13 +230,19 @@ function CreateKeysStep({ totalSteps, onDone }) {
     setIsBusy(true);
     try {
       // PBKDF2 310000 vòng mất vài trăm mili giây: nút hiện "Đang tạo khóa…" để người dùng không bấm lại.
-      const { publicKeyJwk, signingPublicKeyJwk, encPrivateKey } = await generateUserKeys(passphrase);
-      // Gửi hai khóa CÔNG KHAI (mã hóa, ký) và bản mã của hai khóa bí mật. Server không mở được bản mã.
-      await api.put('/me/keys', {
-        publicKey: publicKeyJwk,
-        encPrivateKey,
-        signingPublicKey: signingPublicKeyJwk,
-      });
+      const userKeys = await generateUserKeys(passphrase);
+      const { publicKeyJwk, signingPublicKeyJwk, encPrivateKey } = userKeys;
+      // CẤT TRƯỚC, GỬI SAU: máy không giữ được bản bọc (trình duyệt chặn lưu) thì dừng ở đây. Gửi khóa
+      // công khai lên trước mà máy không giữ được bản bọc thì tài khoản có khóa nhưng không ai mở được.
+      saveDeviceKeys(user.id, userKeys);
+      try {
+        // Chỉ gửi hai khóa CÔNG KHAI (mã hóa, ký). Bản bọc khóa bí mật ở lại máy này.
+        await api.put('/me/keys', { publicKey: publicKeyJwk, signingPublicKey: signingPublicKeyJwk });
+      } catch (error) {
+        // Server không nhận (lỗi mạng, đã có khóa): bỏ bản vừa cất, để lần sau tạo lại cho sạch.
+        forgetDeviceKeys(user.id);
+        throw error;
+      }
       // Vừa đặt mật khẩu khóa xong thì mở khóa luôn, khỏi bắt nhập lại ở SC04.
       const { privateKey, signingKey } = await unlockUserKeys(encPrivateKey, passphrase);
       keyStore.setPrivateKey(privateKey);
@@ -251,8 +260,9 @@ function CreateKeysStep({ totalSteps, onDone }) {
       <StepHeader stepNumber={3} totalSteps={totalSteps} title="Tạo khóa mã hóa" />
       <p className="muted" style={{ marginTop: 8 }}>
         Trình duyệt sinh hai cặp khóa P-256: một để mã hóa (ECDH), một để ký mỗi hành động của bạn (ECDSA).
-        Hai khóa bí mật được khóa bằng mật khẩu khóa trước khi gửi lên server, nên server không đọc được nội
-        dung nhiệm vụ và không ký thay bạn được. Không cần cài thêm tiện ích nào.
+        Hai khóa bí mật được khóa bằng mật khẩu khóa và chỉ cất trên trình duyệt này, server chỉ nhận hai khóa
+        công khai. Vì vậy server không đọc được nội dung nhiệm vụ, không ký thay bạn được, và máy khác dù biết
+        mật khẩu cũng không mở được. Không cần cài thêm tiện ích nào.
       </p>
       <label className="f" htmlFor="setup-passphrase">
         Mật khẩu khóa
@@ -280,12 +290,13 @@ function CreateKeysStep({ totalSteps, onDone }) {
         autoComplete="new-password"
       />
       <div className="note warn" style={{ marginTop: 14 }}>
-        Quên mật khẩu khóa là mất quyền đọc mọi nhiệm vụ cũ và mất ví. Quản trị viên cũng không khôi phục
-        được.
+        Khóa chỉ nằm trên trình duyệt này của thiết bị này. Đăng nhập ở máy khác, trình duyệt khác hay sau khi
+        xóa dữ liệu trình duyệt sẽ không đọc được nhiệm vụ. Quên mật khẩu khóa hay mất thiết bị là mất quyền
+        đọc mọi nhiệm vụ cũ, Quản trị viên cũng không khôi phục được.
       </div>
       <label className="row small" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={understood} onChange={event => setUnderstood(event.target.checked)} />
-        Tôi đã hiểu và đã ghi nhớ mật khẩu khóa
+        Tôi đã hiểu: khóa chỉ dùng được trên thiết bị này, và tôi đã ghi nhớ mật khẩu khóa
       </label>
       <ErrorNote message={errorMessage} />
       <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={isBusy}>
@@ -319,7 +330,7 @@ export function SetupPage() {
   else if (!setup.totpEnabled)
     currentStep = <EnableTotpStep totalSteps={totalSteps} onDone={handleStepDone} />;
   else if (needsEncryptionKeys(user) && !user.hasKeys)
-    currentStep = <CreateKeysStep totalSteps={totalSteps} onDone={handleStepDone} />;
+    currentStep = <CreateKeysStep user={user} totalSteps={totalSteps} onDone={handleStepDone} />;
   else return <Navigate to={homePathFor(user)} replace />;
 
   return (

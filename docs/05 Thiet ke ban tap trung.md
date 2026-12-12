@@ -54,7 +54,7 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | Mốc neo | `buildChainAnchorStatement` | `purpose: "taskledger.chain-anchor"` |
 
 - **Chữ ký:** ECDSA P-256, SHA-256, dạng `r ‖ s` (64 byte, Base64), là dạng Web Crypto trả ra. Node kiểm với `dsaEncoding: 'ieee-p1363'`.
-- **Khóa người dùng:** bọc chung trong `enc_private_key`, định dạng `"TLS1" ‖ độ dài ECDH (2 byte) ‖ PKCS8 ECDH ‖ PKCS8 ECDSA`. Xem `client/src/crypto/README.md`.
+- **Khóa người dùng:** bọc chung bằng mật khẩu khóa, định dạng `"TLS1" ‖ độ dài ECDH (2 byte) ‖ PKCS8 ECDH ‖ PKCS8 ECDSA`. Xem `client/src/crypto/README.md`. Từ GĐ9 bản bọc chỉ nằm trong `localStorage` của thiết bị đã tạo khóa (khóa `taskledger.deviceKeys.<userId>`), cột `enc_private_key` đã bị xóa khỏi MySQL (`database/06_device_bound_keys.sql`).
 
 ## 5. Thay đổi API
 
@@ -62,7 +62,8 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | --- | --- |
 | `POST /tasks` và mọi `POST /tasks/:id/<hành động>` | Body bắt buộc có `signature: { value, signedAt }`. Phản hồi có thêm `receipt` |
 | `GET /tasks/:id/history` | Có thêm `signature`, `signedAt`, `prevHash`, `entryHash`, `actorSigningPublicKey` |
-| `PUT /me/keys` | Bắt buộc có `signingPublicKey` (khác khóa mã hóa) |
+| `PUT /me/keys` | Bắt buộc có `signingPublicKey` (khác khóa mã hóa). GĐ9: chỉ nhận hai khóa công khai, gửi kèm `encPrivateKey` bị 400 |
+| `GET /me/keys` | GĐ9: chỉ trả `{ publicKey, signingPublicKey }`, không còn `encPrivateKey` |
 | `GET /api/v1/server-key` (mới) | Khóa công khai của server, không cần đăng nhập |
 | `GET /admin/task-events/verify` (mới) | Kiểm cả chuỗi hash |
 | `GET /admin/task-events/anchor` (mới) | Xuất mốc neo |
@@ -75,7 +76,7 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 - **`01 Tai lieu phan tich thiet ke.docx`**: các phần nói về blockchain, contract, ví, gas, trạng thái `PENDING_CHAIN` không còn đúng. Luồng T1–T7 và quyền theo vai vẫn đúng, chỉ khác là trạng thái đổi ngay khi gọi API.
 - **`03 Goi viec/M03 Smart contract TaskLedger.docx`, `M04 Tich hop blockchain phia server.docx`**: không còn dùng.
 - **`M05 API nghiep vu nhiem vu.docx`**: R09 (`applyChainEvent` sau khi chain xác nhận) thay bằng `runTaskAction`; thêm chữ ký và biên nhận.
-- **`M07 Giao dien web React.docx`**: bỏ ví và hộp thoại ký giao dịch; thêm tab "Kiểm tra toàn vẹn" và trang quản trị "Toàn vẹn nhật ký". Tiêu chí nghiệm thu 3 (không lưu gì vào bộ nhớ bền) có đúng một ngoại lệ: `client/src/tasks/receipts.js` cất biên nhận và khóa công khai server vào `localStorage`, vì không có gì bí mật và phải còn sau khi tải lại trang.
+- **`M07 Giao dien web React.docx`**: bỏ ví và hộp thoại ký giao dịch; thêm tab "Kiểm tra toàn vẹn" và trang quản trị "Toàn vẹn nhật ký". Tiêu chí nghiệm thu 3 (không lưu gì vào bộ nhớ bền) có hai ngoại lệ: `client/src/tasks/receipts.js` cất biên nhận và khóa công khai server vào `localStorage`, vì không có gì bí mật và phải còn sau khi tải lại trang; `client/src/deviceKeys.js` (GĐ9) cất bản bọc khóa bí mật, vô dụng nếu không có mật khẩu khóa, còn khóa đã mở vẫn chỉ nằm trong bộ nhớ tab.
 - **`docs/02 Ban mau giao dien/index.html`** và `client/public/prototype.html`: bản mẫu còn các màn hình ví và blockchain. Giữ nguyên làm tham chiếu bố cục.
 
 ## 7. Giới hạn đã biết
@@ -84,6 +85,7 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 - **Server phát khóa công khai.** Server gian có thể đưa khóa ký giả của một người dùng. Cách chống: hai người so dấu vân tay khóa trực tiếp. Khóa server được trình duyệt "tin ở lần đầu" và báo nếu đổi.
 - **Hoàn thành và Hủy** chỉ ký "đồng ý đóng", không ký chatDigest, vì chatDigest tính sau khi khóa phòng chat. chatDigest được bảo vệ bằng chuỗi hash và biên nhận.
 - **Tài khoản tạo khóa trước GĐ6** không có khóa ký nên không thao tác được, và hệ thống chưa có chức năng tạo lại khóa. Database đã reset ở GĐ5 nên thực tế chưa có tài khoản nào như vậy.
+- **Khóa gắn với thiết bị (GĐ9).** Khóa chỉ dùng được trên đúng trình duyệt của đúng máy đã tạo. Xóa dữ liệu trình duyệt, cài lại máy, dùng trình duyệt khác đều là thiết bị mới và mất quyền đọc nhiệm vụ cũ. Đổi lại: máy lạ biết đủ mật khẩu cũng không đọc được gì, và database bị lộ không còn bản bọc nào để dò mật khẩu khóa. Script XSS chạy trên đúng máy đó vẫn đọc được bản bọc, nhưng phải đoán mật khẩu khóa (PBKDF2 310000 vòng).
 - **Biên nhận trong `localStorage`** mất khi xóa dữ liệu trình duyệt, và script XSS xóa được (nhưng không bịa được). Vì vậy có nút tải biên nhận về.
 - **Trình duyệt chỉ thấy các dòng của nhiệm vụ mình**, không thấy cả chuỗi. Kiểm cả chuỗi là việc của Quản trị viên.
 
@@ -98,6 +100,7 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | 5 | Sửa, xóa, chèn, cắt đuôi nhật ký đều bị phép kiểm chuỗi bắt | `shared/test/auditChain.test.js` |
 | 6 | Thiếu chữ ký, ký thay người khác, ký nội dung khác, chữ ký cũ, phát lại đều bị từ chối và không ghi gì | `server/test/tasks.test.js` "Chữ ký: ..." |
 | 7 | Chữ ký Web Crypto của trình duyệt được server kiểm đúng | `server/test/cryptoFixture.test.js`, `client/test/crypto/keys.test.js` |
+| 8 | GĐ9: server không nhận, không trả, không còn cột giữ khóa bí mật; máy mới không có gì để mở, máy đã tạo khóa mở được, khóa cũ bị nhận ra | `server/test/keys.test.js` "A GĐ9: ...", `client/test/app/deviceKeys.test.js`, `client/test/app/acceptance.test.js` |
 | 8 | Mọi hành động trả biên nhận có chữ ký server, khớp dòng nhật ký | `server/test/tasks.test.js` "Biên nhận: ..." |
 | 9 | Viết lại lịch sử (kể cả tính lại cả chuỗi) bị biên nhận và mốc neo bắt | `client/test/tasks/integrityAudit.test.js`, `server/test/tasks.test.js` "Mốc neo: ..." |
 | 10 | Khóa người dùng không nằm trong bộ nhớ bền của trình duyệt | `client/test/app/acceptance.test.js` |

@@ -1,8 +1,10 @@
 // Khóa người dùng ECDH P-256, bọc bằng mật khẩu khóa (M06-R01, R02, R03, mục 9.4).
 //
 // Luồng (SC03): lần đầu đăng nhập, trình duyệt sinh cặp khóa. Khóa CÔNG KHAI gửi lên server để người
-// khác bọc khóa nhiệm vụ cho mình. Khóa BÍ MẬT cũng gửi lên server, nhưng đã bị khóa bằng "mật khẩu
-// khóa" (khác mật khẩu đăng nhập). Server giữ hộ mà không mở được; người dùng đổi máy vẫn tải về được.
+// khác bọc khóa nhiệm vụ cho mình. Khóa BÍ MẬT bị khóa bằng "mật khẩu khóa" (khác mật khẩu đăng nhập).
+// A GĐ9: bản bọc đó KHÔNG lên server nữa, chỉ cất trên thiết bị đã tạo khóa (client/src/deviceKeys.js).
+// Máy khác không có bản bọc nên không mở được, dù biết mật khẩu khóa. File này vẫn chỉ tính toán,
+// không cất gì: chỗ cất là việc của deviceKeys.js.
 //
 // Vì sao PBKDF2 310000 vòng: server bị lộ thì kẻ tấn công có encPrivateKey và đoán mật khẩu khóa
 // offline. Mỗi lần đoán phải chạy 310000 vòng SHA-256 (mức OWASP khuyến nghị), đoán chậm đi chừng ấy lần.

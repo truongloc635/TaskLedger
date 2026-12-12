@@ -24,7 +24,6 @@ test('khóa người dùng do M06 sinh qua được schema PUT /me/keys của M0
   for (const user of [fixture.leader, fixture.member]) {
     assertParses(putKeysSchema, {
       publicKey: user.publicKeyJwk,
-      encPrivateKey: user.encPrivateKey,
       signingPublicKey: user.signingPublicKeyJwk,
     });
   }

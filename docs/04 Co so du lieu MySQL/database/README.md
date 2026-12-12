@@ -7,6 +7,7 @@
 | 03_events.sql | Event tự dọn dữ liệu hết hạn (thay cho TTL) | Có |
 | 04_seed_demo.sql | 7 tài khoản mẫu, mật khẩu `Matkhau@123` | Chỉ máy demo |
 | 05_signing_keys.sql | A GĐ6: cột khóa ký và chữ ký hành động (chỉ thêm cột, chạy được trên database đã có dữ liệu) | Có |
+| 06_device_bound_keys.sql | A GĐ9: xóa cột `enc_private_key`, khóa bí mật chỉ nằm trên thiết bị. Chạy trên database có dữ liệu thì tài khoản cũ không mở khóa được nữa, nên `npm run db:reset` | Có |
 
 Trước khi chạy, mở `02_app_user.sql` đổi mật khẩu `Doi_Mat_Khau_Nay@2026`, rồi ghi cùng mật khẩu vào `MYSQL_PASSWORD` trong `.env`.
 
@@ -20,7 +21,7 @@ docker compose up -d
 docker compose logs -f mysql  # chờ dòng "ready for connections" lần thứ hai
 ```
 
-Lần đầu khởi động, MySQL tự chạy 5 file trên theo thứ tự tên (04 chỉ có tác dụng với dữ liệu mẫu). Các lần sau không chạy lại.
+Lần đầu khởi động, MySQL tự chạy 6 file trên theo thứ tự tên (04 chỉ có tác dụng với dữ liệu mẫu). Các lần sau không chạy lại.
 Muốn tạo lại từ đầu: `docker compose down -v` (xóa hết dữ liệu) rồi `docker compose up -d`.
 
 Vào MySQL trong container:
@@ -39,6 +40,7 @@ mysql -u root -p < database/02_app_user.sql
 mysql -u root -p < database/03_events.sql
 mysql -u root -p < database/04_seed_demo.sql    # chỉ máy demo
 mysql -u root -p < database/05_signing_keys.sql
+mysql -u root -p < database/06_device_bound_keys.sql
 ```
 
 Bật Event Scheduler để dọn dữ liệu tự động: thêm `event_scheduler=ON` vào mục `[mysqld]` của `my.cnf` (Windows: `my.ini`) rồi khởi động lại MySQL.
