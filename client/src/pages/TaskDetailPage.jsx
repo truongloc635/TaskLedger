@@ -11,6 +11,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
 import { useWs, useWsMessages } from '../ws/WsProvider.jsx';
+import { availableActions, roleInTask } from '@taskledger/shared';
 import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
 import { readTaskHistory, verifyTaskForm, verifyReason, verifySubmission } from '../tasks/integrity.js';
 import {
@@ -302,9 +303,14 @@ export function TaskDetailPage() {
     );
   }
 
-  const isLeader = task.leaderId === user.id;
-  const isSubmitter = task.submitterId === user.id;
-  const isMember = task.memberIds.includes(user.id);
+  // Vai của mình trong nhiệm vụ, tính bằng CÙNG hàm mà server dùng (shared/taskStateMachine.js).
+  const myRole = roleInTask({
+    userId: user.id,
+    leaderId: task.leaderId,
+    submitterId: task.submitterId,
+    memberIds: task.memberIds,
+  });
+  const { isLeader, isSubmitter } = myRole;
   const leaderName =
     history?.items?.find(historyItem => historyItem.action === 'create')?.actorName ?? 'Lãnh đạo';
 
@@ -419,71 +425,50 @@ export function TaskDetailPage() {
     }
   };
 
-  const actionButtons = [];
-  if (!isClosed) {
-    if (isSubmitter && task.status === 'ASSIGNED')
-      actionButtons.push(
-        <button key="accept" className="btn" disabled={isActionRunning} onClick={runAccept}>
-          Nhận nhiệm vụ
-        </button>,
-      );
-    if (isSubmitter && task.status === 'IN_PROGRESS')
-      actionButtons.push(
-        <button
-          key="submit"
-          className="btn danger"
-          disabled={isActionRunning}
-          onClick={() => setOpenModal('submit')}
-        >
-          Nộp kết quả
-        </button>,
-      );
-    if (isMember && (task.status === 'ASSIGNED' || task.status === 'IN_PROGRESS'))
-      actionButtons.push(
-        <button
-          key="feedback"
-          className="btn ghost"
-          disabled={isActionRunning}
-          onClick={() => setOpenModal('feedback')}
-        >
-          Báo không thực hiện được
-        </button>,
-      );
-    if (isLeader && task.status === 'SUBMITTED') {
-      actionButtons.push(
-        <button key="view" className="btn ghost" onClick={() => setActiveTab('submissions')}>
-          Xem bài nộp
-        </button>,
-        <button
-          key="rework"
-          className="btn ghost"
-          disabled={isActionRunning}
-          onClick={() => setOpenModal('rework')}
-        >
-          Yêu cầu làm lại
-        </button>,
-        <button
-          key="complete"
-          className="btn ok"
-          disabled={isActionRunning}
-          onClick={() => setOpenModal('complete')}
-        >
-          Ghi nhận hoàn thành
-        </button>,
-      );
-    }
-    if (isLeader)
-      actionButtons.push(
-        <button
-          key="cancel"
-          className="btn ghost"
-          style={{ color: 'var(--brick-ink)' }}
-          disabled={isActionRunning}
-          onClick={() => setOpenModal('cancel')}
-        >
-          Hủy nhiệm vụ
-        </button>,
-      );
+  // Nút nào hiện là do máy trạng thái CHUNG quyết định (availableActions), không viết if riêng ở đây.
+  // Nhờ vậy giao diện không bao giờ hiện nút mà server chắc chắn từ chối. Ẩn nút chỉ để gọn: server
+  // vẫn kiểm lại mọi lời gọi.
+  const actionButtonConfig = {
+    accept: { label: 'Nhận nhiệm vụ', className: 'btn', onClick: runAccept },
+    submit: { label: 'Nộp kết quả', className: 'btn danger', onClick: () => setOpenModal('submit') },
+    feedback: {
+      label: 'Báo không thực hiện được',
+      className: 'btn ghost',
+      onClick: () => setOpenModal('feedback'),
+    },
+    rework: { label: 'Yêu cầu làm lại', className: 'btn ghost', onClick: () => setOpenModal('rework') },
+    complete: { label: 'Ghi nhận hoàn thành', className: 'btn ok', onClick: () => setOpenModal('complete') },
+    cancel: {
+      label: 'Hủy nhiệm vụ',
+      className: 'btn ghost',
+      style: { color: 'var(--brick-ink)' },
+      onClick: () => setOpenModal('cancel'),
+    },
+  };
+  // Thứ tự HIỂN THỊ: nút chính đứng đầu (Nộp trước Báo không làm được), Hủy luôn ở cuối.
+  const BUTTON_DISPLAY_ORDER = ['accept', 'submit', 'feedback', 'rework', 'complete', 'cancel'];
+  const allowedActions = availableActions(task.status, myRole);
+  const actionButtons = BUTTON_DISPLAY_ORDER.filter(action => allowedActions.includes(action)).map(action => {
+    const config = actionButtonConfig[action];
+    return (
+      <button
+        key={action}
+        className={config.className}
+        style={config.style}
+        disabled={isActionRunning}
+        onClick={config.onClick}
+      >
+        {config.label}
+      </button>
+    );
+  });
+  // Đang chờ duyệt thì thêm lối tắt sang tab bài nộp (không phải hành động đổi trạng thái).
+  if (allowedActions.includes('complete')) {
+    actionButtons.unshift(
+      <button key="view" className="btn ghost" onClick={() => setActiveTab('submissions')}>
+        Xem bài nộp
+      </button>,
+    );
   }
 
   const tabs = [

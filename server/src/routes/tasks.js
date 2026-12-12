@@ -24,7 +24,7 @@
 // GĐ7: Lãnh đạo xem các phiên bản bài nộp (GET /tasks/:id/submissions); kho lưu trữ ở routes/archive.js.
 // GĐ8: chi tiết nhiệm vụ kèm danh sách file của form giao; upload, tải file ở routes/attachments.js.
 import { Router } from 'express';
-import { ROLE, TASK_STATUS, computeFormHash } from '@taskledger/shared';
+import { ROLE, INITIAL_TASK_STATUS, computeFormHash } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
 import { withTransaction } from '../db/pool.js';
 import {
@@ -229,8 +229,8 @@ tasksRouter.post(
     }
 
     // Bước 5: báo các thành viên có việc mới (SAU khi đã COMMIT), rồi trả kết quả.
-    await notifyParticipantsSafely(taskInput.id, 'create', TASK_STATUS.ASSIGNED);
-    res.status(201).json({ id: taskInput.id, status: TASK_STATUS.ASSIGNED, formHash });
+    await notifyParticipantsSafely(taskInput.id, 'create', INITIAL_TASK_STATUS);
+    res.status(201).json({ id: taskInput.id, status: INITIAL_TASK_STATUS, formHash });
   }),
 );
 

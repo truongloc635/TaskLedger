@@ -12,10 +12,10 @@
 //   1. khóa dòng nhiệm vụ (FOR UPDATE)
 //   2. kiểm LẠI trạng thái trên dữ liệu đã khóa
 //   3. ghi dữ liệu riêng của hành động (bài nộp, phản hồi, xóa chat...) do route truyền vào
-//   4. đổi trạng thái theo bảng TASK_TRANSITIONS
+//   4. đổi trạng thái theo máy trạng thái chung (shared/taskStateMachine.js)
 //   5. ghi nhật ký task_events
 //   6. COMMIT, rồi mới báo realtime
-import { TASK_STATUS } from '@taskledger/shared';
+import { nextStatusAfter } from '@taskledger/shared';
 import { httpError } from '../auth/index.js';
 import { withTransaction } from '../db/pool.js';
 import {
@@ -31,18 +31,17 @@ import { integrations } from '../integrations/index.js';
 import { isAllowedInStatus } from '../policy.js';
 
 /**
- * Bảng chuyển trạng thái T2 đến T7 (T1 là tạo nhiệm vụ, nằm ở POST /tasks):
- *   nextStatus  trạng thái sau hành động (null = giữ nguyên, ví dụ phản hồi T3 theo BR-04)
- *   notify      báo ai, loại thông báo gì (mục 9.3). Không báo người vừa tự làm.
- * "Từ trạng thái nào được làm" nằm ở policy.js (TASK_ACTION_RULES), không viết lại ở đây.
+ * Báo ai, loại thông báo gì sau mỗi hành động (mục 9.3). Không báo người vừa tự làm.
+ * "Ai được làm, từ trạng thái nào, sang trạng thái nào" nằm ở shared/taskStateMachine.js (dùng chung
+ * với trình duyệt); ở đây chỉ còn phần riêng của server là thông báo.
  */
-export const TASK_TRANSITIONS = Object.freeze({
-  accept: { nextStatus: TASK_STATUS.IN_PROGRESS, notify: null }, // T2: Lãnh đạo thấy qua task.updated
-  feedback: { nextStatus: null, notify: { kind: 'FEEDBACK', recipients: 'leader' } }, // T3
-  submit: { nextStatus: TASK_STATUS.SUBMITTED, notify: { kind: 'SUBMITTED', recipients: 'leader' } }, // T4
-  rework: { nextStatus: TASK_STATUS.IN_PROGRESS, notify: { kind: 'REWORK', recipients: 'members' } }, // T5
-  complete: { nextStatus: TASK_STATUS.COMPLETED, notify: { kind: 'CLOSED', recipients: 'members' } }, // T6
-  cancel: { nextStatus: TASK_STATUS.CANCELLED, notify: { kind: 'CLOSED', recipients: 'members' } }, // T7
+export const TASK_NOTIFICATIONS = Object.freeze({
+  accept: null, // T2: Lãnh đạo thấy qua task.updated
+  feedback: { kind: 'FEEDBACK', recipients: 'leader' }, // T3
+  submit: { kind: 'SUBMITTED', recipients: 'leader' }, // T4
+  rework: { kind: 'REWORK', recipients: 'members' }, // T5
+  complete: { kind: 'CLOSED', recipients: 'members' }, // T6
+  cancel: { kind: 'CLOSED', recipients: 'members' }, // T7
 });
 
 /** Hash 32 byte 0: dùng cho hành động không kèm dữ liệu (nhận việc). */
@@ -61,8 +60,7 @@ export const ZERO_DATA_HASH = '0x' + '0'.repeat(64);
  * @returns {Promise<{ status: string, dataHash: string, [key: string]: any }>}
  */
 export async function runTaskAction({ user, task, action, saveActionData }) {
-  const transition = TASK_TRANSITIONS[action];
-  if (!transition) throw new Error(`Hành động không tồn tại: ${action}`); // lỗi lập trình, không phải lỗi người dùng
+  if (!(action in TASK_NOTIFICATIONS)) throw new Error(`Hành động không tồn tại: ${action}`); // lỗi lập trình
 
   const result = await withTransaction(async connection => {
     // Bước 1 + 2: khóa dòng nhiệm vụ rồi kiểm LẠI trạng thái. Vì sao phải kiểm lần nữa dù
@@ -78,13 +76,14 @@ export async function runTaskAction({ user, task, action, saveActionData }) {
     const actionData = saveActionData ? await saveActionData(connection, lockedTask) : {};
     const dataHash = actionData.dataHash ?? ZERO_DATA_HASH;
 
-    // Bước 4: đổi trạng thái.
-    await applyStatusChange(connection, { taskId: task.id, action, actionData });
+    // Bước 4: đổi trạng thái. Trạng thái mới tính từ bảng chung, không gõ tay ở đây.
+    const nextStatus = nextStatusAfter(lockedTask.status, action);
+    await applyStatusChange(connection, { taskId: task.id, action, nextStatus, actionData });
 
     // Bước 5: nhật ký. Người làm lấy từ PHIÊN đăng nhập (user.id), không bao giờ lấy từ body.
     await insertTaskEvent(connection, { taskId: task.id, action, actorId: user.id, dataHash });
 
-    return { ...actionData, dataHash, status: transition.nextStatus ?? lockedTask.status };
+    return { ...actionData, dataHash, status: nextStatus };
   });
 
   // Bước 6: báo realtime SAU KHI đã COMMIT. Báo trước mà sau đó rollback thì người dùng thấy
@@ -95,11 +94,11 @@ export async function runTaskAction({ user, task, action, saveActionData }) {
 }
 
 /** Thay đổi trong bảng tasks ứng với từng hành động (cột "Hệ quả" của bảng T2 đến T7). */
-async function applyStatusChange(connection, { taskId, action, actionData }) {
+async function applyStatusChange(connection, { taskId, action, nextStatus, actionData }) {
   switch (action) {
     case 'accept':
     case 'submit':
-      await updateTaskStatus(connection, { taskId, status: TASK_TRANSITIONS[action].nextStatus });
+      await updateTaskStatus(connection, { taskId, status: nextStatus });
       return;
     case 'feedback':
       await markTaskHasFeedback(connection, taskId); // trạng thái giữ nguyên (BR-04)
@@ -111,7 +110,7 @@ async function applyStatusChange(connection, { taskId, action, actionData }) {
     case 'cancel':
       await closeTask(connection, {
         taskId,
-        status: TASK_TRANSITIONS[action].nextStatus,
+        status: nextStatus,
         chatDigest: actionData.chatDigest,
         chatCount: actionData.chatCount,
       });
@@ -139,7 +138,7 @@ export async function notifyParticipantsSafely(taskId, action, status) {
     });
 
     const notifyRule =
-      action === 'create' ? { kind: 'ASSIGNED', recipients: 'members' } : TASK_TRANSITIONS[action].notify;
+      action === 'create' ? { kind: 'ASSIGNED', recipients: 'members' } : TASK_NOTIFICATIONS[action];
     if (!notifyRule) return;
     const recipientIds = notifyRule.recipients === 'leader' ? [task.leader_id] : task.memberIds;
     for (const recipientId of recipientIds) {

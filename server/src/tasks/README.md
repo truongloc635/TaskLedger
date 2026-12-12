@@ -58,9 +58,10 @@ Gói M05: API nghiệp vụ nhiệm vụ, **bản tập trung** (không blockcha
 
 | File                                                                  | Việc                                                                                        |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `../policy.js`                                                        | Mọi quy tắc quyền: `canViewTask`, `canActOnTask`, `canViewSubmissions`, bảng T2–T7          |
+| `shared/src/taskStateMachine.js`                                      | Bảng T2–T7 dùng CHUNG với trình duyệt: ai làm, từ trạng thái nào, sang trạng thái nào       |
+| `../policy.js`                                                        | Mọi quy tắc quyền: `canViewTask`, `canActOnTask`, `canViewSubmissions`, đối chiếu req.user  |
 | `access.js`                                                           | `loadVisibleTask` (404), `loadTaskForAction` (404, 403, 409)                                |
-| `runTaskAction.js`                                                    | Máy trạng thái T2–T7: transaction, `FOR UPDATE`, ghi nhật ký, báo realtime sau COMMIT       |
+| `runTaskAction.js`                                                    | Chạy hành động T2–T7: transaction, `FOR UPDATE`, ghi nhật ký, báo realtime sau COMMIT       |
 | `schemas.js`                                                          | Schema zod của mọi body và query                                                            |
 | `../routes/tasks.js`                                                  | Tạo, danh sách, chi tiết, xem bài nộp                                                       |
 | `../routes/taskActions.js`                                            | Nhận việc, phản hồi, nộp bài, làm lại, hoàn thành, hủy, nhật ký                             |

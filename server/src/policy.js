@@ -14,7 +14,14 @@
 //   user = req.user của M02: { id, role, clearance, ... }
 //   task = một dòng bảng tasks (leader_id, classification, status...) KÈM memberIds: mảng id thành
 //          viên. Dùng findTaskForPolicy() ở db/tasks.js để lấy đúng dạng này.
-import { ROLE, TASK_STATUS, isClosed } from '@taskledger/shared';
+import {
+  ROLE,
+  isClosed,
+  TASK_ACTION_RULES,
+  isActionAllowedInStatus,
+  isActorOf,
+  roleInTask,
+} from '@taskledger/shared';
 
 const isLeaderOfTask = (user, task) => user.role === ROLE.LEADER && task.leader_id === user.id;
 
@@ -50,41 +57,36 @@ export function seesOnlyClosedSummary(user, task) {
 
 // ---------- Ai được LÀM gì, ở trạng thái nào (M05-R02, bảng T2 đến T7) ----------
 //
-// Viết thành BẢNG thay vì một chuỗi if/else: mỗi dòng ứng với đúng một dòng của bảng chuyển trạng
-// thái trong tài liệu thiết kế, nên so với tài liệu là thấy ngay đúng hay sai. Thêm hành động mới
-// chỉ cần thêm một dòng.
-//
-//   actor          ai được làm: 'submitter' (người nộp), 'member' (thành viên bất kỳ), 'leader'
-//   fromStatuses   trạng thái hiện tại cho phép làm hành động này
-//
-// T1 (tạo nhiệm vụ) không có ở đây: lúc đó chưa có nhiệm vụ để kiểm, POST /tasks đã kiểm riêng.
-// Bảng này được dùng HAI lần cho mỗi hành động (tasks/runTaskAction.js): lần đầu để báo lỗi sớm,
-// lần hai sau khi đã khóa dòng nhiệm vụ trong transaction, để không ai chen vào giữa.
-export const TASK_ACTION_RULES = Object.freeze({
-  accept: { actor: 'submitter', fromStatuses: [TASK_STATUS.ASSIGNED] }, // T2 nhận việc
-  feedback: { actor: 'member', fromStatuses: [TASK_STATUS.ASSIGNED, TASK_STATUS.IN_PROGRESS] }, // T3
-  submit: { actor: 'submitter', fromStatuses: [TASK_STATUS.IN_PROGRESS] }, // T4 nộp bài
-  rework: { actor: 'leader', fromStatuses: [TASK_STATUS.SUBMITTED] }, // T5 yêu cầu làm lại
-  complete: { actor: 'leader', fromStatuses: [TASK_STATUS.SUBMITTED] }, // T6 hoàn thành
-  cancel: {
-    actor: 'leader',
-    fromStatuses: [TASK_STATUS.ASSIGNED, TASK_STATUS.IN_PROGRESS, TASK_STATUS.SUBMITTED], // T7 hủy
-  },
-});
+// Bảng luật nằm ở shared/src/taskStateMachine.js (A GĐ4) để trình duyệt dùng CÙNG bảng mà ẩn hiện nút.
+// File này chỉ thêm phần riêng của server: đối chiếu với req.user và dòng tasks trong database.
+// Bảng được dùng HAI lần cho mỗi hành động (tasks/runTaskAction.js): lần đầu để báo lỗi sớm, lần hai
+// sau khi đã khóa dòng nhiệm vụ trong transaction, để không ai chen vào giữa.
+export { TASK_ACTION_RULES };
 
 /** Người dùng có đúng VAI trong nhiệm vụ để làm hành động này không (chưa xét trạng thái). */
 export function isActorFor(user, task, action) {
-  const rule = TASK_ACTION_RULES[action];
-  if (!rule || !canViewTask(user, task)) return false;
-
-  if (rule.actor === 'leader') return isLeaderOfTask(user, task);
-  if (rule.actor === 'submitter') return isMemberOfTask(user, task) && task.submitter_id === user.id;
-  return isMemberOfTask(user, task); // 'member'
+  if (!TASK_ACTION_RULES[action] || !canViewTask(user, task)) return false;
+  // Thêm điều kiện vai trò hệ thống: Lãnh đạo của nhiệm vụ phải có role LEADER, thành viên phải là
+  // STAFF. Bảng chung chỉ biết id; phần "role" là dữ liệu tài khoản chỉ server mới tin được.
+  const role = roleInTask({
+    userId: user.id,
+    leaderId: task.leader_id,
+    submitterId: task.submitter_id,
+    memberIds: task.memberIds,
+  });
+  return isActorOf(
+    {
+      isLeader: role.isLeader && isLeaderOfTask(user, task),
+      isMember: role.isMember && isMemberOfTask(user, task),
+      isSubmitter: role.isSubmitter && isMemberOfTask(user, task),
+    },
+    action,
+  );
 }
 
 /** Trạng thái hiện tại của nhiệm vụ có cho phép hành động này không. */
 export function isAllowedInStatus(task, action) {
-  return TASK_ACTION_RULES[action]?.fromStatuses.includes(task.status) ?? false;
+  return isActionAllowedInStatus(task.status, action);
 }
 
 /**

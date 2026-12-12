@@ -11,17 +11,18 @@
 // Hàm có tham số `connection`: phải chạy TRONG một transaction (withTransaction ở pool.js truyền
 // connection vào). Mọi lệnh trong cùng transaction phải đi qua CÙNG một connection; dùng query()
 // bình thường thì lệnh đó chạy trên connection khác, nằm ngoài transaction, không được rollback.
+import { INITIAL_TASK_STATUS } from '@taskledger/shared';
 import { query } from './pool.js';
 
 /**
- * Thêm một nhiệm vụ mới, trạng thái ASSIGNED ngay (T1). Bản phi tập trung cũ phải chờ blockchain xác
+ * Thêm một nhiệm vụ mới, trạng thái INITIAL_TASK_STATUS (ASSIGNED) ngay (T1). Bản phi tập trung cũ phải chờ blockchain xác
  * nhận (PENDING_CHAIN); bản tập trung thì database chính là nơi ghi sự thật, ghi xong là đã giao.
  */
 export async function insertTask(connection, task) {
   await connection.execute(
     `INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description,
                         form_hash, leader_key_wrap, deadline, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ASSIGNED')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.leaderId,
@@ -32,6 +33,7 @@ export async function insertTask(connection, task) {
       task.formHash,
       JSON.stringify(task.leaderKeyWrap),
       task.deadline, // đối tượng Date
+      INITIAL_TASK_STATUS, // lấy từ máy trạng thái chung, không gõ tay
     ],
   );
 }
