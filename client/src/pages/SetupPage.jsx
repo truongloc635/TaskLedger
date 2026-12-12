@@ -9,7 +9,6 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { passwordProblems, PASSWORD_RULES } from '@taskledger/shared';
 import { api, apiErrorMessage } from '../api/client.js';
 import { generateUserKeys, unlockPrivateKey, keyStore } from '../crypto/index.js';
-import { linkBrowserWallet } from '../chain/wallet.js';
 import { useSession, needsEncryptionKeys, isSetupComplete, homePathFor } from '../session.jsx';
 import { AuthShell } from './AuthShell.jsx';
 
@@ -232,15 +231,9 @@ function CreateKeysStep({ totalSteps, onDone }) {
       await api.put('/me/keys', { publicKey: publicKeyJwk, encPrivateKey });
       // Vừa đặt mật khẩu khóa xong thì mở khóa luôn, khỏi bắt nhập lại ở SC04.
       keyStore.setPrivateKey(await unlockPrivateKey(encPrivateKey, passphrase));
-      keyStore.setWalletPrivateKey(walletPrivateKey);
-      walletPrivateKey.fill(0); // kho đã giữ bản sao riêng
-      try {
-        // Ký nonce bằng ví mới, server ghi ví lên contract và nạp gas. Lỗi ở đây (node tắt...) không làm
-        // hỏng khóa đã lưu: lần mở khóa sau (SC04) hoặc trang Hồ sơ sẽ tự liên kết lại.
-        await linkBrowserWallet();
-      } catch (linkError) {
-        console.warn('Chưa liên kết được ví, sẽ thử lại ở lần mở khóa sau', linkError);
-      }
+      // Bản tập trung chưa dùng tới khóa thứ hai này (khóa ví cũ). GĐ6 sẽ đổi nó thành khóa ký hành động;
+      // giờ xóa trắng ngay để khỏi nằm thừa trong bộ nhớ.
+      walletPrivateKey.fill(0);
       await onDone();
     } catch (error) {
       setErrorMessage(apiErrorMessage(error, 'Không tạo được khóa mã hóa, vui lòng thử lại.'));
@@ -253,9 +246,8 @@ function CreateKeysStep({ totalSteps, onDone }) {
     <form onSubmit={submit} noValidate>
       <StepHeader stepNumber={3} totalSteps={totalSteps} title="Tạo khóa mã hóa" />
       <p className="muted" style={{ marginTop: 8 }}>
-        Trình duyệt sinh cặp khóa ECDH P-256 để mã hóa và một ví blockchain riêng của bạn để ký giao dịch. Cả
-        hai được khóa bằng mật khẩu khóa trước khi gửi lên server, nên server không đọc được nội dung nhiệm vụ
-        và không ký thay bạn được. Không cần cài thêm tiện ích nào.
+        Trình duyệt sinh cặp khóa ECDH P-256 để mã hóa. Khóa bí mật được khóa bằng mật khẩu khóa trước khi gửi
+        lên server, nên server không đọc được nội dung nhiệm vụ. Không cần cài thêm tiện ích nào.
       </p>
       <label className="f" htmlFor="setup-passphrase">
         Mật khẩu khóa
@@ -270,7 +262,7 @@ function CreateKeysStep({ totalSteps, onDone }) {
       />
       <div className="small muted" style={{ marginTop: 4 }}>
         Ít nhất {MIN_PASSPHRASE_LENGTH} ký tự, nên khác mật khẩu đăng nhập. Mỗi lần đăng nhập bạn sẽ nhập mật
-        khẩu này để mở khóa và để ký giao dịch.
+        khẩu này để mở khóa.
       </div>
       <label className="f" htmlFor="setup-confirm-passphrase">
         Nhập lại mật khẩu khóa

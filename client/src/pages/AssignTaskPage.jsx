@@ -1,20 +1,18 @@
 // SC07 Form giao nhiệm vụ (M07-R07, US-04). Chỉ Lãnh đạo.
 //
-// Khi bấm "Giao nhiệm vụ", theo đúng 4 bước (useChainAction):
+// Khi bấm "Giao nhiệm vụ":
 //   1. Trình duyệt sinh khóa nhiệm vụ, mã hóa tiêu đề, mô tả, từng file; bọc khóa cho Lãnh đạo và từng
-//      thành viên; POST /tasks. Server lưu bản mã ở trạng thái PENDING_CHAIN, trả formHash.
-//      Trình duyệt TỰ tính lại formHash, khớp mới cho ký.
-//   2. Lãnh đạo bấm Ký, trình duyệt ký createTask bằng ví của Lãnh đạo (formHash, cấp mật, ví thành viên, ví người nộp, hạn chót).
-//   3. Chờ block.  4. Gửi txHash cho server: server đọc receipt, đổi sang ASSIGNED.
+//      thành viên.
+//   2. POST /tasks. Server lưu bản mã, nhiệm vụ ở trạng thái ASSIGNED ngay, ghi formHash vào nhật ký.
+//   3. Trình duyệt TỰ tính lại formHash và so với hash server trả về: lệch là báo động ngay.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
-import { useChainAction } from '../chain/useChainAction.jsx';
-import { ChainError } from '../chain/wallet.js';
+import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
 import { Stamp } from '../components/Badges.jsx';
 import { FilePick } from '../components/FilePick.jsx';
-import { CLEARANCE_LABEL, shorten } from '../labels.js';
+import { CLEARANCE_LABEL } from '../labels.js';
 import { buildCreateTaskBody, verifyFormHash } from '../tasks/taskCrypto.js';
 import {
   validateAssignForm,
@@ -176,7 +174,7 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
             </span>
           </legend>
           <p className="small muted" style={{ margin: '0 0 6px' }}>
-            Chỉ hiện Nhân viên đang hoạt động, đã liên kết ví, đã tạo khóa mã hóa và có cấp mật từ{' '}
+            Chỉ hiện Nhân viên đang hoạt động, đã tạo khóa mã hóa và có cấp mật từ{' '}
             {CLEARANCE_LABEL[values.classification]} trở lên.
           </p>
           <div className="tablebox">
@@ -201,7 +199,6 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
                     <td>
                       <Stamp level={staff.clearance} />
                     </td>
-                    <td className="small muted mono">{shorten(staff.wallet)}</td>
                   </tr>
                 ))}
                 {staffList.length === 0 && (
@@ -274,7 +271,7 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
 export function AssignTaskPage() {
   const { user } = useSession();
   const navigate = useNavigate();
-  const { startChainAction, chainActionModal, isChainActionRunning } = useChainAction();
+  const { runTaskAction, isActionRunning } = useTaskAction();
   const [staffList, setStaffList] = useState([]);
   const [isStaffLoading, setIsStaffLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -291,11 +288,9 @@ export function AssignTaskPage() {
 
   const assignTask = async form => {
     let createdTaskId = null;
-    const result = await startChainAction({
-      title: 'Giao nhiệm vụ',
-      action: 'Create',
-      successMessage: 'Đã giao nhiệm vụ và ghi lên blockchain.',
-      prepare: async () => {
+    const result = await runTaskAction({
+      successMessage: 'Đã giao nhiệm vụ.',
+      perform: async () => {
         const { data: myKeys } = await api.get('/me/keys');
         const { body, attachmentHashes } = await buildCreateTaskBody(form, {
           id: user.id,
@@ -303,24 +298,14 @@ export function AssignTaskPage() {
         });
         const { data: createResponse } = await api.post('/tasks', body);
         createdTaskId = createResponse.id;
-        if (!(await verifyFormHash(body, attachmentHashes, createResponse, form.members))) {
-          throw new ChainError(
-            'HASH_MISMATCH',
-            'Dữ liệu server trả về không khớp với form bạn gửi. Đã dừng, không ký giao dịch.',
+        if (!(await verifyFormHash(body, attachmentHashes, createResponse))) {
+          // Nhiệm vụ ĐÃ được tạo, nhưng hash trong nhật ký không phải hash của form mình gửi: báo to để
+          // Lãnh đạo hủy nhiệm vụ và báo Quản trị viên, không âm thầm bỏ qua.
+          throw new TaskActionError(
+            'Cảnh báo: hash server ghi vào nhật ký không khớp với form bạn gửi. Hãy hủy nhiệm vụ này và báo Quản trị viên.',
           );
         }
-        const createArgs = createResponse.createTaskArgs;
-        return {
-          taskId: createResponse.id,
-          method: 'createTask',
-          args: [
-            createArgs.formHash,
-            createArgs.classification,
-            createArgs.members,
-            createArgs.submitter,
-            createArgs.deadline,
-          ],
-        };
+        return createResponse;
       },
     });
     if (result) navigate(`/nhiem-vu/${createdTaskId}`, { replace: true });
@@ -345,9 +330,8 @@ export function AssignTaskPage() {
         isStaffLoading={isStaffLoading}
         onSubmit={assignTask}
         onCancel={() => navigate('/nhiem-vu')}
-        isBusy={isChainActionRunning}
+        isBusy={isActionRunning}
       />
-      {chainActionModal}
     </>
   );
 }

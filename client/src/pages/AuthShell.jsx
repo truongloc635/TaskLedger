@@ -21,10 +21,10 @@ export function AuthShell({ children }) {
             <div className="front" />
             <div className="seal">Tuyệt mật</div>
           </div>
-          <h1>Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung</h1>
+          <h1>Hệ thống Quản lý Nhiệm vụ Bí mật</h1>
           <p style={{ color: '#c9c1b5', maxWidth: 520, marginTop: 12 }}>
-            Nội dung được mã hóa trên trình duyệt. Mọi lần giao, nộp, duyệt đều ghi lên blockchain và không ai
-            sửa được.
+            Nội dung được mã hóa trên trình duyệt. Mọi lần giao, nộp, duyệt đều ghi vào nhật ký chỉ-thêm của
+            server.
           </p>
         </div>
         <p className="small" style={{ color: '#9d958a', margin: 0 }}>

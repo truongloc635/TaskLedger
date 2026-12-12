@@ -18,7 +18,6 @@ const FILTERS = [
   { key: 'ASSIGNED', label: 'Đã giao', status: 'ASSIGNED' },
   { key: 'IN_PROGRESS', label: 'Đang thực hiện', status: 'IN_PROGRESS' },
   { key: 'SUBMITTED', label: 'Đã nộp', status: 'SUBMITTED' },
-  { key: 'PENDING_CHAIN', label: 'Chờ blockchain', status: 'PENDING_CHAIN', leaderOnly: true },
   { key: 'FEEDBACK', label: 'Có phản hồi', leaderOnly: true, matches: task => task.hasFeedback },
   { key: 'OVERDUE', label: 'Quá hạn', matches: task => isOverdue(task) },
 ];
@@ -56,7 +55,7 @@ export function TaskListPage() {
     loadTasks();
   }, [loadTasks]);
 
-  // Có thay đổi trên nhiệm vụ (chain xác nhận, được giao mới...): tải lại cho đúng trạng thái.
+  // Có thay đổi trên nhiệm vụ (đổi trạng thái, được giao mới...): tải lại cho đúng trạng thái.
   useWsMessages(message => {
     if (message.type === 'task.updated' || message.type === 'notify') loadTasks();
   });
@@ -127,17 +126,11 @@ export function TaskListPage() {
           </div>
         </div>
         {isLeader && (
-          <button className="btn danger" onClick={() => navigate('/nhiem-vu/moi')} disabled={!user.wallet}>
+          <button className="btn danger" onClick={() => navigate('/nhiem-vu/moi')}>
             Giao nhiệm vụ
           </button>
         )}
       </div>
-
-      {!user.wallet && (
-        <div className="note warn" style={{ marginBottom: 12 }}>
-          Ví của bạn chưa liên kết nên chưa thao tác được nhiệm vụ. Vào Hồ sơ để liên kết.
-        </div>
-      )}
 
       <div className="filters" role="group" aria-label="Lọc theo trạng thái">
         {FILTERS.filter(filter => isLeader || !filter.leaderOnly).map(filter => (

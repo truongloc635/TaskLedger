@@ -1,11 +1,10 @@
 // Nhãn tiếng Việt và hàm định dạng dùng chung cho mọi màn hình (lấy từ hằng số của bản mẫu).
-// Server và contract chỉ dùng mã (IN_PROGRESS, Accept...); đổi sang chữ cho người đọc ở một chỗ này,
+// Server chỉ dùng mã (IN_PROGRESS, accept...); đổi sang chữ cho người đọc ở một chỗ này,
 // để cùng một trạng thái không bao giờ hiện hai cách viết khác nhau ở hai màn hình.
 
 export const CLEARANCE_LABEL = { 1: 'Mật', 2: 'Tối mật', 3: 'Tuyệt mật' };
 
 export const STATUS_LABEL = {
-  PENDING_CHAIN: 'Chờ blockchain',
   ASSIGNED: 'Đã giao',
   IN_PROGRESS: 'Đang thực hiện',
   SUBMITTED: 'Đã nộp',
@@ -15,25 +14,11 @@ export const STATUS_LABEL = {
 
 export const ROLE_LABEL = { ADMIN: 'Quản trị viên', LEADER: 'Lãnh đạo', STAFF: 'Nhân viên' };
 
-/** Tên hành động trên chain (enum Action của contract) và tên hàm contract tương ứng. */
-export const ACTION_LABEL = {
-  Create: 'Giao nhiệm vụ',
-  Accept: 'Nhận nhiệm vụ',
-  Feedback: 'Báo không thực hiện được',
-  Submit: 'Nộp kết quả',
-  Rework: 'Yêu cầu làm lại',
-  Complete: 'Ghi nhận hoàn thành',
-  Cancel: 'Hủy nhiệm vụ',
-};
-export const CONTRACT_FUNCTION = {
-  Create: 'createTask',
-  Accept: 'accept',
-  Feedback: 'reportCannotDo',
-  Submit: 'submit',
-  Rework: 'requestRework',
-  Complete: 'complete',
-  Cancel: 'cancel',
-};
+/**
+ * Tên hành động trong nhật ký task_events (T1 đến T7). Lấy từ shared/ để server và trình duyệt dùng
+ * đúng một bảng tên, không gõ lại.
+ */
+export { TASK_ACTION_LABEL as ACTION_LABEL } from '@taskledger/shared';
 
 /** Sự kiện của bảng access_logs (SC14). */
 export const ACCESS_EVENT_LABEL = {
@@ -44,7 +29,7 @@ export const ACCESS_EVENT_LABEL = {
   ACCOUNT_PERM_LOCKED: 'Khóa hẳn',
   LOGOUT: 'Đăng xuất',
   PASSWORD_CHANGED: 'Đổi mật khẩu',
-  WALLET_LINKED: 'Liên kết ví',
+  WALLET_LINKED: 'Liên kết ví (bản blockchain cũ)', // còn trong nhật ký cũ, bản tập trung không ghi nữa
   TASK_OPENED: 'Mở nhiệm vụ',
   SUBMISSION_OPENED: 'Mở bài nộp',
   ADMIN_USER_CHANGED: 'Quản trị: sửa tài khoản',

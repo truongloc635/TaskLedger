@@ -3,7 +3,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useSession } from '../session.jsx';
 import { useServerStatus } from '../serverStatus.jsx';
-import { CLEARANCE_LABEL, ROLE_LABEL, shorten } from '../labels.js';
+import { CLEARANCE_LABEL, ROLE_LABEL } from '../labels.js';
 
 /** Menu theo vai trò, đúng như bản mẫu. */
 const NAV_ITEMS_BY_ROLE = {
@@ -45,11 +45,6 @@ export function Layout() {
             {user.displayName} · {ROLE_LABEL[user.role]}
             {user.clearance ? ' · ' + CLEARANCE_LABEL[user.clearance] : ''}
           </span>
-          {user.role !== 'ADMIN' && (
-            <span className="chip mono" style={{ fontSize: 12 }} title={user.wallet ?? undefined}>
-              {user.wallet ? shorten(user.wallet) : 'Chưa có ví'}
-            </span>
-          )}
           <button
             type="button"
             className="btn ghost sm"

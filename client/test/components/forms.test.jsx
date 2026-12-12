@@ -10,19 +10,17 @@ import { SubmitModal } from '../../src/components/SubmitModal.jsx';
 afterEach(cleanup);
 
 const STAFF = [
-  { id: 'staff-mat', displayName: 'An Mật', clearance: 1, wallet: '0x' + '1'.repeat(40), publicKey: {} },
+  { id: 'staff-mat', displayName: 'An Mật', clearance: 1, publicKey: {} },
   {
     id: 'staff-toi-mat',
     displayName: 'Bình Tối Mật',
     clearance: 2,
-    wallet: '0x' + '2'.repeat(40),
     publicKey: {},
   },
   {
     id: 'staff-tuyet-mat',
     displayName: 'Chi Tuyệt Mật',
     clearance: 3,
-    wallet: '0x' + '3'.repeat(40),
     publicKey: {},
   },
 ];
@@ -138,7 +136,7 @@ describe('SubmitModal (SC09)', () => {
     );
     return { onConfirm };
   }
-  const confirmSubmit = () => fireEvent.click(screen.getByRole('button', { name: 'Nộp và ký giao dịch' }));
+  const confirmSubmit = () => fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
 
   test('hiện tên và dấu vân tay khóa của Lãnh đạo để đối chiếu', () => {
     renderSubmitModal();

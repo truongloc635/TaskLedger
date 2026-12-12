@@ -330,12 +330,6 @@ export function AdminUsersPage() {
           },
           { key: 'status', label: 'Trạng thái', render: targetUser => <UserStatus user={targetUser} /> },
           {
-            key: 'wallet',
-            label: 'Ví',
-            className: 'mono',
-            render: targetUser => (targetUser.wallet ? shorten(targetUser.wallet) : '—'),
-          },
-          {
             key: 'lastLoginAt',
             label: 'Đăng nhập cuối',
             render: targetUser => formatDateTime(targetUser.lastLoginAt),

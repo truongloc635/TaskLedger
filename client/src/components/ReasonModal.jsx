@@ -56,7 +56,7 @@ export function ReasonModal({
         </span>
       </div>
       <div className="note lock" style={{ marginTop: 10 }}>
-        Lý do được mã hóa bằng khóa nhiệm vụ; chỉ hash của bản mã được ghi lên blockchain.
+        Lý do được mã hóa bằng khóa nhiệm vụ; chỉ hash của bản mã được ghi vào nhật ký.
       </div>
       <div className="acts">
         <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
