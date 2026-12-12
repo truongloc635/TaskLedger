@@ -533,7 +533,7 @@ export function TaskDetailPage() {
       {!hasSigningKey && !isClosed && (
         <div className="note warn" style={{ marginBottom: 12 }}>
           Tài khoản của bạn tạo khóa trước khi có chữ ký hành động nên chưa thao tác được (vẫn đọc và chat
-          được). Hãy báo Quản trị viên (hệ thống chưa có chức năng tạo lại khóa).
+          được). Hãy báo Quản trị viên cấp lại khóa; nhiệm vụ đã nhận trước đó sẽ không đọc được nữa.
         </div>
       )}
       {isSubmitter && task.status === 'SUBMITTED' && (

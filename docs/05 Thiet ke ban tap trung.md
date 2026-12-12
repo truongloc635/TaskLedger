@@ -64,6 +64,8 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | `GET /tasks/:id/history` | Có thêm `signature`, `signedAt`, `prevHash`, `entryHash`, `actorSigningPublicKey` |
 | `PUT /me/keys` | Bắt buộc có `signingPublicKey` (khác khóa mã hóa). GĐ9: chỉ nhận hai khóa công khai, gửi kèm `encPrivateKey` bị 400 |
 | `GET /me/keys` | GĐ9: chỉ trả `{ publicKey, signingPublicKey }`, không còn `encPrivateKey` |
+| `POST /admin/users/:id/reset-keys` (mới, GĐ10) | Cấp lại khóa: cất khóa cũ vào `retired_user_keys`, bỏ khóa đang dùng, kết thúc mọi phiên. Chưa có khóa: 409 `KEYS_NOT_SET` |
+| `GET /tasks/:id/history` | GĐ10: `actorSigningPublicKey` là khóa ký còn hiệu lực lúc ghi dòng đó, không phải khóa hiện tại |
 | `GET /api/v1/server-key` (mới) | Khóa công khai của server, không cần đăng nhập |
 | `GET /admin/task-events/verify` (mới) | Kiểm cả chuỗi hash |
 | `GET /admin/task-events/anchor` (mới) | Xuất mốc neo |
@@ -84,7 +86,8 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 - **Khóa server nằm trên máy chủ.** Biên nhận và mốc neo chống được người chỉ nắm database. Ai chiếm được cả máy chạy server (đọc được `server/keys/`) thì ký được biên nhận mới. Chống được việc đó cần HSM hoặc bên thứ ba làm chứng (ví dụ công bố hash đầu chuỗi ra ngoài), ngoài phạm vi đồ án.
 - **Server phát khóa công khai.** Server gian có thể đưa khóa ký giả của một người dùng. Cách chống: hai người so dấu vân tay khóa trực tiếp. Khóa server được trình duyệt "tin ở lần đầu" và báo nếu đổi.
 - **Hoàn thành và Hủy** chỉ ký "đồng ý đóng", không ký chatDigest, vì chatDigest tính sau khi khóa phòng chat. chatDigest được bảo vệ bằng chuỗi hash và biên nhận.
-- **Tài khoản tạo khóa trước GĐ6** không có khóa ký nên không thao tác được, và hệ thống chưa có chức năng tạo lại khóa. Database đã reset ở GĐ5 nên thực tế chưa có tài khoản nào như vậy.
+- **Tài khoản tạo khóa trước GĐ6** không có khóa ký nên không thao tác được; Quản trị viên cấp lại khóa (GĐ10) là xử lý được. Database đã reset ở GĐ5 nên thực tế chưa có tài khoản nào như vậy.
+- **Cấp lại khóa (GĐ10)** không khôi phục dữ liệu: nhiệm vụ bọc cho khóa cũ không đọc được nữa, chỉ nhiệm vụ giao sau đó dùng khóa mới. Lãnh đạo được cấp lại khóa thì cũng không đọc được nhiệm vụ mình đã giao; trong lúc Lãnh đạo chưa tạo khóa mới, Nhân viên chưa nộp bài được (bài nộp mã hóa tới khóa công khai của Lãnh đạo). Khóa công khai cũ cất trong `retired_user_keys` (chỉ thêm, trigger chặn cả root) để lịch sử trả đúng khóa ký còn hiệu lực lúc ghi từng dòng.
 - **Khóa gắn với thiết bị (GĐ9).** Khóa chỉ dùng được trên đúng trình duyệt của đúng máy đã tạo. Xóa dữ liệu trình duyệt, cài lại máy, dùng trình duyệt khác đều là thiết bị mới và mất quyền đọc nhiệm vụ cũ. Đổi lại: máy lạ biết đủ mật khẩu cũng không đọc được gì, và database bị lộ không còn bản bọc nào để dò mật khẩu khóa. Script XSS chạy trên đúng máy đó vẫn đọc được bản bọc, nhưng phải đoán mật khẩu khóa (PBKDF2 310000 vòng).
 - **Biên nhận trong `localStorage`** mất khi xóa dữ liệu trình duyệt, và script XSS xóa được (nhưng không bịa được). Vì vậy có nút tải biên nhận về.
 - **Trình duyệt chỉ thấy các dòng của nhiệm vụ mình**, không thấy cả chuỗi. Kiểm cả chuỗi là việc của Quản trị viên.
@@ -100,7 +103,8 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | 5 | Sửa, xóa, chèn, cắt đuôi nhật ký đều bị phép kiểm chuỗi bắt | `shared/test/auditChain.test.js` |
 | 6 | Thiếu chữ ký, ký thay người khác, ký nội dung khác, chữ ký cũ, phát lại đều bị từ chối và không ghi gì | `server/test/tasks.test.js` "Chữ ký: ..." |
 | 7 | Chữ ký Web Crypto của trình duyệt được server kiểm đúng | `server/test/cryptoFixture.test.js`, `client/test/crypto/keys.test.js` |
-| 8 | GĐ9: server không nhận, không trả, không còn cột giữ khóa bí mật; máy mới không có gì để mở, máy đã tạo khóa mở được, khóa cũ bị nhận ra | `server/test/keys.test.js` "A GĐ9: ...", `client/test/app/deviceKeys.test.js`, `client/test/app/acceptance.test.js` |
 | 8 | Mọi hành động trả biên nhận có chữ ký server, khớp dòng nhật ký | `server/test/tasks.test.js` "Biên nhận: ..." |
 | 9 | Viết lại lịch sử (kể cả tính lại cả chuỗi) bị biên nhận và mốc neo bắt | `client/test/tasks/integrityAudit.test.js`, `server/test/tasks.test.js` "Mốc neo: ..." |
-| 10 | Khóa người dùng không nằm trong bộ nhớ bền của trình duyệt | `client/test/app/acceptance.test.js` |
+| 10 | Khóa đã mở không nằm trong bộ nhớ bền của trình duyệt (từ GĐ9 chỉ bản bọc bằng mật khẩu khóa được cất, trong `deviceKeys.js`, có test chặn file đó chạm khóa đã mở) | `client/test/app/acceptance.test.js` |
+| 11 | GĐ9: server không nhận, không trả, không còn cột giữ khóa bí mật; máy mới không có gì để mở, máy đã tạo khóa mở được, khóa cũ bị nhận ra | `server/test/keys.test.js` "A GĐ9: ...", `client/test/app/deviceKeys.test.js`, `client/test/app/acceptance.test.js` |
+| 12 | GĐ10: cấp lại khóa thì tạo được khóa mới, hành động sau ký bằng khóa mới, dòng cũ vẫn kiểm đúng bằng khóa cũ; khóa cũ không sửa, xóa được | `server/test/tasks.test.js` "A GĐ10: ..."; trigger kiểm bằng root (GĐ10) |

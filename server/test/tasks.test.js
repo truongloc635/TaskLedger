@@ -16,6 +16,7 @@ import {
   buildEventReceiptStatement,
   buildChainAnchorStatement,
   serverKeyIdFor,
+  buildActionStatement,
 } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
@@ -1688,3 +1689,106 @@ test(
     assert.deepEqual(tablesContainingSecret, []);
   },
 );
+
+// ---------- A GĐ10: Quản trị viên cấp lại khóa khi người dùng mất thiết bị ----------
+
+const resetKeysAs = (adminUser, targetUserId) =>
+  request(app).post(`/api/v1/admin/users/${targetUserId}/reset-keys`).set('Cookie', adminUser.cookie);
+
+test(
+  'A GĐ10: cấp lại khóa thì người dùng tạo được khóa mới, chữ ký cũ vẫn kiểm bằng khóa cũ',
+  { skip },
+  async () => {
+    const { staffUsers, taskBody } = await createAssignedTask();
+    const submitter = staffUsers[0];
+    const adminUser = await createTestUser({ role: 'ADMIN', clearance: null, hasPublicKey: false });
+    // Nhận việc bằng khóa ký CŨ.
+    assert.equal((await postAction(submitter, taskBody.id, 'accept', {})).status, 200);
+    const oldSigningPublicKey = submitter.signingPublicKey;
+
+    const resetResponse = await resetKeysAs(adminUser, submitter.id);
+    assert.equal(resetResponse.status, 200);
+    assert.equal(resetResponse.body.user.hasKeys, false);
+    // Khóa cũ được cất vào bảng chỉ-thêm, users không còn khóa nào.
+    const [retiredRow] = await query('SELECT * FROM retired_user_keys WHERE user_id = ?', [submitter.id]);
+    assert.deepEqual(retiredRow.signing_public_key, oldSigningPublicKey);
+    assert.equal(retiredRow.retired_by, adminUser.id);
+    const [userRow] = await query('SELECT public_key, signing_public_key FROM users WHERE id = ?', [
+      submitter.id,
+    ]);
+    assert.deepEqual(userRow, { public_key: null, signing_public_key: null });
+    // Mọi phiên của người đó bị kết thúc: người đang cầm thiết bị bị mất phải đăng nhập lại.
+    assert.equal((await getHistory(submitter, taskBody.id)).status, 401);
+
+    // Đăng nhập lại trên thiết bị mới, tạo cặp khóa mới (PUT /me/keys lại ghi được).
+    submitter.cookie = `tl_at=${(await createSession(submitter.id)).access}`;
+    Object.assign(submitter, generateSigningKeyPair());
+    const newEncryptionKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({
+      format: 'jwk',
+    });
+    const putKeysResponse = await request(app)
+      .put('/api/v1/me/keys')
+      .set('Cookie', submitter.cookie)
+      .send({ publicKey: newEncryptionKey, signingPublicKey: submitter.signingPublicKey });
+    assert.equal(putKeysResponse.status, 201);
+
+    // Hành động sau đó ký bằng khóa MỚI và được server nhận.
+    const submitResponse = await postAction(submitter, taskBody.id, 'submissions', {
+      encContent: fakeEciesCiphertext(),
+    });
+    assert.equal(submitResponse.status, 201);
+
+    // Lịch sử: dòng "accept" trả khóa cũ, dòng "submit" trả khóa mới. Mỗi chữ ký kiểm đúng bằng khóa đi kèm.
+    const historyItems = (await getHistory(submitter, taskBody.id)).body.items;
+    const acceptItem = historyItems.find(item => item.action === 'accept');
+    const submitItem = historyItems.find(item => item.action === 'submit');
+    assert.deepEqual(acceptItem.actorSigningPublicKey, oldSigningPublicKey);
+    assert.deepEqual(submitItem.actorSigningPublicKey, submitter.signingPublicKey);
+    for (const historyItem of [acceptItem, submitItem]) {
+      const statement = buildActionStatement({
+        taskId: taskBody.id,
+        action: historyItem.action,
+        actorId: submitter.id,
+        dataHash: historyItem.dataHash,
+        signedAt: historyItem.signedAt,
+      });
+      const isValid = verify(
+        'sha256',
+        Buffer.from(statement, 'utf8'),
+        {
+          key: createPublicKey({ key: historyItem.actorSigningPublicKey, format: 'jwk' }),
+          dsaEncoding: 'ieee-p1363',
+        },
+        Buffer.from(historyItem.signature, 'base64'),
+      );
+      assert.equal(isValid, true, `chữ ký dòng ${historyItem.action}`);
+    }
+  },
+);
+
+test(
+  'A GĐ10: cấp lại khóa cho tài khoản chưa có khóa: 409; chỉ Quản trị viên được gọi',
+  { skip },
+  async () => {
+    const adminUser = await createTestUser({ role: 'ADMIN', clearance: null, hasPublicKey: false });
+    const userWithoutKeys = await createTestUser({ hasPublicKey: false });
+    const response = await resetKeysAs(adminUser, userWithoutKeys.id);
+    assert.equal(response.status, 409);
+    assert.equal(response.body.error.code, 'KEYS_NOT_SET');
+    const leaderUser = await createLeader();
+    assert.equal((await resetKeysAs(leaderUser, userWithoutKeys.id)).status, 403);
+    assert.equal((await resetKeysAs(adminUser, 'khong-phai-uuid')).status, 404);
+  },
+);
+
+test('A GĐ10: tài khoản ứng dụng không sửa, không xóa được khóa đã thôi dùng', { skip }, async () => {
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null, hasPublicKey: false });
+  const staffUser = await createTestUser();
+  assert.equal((await resetKeysAs(adminUser, staffUser.id)).status, 200);
+  // Không có quyền UPDATE, DELETE trên bảng này (trigger chặn thêm cả root, xem database/07).
+  await assert.rejects(
+    query('UPDATE retired_user_keys SET signing_public_key = NULL WHERE user_id = ?', [staffUser.id]),
+    /denied/i,
+  );
+  await assert.rejects(query('DELETE FROM retired_user_keys WHERE user_id = ?', [staffUser.id]), /denied/i);
+});

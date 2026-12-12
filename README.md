@@ -62,6 +62,7 @@ mysql -u root -p < database/03_events.sql
 mysql -u root -p < database/04_seed_demo.sql     # chỉ máy demo; máy khác dùng npm run seed:admin
 mysql -u root -p < database/05_signing_keys.sql
 mysql -u root -p < database/06_device_bound_keys.sql
+mysql -u root -p < database/07_retired_user_keys.sql
 mysql -u root -p -e "ALTER USER 'taskledger_app'@'%' IDENTIFIED BY '<MYSQL_PASSWORD trong .env>'"
 ```
 
@@ -136,21 +137,21 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 
 ## 9. Lỗi thường gặp
 
-| Hiện tượng                                        | Cách xử lý                                                                                                     |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `Cổng 3306 đang bị dùng`                          | Tắt XAMPP hoặc MySQL cài sẵn, hoặc đổi cổng ở `docker-compose.yml` và `MYSQL_PORT`                             |
-| `Docker: đã cài nhưng chưa chạy`                  | Mở Docker Desktop, chờ biểu tượng chuyển xanh                                                                  |
-| Trang kiểm tra: MySQL LỖI                         | `npm run db:up`, rồi `npm run db:password`                                                                     |
-| `Access denied for user 'taskledger_app'`         | `npm run db:password`                                                                                          |
-| Trình duyệt báo kết nối không an toàn             | `npm run certs -- --force`, đóng hết cửa sổ trình duyệt rồi mở lại                                             |
-| Mã 2FA luôn báo sai                               | Đồng hồ máy tính lệch giờ: Cài đặt, Thời gian, bật đặt giờ tự động rồi bấm Đồng bộ ngay                        |
-| Thao tác báo "Chữ ký đã quá hạn"                  | Đồng hồ máy lệch quá 5 phút so với server: bật đặt giờ tự động rồi thử lại                                     |
-| Thao tác báo "Chưa mở khóa ký"                    | Tải lại trang rồi nhập mật khẩu khóa (khóa chỉ nằm trong bộ nhớ của tab)                                       |
-| Màn mở khóa báo "Thiết bị này không có khóa"      | Khóa chỉ nằm trên trình duyệt đã tạo khóa (GĐ9). Dùng đúng máy và trình duyệt đó; mất máy thì cần cấp lại khóa |
-| Trang nhiệm vụ báo tài khoản chưa có khóa ký      | Tài khoản tạo khóa trước GĐ6 của nhánh A. Chưa có chức năng tạo lại khóa; trên máy thử dùng `npm run db:reset` |
-| Tab "Kiểm tra toàn vẹn" báo khóa server đã đổi    | File `server/keys/server-signing-key.pem` bị xóa hoặc thay. Khôi phục file cũ nếu còn; nếu không, báo cả nhóm  |
-| PowerShell không cho chạy script                  | Dùng `setup.cmd`, hoặc `powershell -ExecutionPolicy Bypass -File .\setup.ps1`                                  |
-| `npm install` lỗi khi build `argon2` trên Windows | Cài "Desktop development with C++" của Visual Studio Build Tools, rồi chạy lại                                 |
+| Hiện tượng                                        | Cách xử lý                                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Cổng 3306 đang bị dùng`                          | Tắt XAMPP hoặc MySQL cài sẵn, hoặc đổi cổng ở `docker-compose.yml` và `MYSQL_PORT`                                             |
+| `Docker: đã cài nhưng chưa chạy`                  | Mở Docker Desktop, chờ biểu tượng chuyển xanh                                                                                  |
+| Trang kiểm tra: MySQL LỖI                         | `npm run db:up`, rồi `npm run db:password`                                                                                     |
+| `Access denied for user 'taskledger_app'`         | `npm run db:password`                                                                                                          |
+| Trình duyệt báo kết nối không an toàn             | `npm run certs -- --force`, đóng hết cửa sổ trình duyệt rồi mở lại                                                             |
+| Mã 2FA luôn báo sai                               | Đồng hồ máy tính lệch giờ: Cài đặt, Thời gian, bật đặt giờ tự động rồi bấm Đồng bộ ngay                                        |
+| Thao tác báo "Chữ ký đã quá hạn"                  | Đồng hồ máy lệch quá 5 phút so với server: bật đặt giờ tự động rồi thử lại                                                     |
+| Thao tác báo "Chưa mở khóa ký"                    | Tải lại trang rồi nhập mật khẩu khóa (khóa chỉ nằm trong bộ nhớ của tab)                                                       |
+| Màn mở khóa báo "Thiết bị này không có khóa"      | Khóa chỉ nằm trên trình duyệt đã tạo khóa (GĐ9). Dùng đúng máy và trình duyệt đó; mất máy thì Quản trị viên bấm "Cấp lại khóa" |
+| Trang nhiệm vụ báo tài khoản chưa có khóa ký      | Tài khoản tạo khóa trước GĐ6 của nhánh A. Quản trị viên bấm "Cấp lại khóa" ở trang tài khoản (GĐ10)                            |
+| Tab "Kiểm tra toàn vẹn" báo khóa server đã đổi    | File `server/keys/server-signing-key.pem` bị xóa hoặc thay. Khôi phục file cũ nếu còn; nếu không, báo cả nhóm                  |
+| PowerShell không cho chạy script                  | Dùng `setup.cmd`, hoặc `powershell -ExecutionPolicy Bypass -File .\setup.ps1`                                                  |
+| `npm install` lỗi khi build `argon2` trên Windows | Cài "Desktop development with C++" của Visual Studio Build Tools, rồi chạy lại                                                 |
 
 ## 10. Tài liệu
 

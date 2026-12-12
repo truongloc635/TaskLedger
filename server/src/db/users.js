@@ -1,5 +1,5 @@
 // Truy vấn bảng users (gói M02). Mọi câu SQL tham số hóa bằng dấu ?.
-import { query } from './pool.js';
+import { query, withTransaction } from './pool.js';
 
 export async function findByUsername(username) {
   const rows = await query('SELECT * FROM users WHERE username = ?', [username]);
@@ -167,6 +167,46 @@ export async function unlockUser(id) {
     "UPDATE users SET failed_login_count = 0, lock_count = 0, lock_until = NULL, status = IF(status = 'LOCKED', 'ACTIVE', status) WHERE id = ?",
     [id],
   );
+}
+
+/**
+ * Cấp lại khóa (A GĐ10): cất hai khóa công khai đang dùng vào retired_user_keys rồi bỏ chúng khỏi users,
+ * để người dùng tạo cặp khóa mới trên thiết bị mới (PUT /me/keys lại ghi được vì public_key đã NULL).
+ *
+ * Cùng một transaction, khóa dòng users bằng FOR UPDATE:
+ *   - Cất khóa cũ mà chưa kịp bỏ (hay ngược lại) thì lịch sử hỏng: bỏ mà không cất thì chữ ký cũ không
+ *     còn khóa để kiểm; cất mà không bỏ thì người dùng không tạo được khóa mới.
+ *   - Hai Quản trị viên bấm cùng lúc: người sau đợi, đọc thấy public_key đã NULL, trả false. Không cất
+ *     trùng hai lần.
+ * retired_at lấy giờ của Node (new Date(), ghi qua pool timezone 'Z'), đúng cách insertTaskEvent ghi
+ * task_events.created_at. Hai cột cùng một đồng hồ thì phép so "dòng nhật ký ghi trước hay sau lúc thôi
+ * dùng khóa" (db/taskEvents.js) mới đúng; dùng NOW() của MySQL thì lệch giờ hai máy là chọn sai khóa.
+ * @returns {Promise<boolean>} false nếu tài khoản chưa có khóa (không có gì để cấp lại)
+ */
+export function retireUserKeys(userId, adminId) {
+  return withTransaction(async connection => {
+    const [rows] = await connection.execute(
+      'SELECT public_key, signing_public_key FROM users WHERE id = ? FOR UPDATE',
+      [userId],
+    );
+    const currentKeys = rows[0];
+    if (!currentKeys?.public_key) return false;
+    await connection.execute(
+      `INSERT INTO retired_user_keys (user_id, public_key, signing_public_key, retired_at, retired_by)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        userId,
+        JSON.stringify(currentKeys.public_key),
+        currentKeys.signing_public_key ? JSON.stringify(currentKeys.signing_public_key) : null,
+        new Date(),
+        adminId,
+      ],
+    );
+    await connection.execute('UPDATE users SET public_key = NULL, signing_public_key = NULL WHERE id = ?', [
+      userId,
+    ]);
+    return true;
+  });
 }
 
 /** Đặt mật khẩu tạm: bắt đổi ở lần đăng nhập sau. KHÔNG đụng tới 2FA và khóa mã hóa. */

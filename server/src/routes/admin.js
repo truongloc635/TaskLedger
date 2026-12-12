@@ -5,6 +5,7 @@
 //   PATCH /users/:id                   role, clearance, status (ACTIVE/DISABLED)
 //   POST  /users/:id/unlock            mở khóa, đưa các bộ đếm về 0
 //   POST  /users/:id/reset-password    mật khẩu tạm mới; không đụng tới 2FA và khóa mã hóa
+//   POST  /users/:id/reset-keys        cấp lại khóa khi mất thiết bị: bỏ khóa đang dùng (A GĐ10)
 //   GET   /access-logs                 lọc userId, event, from, to; 50 dòng mỗi trang
 //   GET   /task-events/verify          kiểm toàn bộ chuỗi hash của nhật ký nhiệm vụ (A GĐ5)
 //   GET   /task-events/anchor          xuất mốc neo của đầu chuỗi, có chữ ký server (A GĐ7)
@@ -33,6 +34,7 @@ import {
   updateRoleClearanceStatus,
   unlockUser,
   setTempPassword,
+  retireUserKeys,
   toAdminUser,
 } from '../db/users.js';
 import { LOG_PAGE_SIZE, listAccessLogs } from '../db/accessLogs.js';
@@ -176,6 +178,30 @@ adminRouter.post(
     await endAllSessions(user.id);
     await logAccess('ADMIN_USER_CHANGED', { ...actor(req), targetId: `${user.id}:RESET_PASSWORD` }, req);
     res.json({ user: toAdminUser(await findAdminView(user.id)), temporaryPassword });
+  }),
+);
+
+// ---------- Cấp lại khóa khi mất thiết bị (A GĐ10) ----------
+//
+// Từ GĐ9 khóa bí mật chỉ nằm trên thiết bị đã tạo khóa, server không giữ. Mất thiết bị thì Quản trị
+// viên KHÔNG khôi phục được khóa cũ (không có gì để khôi phục), chỉ cho người dùng làm lại từ đầu:
+//   - Bỏ hai khóa công khai đang dùng (cất vào retired_user_keys để chữ ký cũ vẫn kiểm được).
+//   - Lần đăng nhập sau, người dùng tạo cặp khóa mới trên thiết bị đang cầm (bước 3 của SC03).
+//   - Nhiệm vụ cũ bọc cho khóa cũ thì không đọc được nữa; nhiệm vụ giao sau dùng khóa mới.
+// Kết thúc mọi phiên và kết nối chat: người đang giữ thiết bị bị mất (nếu còn phiên) phải đăng nhập
+// lại, không tiếp tục dùng khóa cũ đang mở trong tab.
+// Quản trị viên không đọc được gì mới nhờ thao tác này: khóa mới do người dùng tự sinh trên máy họ.
+adminRouter.post(
+  '/users/:id/reset-keys',
+  asyncHandler(async (req, res) => {
+    const user = await loadUser(req);
+    if (!(await retireUserKeys(user.id, req.user.id))) {
+      throw httpError(409, 'KEYS_NOT_SET', 'Tài khoản này chưa có khóa mã hóa, không có gì để cấp lại.');
+    }
+    await endAllSessions(user.id);
+    await integrations.disconnectUser(user.id);
+    await logAccess('ADMIN_USER_CHANGED', { ...actor(req), targetId: `${user.id}:RESET_KEYS` }, req);
+    res.json({ user: toAdminUser(await findAdminView(user.id)) });
   }),
 );
 

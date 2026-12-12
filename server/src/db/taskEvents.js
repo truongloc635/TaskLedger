@@ -67,11 +67,22 @@ export async function insertTaskEvent(connection, { taskId, action, actorId, dat
 /**
  * Lịch sử của một nhiệm vụ, cũ trước mới sau, kèm tên người làm.
  * LEFT JOIN: tài khoản đã bị xóa thì vẫn giữ dòng nhật ký (tên là null), không làm mất lịch sử.
+ *
+ * Khóa ký trả kèm mỗi dòng là khóa CÒN HIỆU LỰC LÚC GHI DÒNG ĐÓ (A GĐ10), không phải khóa hiện tại:
+ * người dùng được cấp lại khóa thì các dòng cũ vẫn kiểm bằng khóa cũ. Cách chọn: trong các khóa đã
+ * thôi dùng của người làm, lấy khóa thôi dùng SỚM NHẤT sau thời điểm ghi dòng; không có thì khóa hiện tại.
  */
 export function listTaskEvents(taskId) {
   return query(
     `SELECT task_events.id, task_events.action, task_events.actor_id, users.display_name AS actor_name,
-            users.signing_public_key AS actor_signing_public_key, task_events.data_hash, task_events.signature, task_events.signed_at,
+            COALESCE(
+              (SELECT retired_user_keys.signing_public_key FROM retired_user_keys
+               WHERE retired_user_keys.user_id = task_events.actor_id
+                 AND retired_user_keys.retired_at > task_events.created_at
+               ORDER BY retired_user_keys.retired_at LIMIT 1),
+              users.signing_public_key
+            ) AS actor_signing_public_key,
+            task_events.data_hash, task_events.signature, task_events.signed_at,
             task_events.prev_hash, task_events.entry_hash, task_events.created_at
      FROM task_events LEFT JOIN users ON users.id = task_events.actor_id
      WHERE task_events.task_id = ?
