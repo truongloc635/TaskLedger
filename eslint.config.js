@@ -5,14 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: [
-      '**/node_modules/**',
-      'docs/**',
-      'client/dist/**',
-      'contracts/artifacts/**',
-      'contracts/cache/**',
-      'contracts/coverage/**',
-    ],
+    ignores: ['**/node_modules/**', 'docs/**', 'client/dist/**'],
   },
   js.configs.recommended,
   {
@@ -32,10 +25,6 @@ export default [
     },
   },
   { files: ['server/src/ws/vulnerable/**'], rules: { 'no-restricted-syntax': 'off' } },
-  {
-    files: ['contracts/**/*.{js,cjs}'],
-    languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.mocha } },
-  },
   {
     files: ['client/**/*.{js,jsx}'],
     plugins: { react, 'react-hooks': reactHooks },

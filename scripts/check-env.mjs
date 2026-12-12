@@ -75,7 +75,6 @@ const portFree = port =>
 console.log('');
 for (const [port, what] of [
   [3306, 'MySQL'],
-  [8545, 'Hardhat'],
   [8443, 'server'],
   [5173, 'client'],
 ]) {
@@ -86,7 +85,7 @@ for (const [port, what] of [
     );
 }
 
-console.log('\nCòn cần tự cài: VS Code (khuyến nghị). Không cần MetaMask: ví sinh ngay trong trình duyệt.');
+console.log('\nCòn cần tự cài: VS Code (khuyến nghị).');
 if (missing) {
   console.log(`\nThiếu ${missing} công cụ. Cài theo gợi ý trên rồi mở terminal mới và chạy lại.\n`);
   process.exit(1);

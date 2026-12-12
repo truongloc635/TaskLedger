@@ -10,12 +10,6 @@ certs/*
 attacks/.env.attack
 
 # Sinh ra khi chạy
-shared/contract.json
-contracts/artifacts/
-contracts/cache/
-contracts/coverage/
-contracts/coverage.json
-contracts/typechain-types/
 client/dist/
 server/uploads/
 attacks/results/*.csv
