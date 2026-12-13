@@ -55,6 +55,7 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 // CSRF đặt TRƯỚC mọi router /api (đặt sau thì router đã xử lý xong, middleware không còn tác dụng)
+//Đảm bào mọi lệnh gọi đều bắt nguồn từ frontend của bạn không thì NHOTS
 app.use('/api', csrf);
 
 app.use('/api/v1/health', health);
