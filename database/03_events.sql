@@ -7,8 +7,6 @@
 --
 -- Event chạy với quyền người tạo (root), nên xóa được access_logs và
 -- security_events dù tài khoản ứng dụng không có quyền DELETE trên 2 bảng này.
--- Nhiệm vụ PENDING_CHAIN quá 15 phút KHÔNG xóa ở đây vì còn phải xóa file
--- trên đĩa: server làm việc đó (gói M04).
 -- =====================================================================
 SET NAMES utf8mb4;
 USE taskledger;
@@ -30,10 +28,6 @@ CREATE EVENT IF NOT EXISTS ev_purge_refresh_tokens
 CREATE EVENT IF NOT EXISTS ev_purge_ws_tickets
   ON SCHEDULE EVERY 10 MINUTE
   DO DELETE FROM ws_tickets WHERE expires_at < UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE;
-
-CREATE EVENT IF NOT EXISTS ev_purge_wallet_nonces
-  ON SCHEDULE EVERY 10 MINUTE
-  DO DELETE FROM wallet_nonces WHERE expires_at < UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE;
 
 CREATE EVENT IF NOT EXISTS ev_purge_ip_bans
   ON SCHEDULE EVERY 1 MINUTE

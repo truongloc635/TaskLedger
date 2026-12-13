@@ -10,7 +10,6 @@ import jwt from 'jsonwebtoken';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { requireAuth, requireRole } from '../src/auth/index.js';
 import { errorHandler } from '../src/auth/errors.js';
@@ -40,7 +39,6 @@ before(async () => {
 });
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02t\\_%']);
-  provider.destroy();
   await pool.end();
 });
 
@@ -59,7 +57,6 @@ test('đăng nhập đúng: trả thông tin user và đặt cookie tl_at an to�
     displayName: 'Người thử',
     role: 'STAFF',
     clearance: 2,
-    wallet: null,
     hasKeys: false,
   });
   // Chưa bật 2FA, còn mật khẩu tạm: phải đi tiếp tới bước thiết lập (GĐ4)
@@ -219,7 +216,6 @@ test('requireRole: đúng vai trò thì qua và có req.user, sai vai trò trả
     username: leader.username,
     role: 'LEADER',
     clearance: 2,
-    wallet: null,
     setupDone: true,
   });
 

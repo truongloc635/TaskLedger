@@ -11,7 +11,7 @@ import { usersRouter } from './routes/users.js';
 import { archiveRouter } from './routes/archive.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import { wsTicketRouter } from './routes/wsTicket.js';
-import { walletRouter } from './routes/wallet.js';
+import { serverKeyRouter } from './routes/serverKey.js';
 import { errorHandler } from './auth/errors.js';
 import { csrf } from './auth/csrf.js';
 import { config } from './config.js';
@@ -29,7 +29,7 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
-        connectSrc: ["'self'", `wss://localhost:${config.port}`, config.chain.rpcUrl],
+        connectSrc: ["'self'", `wss://localhost:${config.port}`],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
         frameAncestors: ["'none'"],
@@ -55,18 +55,19 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 // CSRF đặt TRƯỚC mọi router /api (đặt sau thì router đã xử lý xong, middleware không còn tác dụng)
+//Đảm bào mọi lệnh gọi đều bắt nguồn từ frontend của bạn không thì NHOTS
 app.use('/api', csrf);
 
 app.use('/api/v1/health', health);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/me', meRouter);
 app.use('/api/v1/admin', adminRouter);
-app.use('/api/v1/wallet', walletRouter); // M04
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05
 app.use('/api/v1/attachments', attachmentsRouter); // M05
 app.use('/api/v1/ws-ticket', wsTicketRouter); // M08
+app.use('/api/v1/server-key', serverKeyRouter); // A GĐ7: khóa công khai kiểm biên nhận
 // TODO M09: app.use('/api/v1/admin', securityAdminRouter);
 
 app.use('/api', (_req, res) =>

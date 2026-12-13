@@ -7,19 +7,17 @@ import argon2 from 'argon2';
 import { app } from '../src/app.js';
 import { pool, ping, query } from '../src/db/pool.js';
 import { seedAdmin } from '../scripts/seed-admin.js';
-import { provider } from '../src/chain/provider.js';
 
 const dbUp = await ping();
 after(async () => {
-  provider.destroy(); // ethers giữ timer khi node Hardhat chưa chạy, làm test không thoát
   await pool.end();
 });
 
-test('GET /api/v1/health trả ok, db, chain dạng boolean', async () => {
+test('GET /api/v1/health trả ok, db dạng boolean (bản tập trung không còn chain)', async () => {
   const res = await request(app).get('/api/v1/health').expect(200);
-  for (const k of ['ok', 'db', 'chain']) assert.equal(typeof res.body[k], 'boolean', k);
-  assert.equal(res.body.ok, res.body.db && res.body.chain);
-  assert.equal(res.body.chain, res.body.chainInfo.node && res.body.chainInfo.contract);
+  for (const k of ['ok', 'db']) assert.equal(typeof res.body[k], 'boolean', k);
+  assert.equal(res.body.ok, res.body.db);
+  assert.equal(res.body.chain, undefined);
   assert.equal(res.body.db, dbUp);
 });
 

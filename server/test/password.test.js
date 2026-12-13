@@ -7,7 +7,6 @@ import request from 'supertest';
 import { authenticator } from 'otplib';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { encryptSecret } from '../src/auth/totp.js';
 
@@ -20,7 +19,6 @@ let seq = 0;
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02p\\_%']);
-  provider.destroy();
   await pool.end();
 });
 

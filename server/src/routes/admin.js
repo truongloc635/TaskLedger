@@ -5,7 +5,11 @@
 //   PATCH /users/:id                   role, clearance, status (ACTIVE/DISABLED)
 //   POST  /users/:id/unlock            mở khóa, đưa các bộ đếm về 0
 //   POST  /users/:id/reset-password    mật khẩu tạm mới; không đụng tới 2FA và khóa mã hóa
+//   POST  /users/:id/reset-keys        cấp lại khóa khi mất thiết bị: bỏ khóa đang dùng (A GĐ10)
 //   GET   /access-logs                 lọc userId, event, from, to; 50 dòng mỗi trang
+//   GET   /task-events/verify          kiểm toàn bộ chuỗi hash của nhật ký nhiệm vụ (A GĐ5)
+//   GET   /task-events/anchor          xuất mốc neo của đầu chuỗi, có chữ ký server (A GĐ7)
+//   POST  /task-events/anchor/verify   nạp lại một mốc neo cũ để so với dữ liệu hiện tại (A GĐ7)
 //
 // Mọi thay đổi ghi nhật ký (ADMIN_USER_CHANGED, ADMIN_UNLOCK). Cột target chỉ chứa
 // "<id người bị sửa>:<các thao tác>", không chứa mật khẩu tạm.
@@ -30,9 +34,12 @@ import {
   updateRoleClearanceStatus,
   unlockUser,
   setTempPassword,
+  retireUserKeys,
   toAdminUser,
 } from '../db/users.js';
 import { LOG_PAGE_SIZE, listAccessLogs } from '../db/accessLogs.js';
+import { verifyTaskEventLog } from '../db/taskEvents.js';
+import { chainAnchorSchema, createChainAnchor, verifyChainAnchor } from '../audit/anchors.js';
 import { integrations } from '../integrations/index.js';
 
 export const adminRouter = Router();
@@ -139,7 +146,6 @@ adminRouter.patch(
       // tay. Không đóng thì người vừa bị bỏ quyền Quản trị viên vẫn nhận cảnh báo an ninh trên kết nối
       // cũ. Phiên đăng nhập vẫn giữ: giao diện tự xin vé mới và nối lại với vai trò mới.
       if (isNewlyDisabled || role !== user.role) await integrations.disconnectUser(user.id);
-      await integrations.syncMember(user.id);
       await logAccess(
         'ADMIN_USER_CHANGED',
         { ...actor(req), targetId: `${user.id}:${changed.join(',')}` },
@@ -175,6 +181,30 @@ adminRouter.post(
   }),
 );
 
+// ---------- Cấp lại khóa khi mất thiết bị (A GĐ10) ----------
+//
+// Từ GĐ9 khóa bí mật chỉ nằm trên thiết bị đã tạo khóa, server không giữ. Mất thiết bị thì Quản trị
+// viên KHÔNG khôi phục được khóa cũ (không có gì để khôi phục), chỉ cho người dùng làm lại từ đầu:
+//   - Bỏ hai khóa công khai đang dùng (cất vào retired_user_keys để chữ ký cũ vẫn kiểm được).
+//   - Lần đăng nhập sau, người dùng tạo cặp khóa mới trên thiết bị đang cầm (bước 3 của SC03).
+//   - Nhiệm vụ cũ bọc cho khóa cũ thì không đọc được nữa; nhiệm vụ giao sau dùng khóa mới.
+// Kết thúc mọi phiên và kết nối chat: người đang giữ thiết bị bị mất (nếu còn phiên) phải đăng nhập
+// lại, không tiếp tục dùng khóa cũ đang mở trong tab.
+// Quản trị viên không đọc được gì mới nhờ thao tác này: khóa mới do người dùng tự sinh trên máy họ.
+adminRouter.post(
+  '/users/:id/reset-keys',
+  asyncHandler(async (req, res) => {
+    const user = await loadUser(req);
+    if (!(await retireUserKeys(user.id, req.user.id))) {
+      throw httpError(409, 'KEYS_NOT_SET', 'Tài khoản này chưa có khóa mã hóa, không có gì để cấp lại.');
+    }
+    await endAllSessions(user.id);
+    await integrations.disconnectUser(user.id);
+    await logAccess('ADMIN_USER_CHANGED', { ...actor(req), targetId: `${user.id}:RESET_KEYS` }, req);
+    res.json({ user: toAdminUser(await findAdminView(user.id)) });
+  }),
+);
+
 // ---------- Nhật ký truy cập (chỉ đọc) ----------
 
 adminRouter.get(
@@ -183,5 +213,40 @@ adminRouter.get(
     const filter = accessLogsQuery.parse(req.query);
     const { items, total } = await listAccessLogs(filter);
     res.json({ items, total, page: filter.page, pageSize: LOG_PAGE_SIZE });
+  }),
+);
+
+// ---------- Kiểm chuỗi hash của nhật ký nhiệm vụ (A GĐ5) ----------
+//
+// Vì sao giao cho Quản trị viên: đây là việc giám sát hệ thống, không phải nghiệp vụ. Kết quả chỉ có
+// số dòng, hash và id dòng bị đứt; không có nội dung hay tên nhiệm vụ nào, nên không trái R-ACL-06
+// (Quản trị viên không được xem nhiệm vụ).
+//
+// Trả 200 kể cả khi chuỗi đứt: phép kiểm đã CHẠY XONG, kết quả là "đứt" (ok: false). Mã lỗi HTTP
+// dành cho trường hợp không kiểm được (database tắt...).
+adminRouter.get(
+  '/task-events/verify',
+  asyncHandler(async (req, res) => {
+    res.json(await verifyTaskEventLog());
+  }),
+);
+
+// ---------- Mốc neo của chuỗi nhật ký (A GĐ7) ----------
+//
+// Xuất: Quản trị viên tải file về rồi cất NGOÀI máy chủ. Cũng như phép kiểm chuỗi, mốc neo chỉ có số
+// dòng và hash, không có nội dung nhiệm vụ nào.
+adminRouter.get(
+  '/task-events/anchor',
+  asyncHandler(async (req, res) => {
+    res.json(await createChainAnchor());
+  }),
+);
+
+// Kiểm: trả 200 kể cả khi không khớp (phép kiểm đã chạy xong, kết quả là ok: false). File sai định
+// dạng thì 400 như mọi body sai khác.
+adminRouter.post(
+  '/task-events/anchor/verify',
+  asyncHandler(async (req, res) => {
+    res.json(await verifyChainAnchor(chainAnchorSchema.parse(req.body)));
   }),
 );

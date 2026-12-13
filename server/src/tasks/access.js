@@ -51,7 +51,6 @@ const WRONG_ACTOR_MESSAGE_BY_ACTION = {
  *   1. Có được XEM không?              không -> 404 (như loadVisibleTask)
  *   2. Có đúng VAI không?              không -> 403
  *   3. Trạng thái có cho phép không?   không -> 409
- *   4. Người gọi đã có ví chưa?        chưa  -> 400 (mọi hành động là giao dịch ký bằng ví)
  *
  * Vì sao bước 2 được trả 403 dù GĐ3 nói "không có quyền thì trả 404": tới bước 2 thì người gọi ĐÃ
  * được xem nhiệm vụ này (họ là thành viên hoặc Lãnh đạo), tức là đã biết nó tồn tại. Báo 403 không
@@ -68,9 +67,6 @@ export async function loadTaskForAction(user, taskId, action) {
   }
   if (!isAllowedInStatus(task, action)) {
     throw httpError(409, 'INVALID_STATE', 'Trạng thái hiện tại của nhiệm vụ không cho phép thao tác này.');
-  }
-  if (!user.wallet) {
-    throw httpError(400, 'WALLET_REQUIRED', 'Bạn cần liên kết ví trước khi thao tác trên nhiệm vụ.');
   }
   return task;
 }

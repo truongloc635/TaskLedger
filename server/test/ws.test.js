@@ -11,11 +11,10 @@ import { attachWebSocket } from '../src/ws/server.js';
 import { consumeTicket, hashTicket } from '../src/ws/tickets.js';
 import { config } from '../src/config.js';
 import { pool, ping, query, withTransaction } from '../src/db/pool.js';
-import { applyChainEvent } from '../src/tasks/applyChainEvent.js';
 import { purgeChat } from '../src/ws/chatClosing.js';
-import { provider } from '../src/chain/provider.js';
 import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
+import { generateSigningKeyPair, signActionBody } from './actionSigning.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -44,40 +43,37 @@ after(async () => {
     ]);
     await query('DELETE FROM users WHERE username LIKE ?', ['m08x\\_%']);
   }
-  provider.destroy();
   await pool.end();
 });
 
 // ---------- Tiện ích ----------
 
 /** Tài khoản đã thiết lập xong, kèm cookie phiên (như tasks.test.js). */
-async function createTestUser({ role = 'STAFF', clearance = 1, hasWallet = false } = {}) {
-  const user = { id: randomUUID(), username: `m08x_${RUN_ID}${userCounter++}`, role };
-  // Ví chỉ cần cho Lãnh đạo gọi chat-digest (M05 bắt buộc có ví mới ký được giao dịch)
-  const wallet = hasWallet ? '0x' + randomBytes(20).toString('hex') : null;
+async function createTestUser({ role = 'STAFF', clearance = 1 } = {}) {
+  // A GĐ6: kèm khóa ký để Lãnh đạo ký được hành động Hoàn thành.
+  const user = {
+    id: randomUUID(),
+    username: `m08x_${RUN_ID}${userCounter++}`,
+    role,
+    ...generateSigningKeyPair(),
+  };
   await query(
-    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, wallet_address) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE', ?)",
-    [user.id, user.username, role, clearance, wallet],
+    "INSERT INTO users (id, username, display_name, password_hash, must_change_password, totp_enabled, role, clearance, status, signing_public_key) VALUES (?, ?, 'Người thử chat', 'chua-dung-toi', FALSE, TRUE, ?, ?, 'ACTIVE', ?)",
+    [user.id, user.username, role, clearance, JSON.stringify(user.signingPublicKey)],
   );
   user.cookie = `tl_at=${(await createSession(user.id)).access}`;
   return user;
 }
 
 /**
- * Tạo nhiệm vụ thẳng trong database (cách tạo qua API đã có test ở M05). Mặc định: đã được chain
- * xác nhận (ASSIGNED), cấp mật 1, mọi thành viên đều đủ cấp mật.
+ * Tạo nhiệm vụ thẳng trong database (cách tạo qua API đã có test ở M05). Mặc định: ASSIGNED, cấp mật
+ * 1, mọi thành viên đều đủ cấp mật.
  */
-async function createTestTask({
-  leaderUser,
-  memberUsers,
-  classification = 1,
-  status = 'ASSIGNED',
-  chainTaskId = null,
-}) {
+async function createTestTask({ leaderUser, memberUsers, classification = 1, status = 'ASSIGNED' }) {
   const taskId = randomUUID();
   const fakeJson = JSON.stringify({ ct: 'AAAA', iv: 'AAAA' });
   await query(
-    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status, chain_task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY, ?, ?)',
+    'INSERT INTO tasks (id, leader_id, submitter_id, classification, enc_title, enc_description, form_hash, leader_key_wrap, deadline, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) + INTERVAL 7 DAY, ?)',
     [
       taskId,
       leaderUser.id,
@@ -88,7 +84,6 @@ async function createTestTask({
       '0x' + '0'.repeat(64),
       fakeJson,
       status,
-      chainTaskId,
     ],
   );
   for (const memberUser of memberUsers) {
@@ -596,68 +591,53 @@ function independentChatDigest(messageRows) {
   return '0x' + outerHash.digest('hex');
 }
 
-/** Nhiệm vụ đã nộp bài (SUBMITTED), có số trên chain, hai người đang ở trong phòng. */
+/** Nhiệm vụ đã nộp bài (SUBMITTED), hai người đang ở trong phòng. */
 async function createSubmittedTaskWithChat() {
-  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3, hasWallet: true });
+  const leaderUser = await createTestUser({ role: 'LEADER', clearance: 3 });
   const staffUser = await createTestUser();
-  const chainTaskId = 900000 + Math.floor(Math.random() * 90000000);
-  const taskId = await createTestTask({
-    leaderUser,
-    memberUsers: [staffUser],
-    status: 'SUBMITTED',
-    chainTaskId,
-  });
+  const taskId = await createTestTask({ leaderUser, memberUsers: [staffUser], status: 'SUBMITTED' });
   const [leaderSocket, staffSocket] = [await connectAs(leaderUser), await connectAs(staffUser)];
   await joinRoomAs(leaderSocket, taskId);
   await joinRoomAs(staffSocket, taskId);
-  return { leaderUser, staffUser, taskId, chainTaskId, leaderSocket, staffSocket };
+  return { leaderUser, staffUser, taskId, leaderSocket, staffSocket };
 }
 
 const countTaskMessages = async taskId =>
   Number((await query('SELECT COUNT(*) AS total FROM messages WHERE task_id = ?', [taskId]))[0].total);
 
+// POST phải qua lớp chống CSRF (cookie csrf khớp header X-CSRF-Token), như giao diện thật vẫn gửi.
+const TEST_CSRF_TOKEN = 'csrf-cua-test-ws-0123456789abcdefghijklmnopq';
+const completeTask = async (leaderUser, taskId) =>
+  request(httpServer)
+    .post(`/api/v1/tasks/${taskId}/complete`)
+    .set('Cookie', `${leaderUser.cookie}; csrf=${TEST_CSRF_TOKEN}`)
+    .set('X-CSRF-Token', TEST_CSRF_TOKEN)
+    .send(await signActionBody(leaderUser, taskId, 'complete', {})); // Lãnh đạo ký (A GĐ6)
+
 test(
-  'Nghiệm thu 4 và 5: dấu vân tay khớp cách tính độc lập; khóa phòng; Hoàn thành thì xóa sạch chat và báo chat.purged',
+  'Nghiệm thu 4 và 5: Hoàn thành thì dấu vân tay khớp cách tính độc lập, ghi vào nhật ký, xóa sạch chat và báo chat.purged',
   { skip },
   async () => {
-    const { leaderUser, taskId, chainTaskId, leaderSocket, staffSocket } =
-      await createSubmittedTaskWithChat();
+    const { leaderUser, taskId, leaderSocket, staffSocket } = await createSubmittedTaskWithChat();
     for (let index = 0; index < 3; index++) await sendChatAndWait(staffSocket, taskId);
     await sendChatAndWait(leaderSocket, taskId);
 
-    // Bước 1: Lãnh đạo lấy dấu vân tay qua REST của M05 (gọi computeChatDigest thật của M08)
-    const digestResponse = await request(httpServer)
-      .get(`/api/v1/tasks/${taskId}/chat-digest`)
-      .set('Cookie', leaderUser.cookie);
-    assert.equal(digestResponse.status, 200);
+    // Tính dấu vân tay ĐỘC LẬP từ chat đang lưu, trước khi Lãnh đạo bấm Hoàn thành
     const storedRows = await query('SELECT ct, iv FROM messages WHERE task_id = ? ORDER BY created_at, id', [
       taskId,
     ]);
-    assert.equal(digestResponse.body.chatDigest, independentChatDigest(storedRows));
-    assert.equal(digestResponse.body.chatCount, 4);
+    const expectedDigest = independentChatDigest(storedRows);
 
-    // Phòng đã khóa: không ai gửi thêm được, để dấu vân tay vẫn đúng lúc ký
-    const lockedReply = nextMessage(staffSocket);
-    staffSocket.send(JSON.stringify(buildChatSend(taskId)));
-    assert.equal((await lockedReply).code, 'ROOM_LOCKED');
-
-    // Bước 2: giao dịch complete được xác nhận, M05 áp dụng sự kiện (gọi purgeChat thật của M08)
+    // Một bước: khóa phòng, tính dấu vân tay (computeChatDigest thật của M08), xóa chat (purgeChat
+    // thật), đóng nhiệm vụ, ghi nhật ký.
     const purgedNotices = Promise.all([
       waitForMessageOfType(leaderSocket, 'chat.purged'),
       waitForMessageOfType(staffSocket, 'chat.purged'),
     ]);
-    await applyChainEvent(
-      { id: taskId },
-      {
-        txHash: '0x' + randomBytes(32).toString('hex'),
-        taskId: chainTaskId,
-        action: 'Complete',
-        actor: '0x' + randomBytes(20).toString('hex'),
-        dataHash: digestResponse.body.chatDigest,
-        block: 1,
-        at: new Date(),
-      },
-    );
+    const completeResponse = await completeTask(leaderUser, taskId);
+    assert.equal(completeResponse.status, 200);
+    assert.equal(completeResponse.body.chatDigest, expectedDigest);
+    assert.equal(completeResponse.body.chatCount, 4);
 
     assert.equal(await countTaskMessages(taskId), 0);
     assert.deepEqual(await purgedNotices, [
@@ -667,16 +647,45 @@ test(
     const [closedTask] = await query('SELECT status, chat_digest, chat_count FROM tasks WHERE id = ?', [
       taskId,
     ]);
-    assert.deepEqual(closedTask, {
-      status: 'COMPLETED',
-      chat_digest: digestResponse.body.chatDigest,
-      chat_count: 4,
-    });
+    assert.deepEqual(closedTask, { status: 'COMPLETED', chat_digest: expectedDigest, chat_count: 4 });
+    const [completeEvent] = await query(
+      "SELECT actor_id, data_hash FROM task_events WHERE task_id = ? AND action = 'complete'",
+      [taskId],
+    );
+    assert.deepEqual(completeEvent, { actor_id: leaderUser.id, data_hash: expectedDigest });
 
     // Đã bị đưa ra khỏi phòng: gửi tiếp là NOT_IN_ROOM
     const notInRoomReply = nextMessage(staffSocket);
     staffSocket.send(JSON.stringify(buildChatSend(taskId)));
     assert.equal((await notInRoomReply).code, 'NOT_IN_ROOM');
+    leaderSocket.close();
+    staffSocket.close();
+  },
+);
+
+test(
+  'Hoàn thành lỗi giữa chừng: chat còn nguyên, phòng MỞ LẠI ngay, nhiệm vụ chưa đóng',
+  { skip },
+  async () => {
+    const { leaderUser, taskId, leaderSocket, staffSocket } = await createSubmittedTaskWithChat();
+    await sendChatAndWait(staffSocket, taskId);
+
+    // Giả lập lỗi đúng lúc xóa chat (ví dụ mất kết nối database): transaction phải rollback.
+    const realPurgeChat = integrations.purgeChat;
+    integrations.purgeChat = async () => {
+      throw new Error('giả lập xóa chat thất bại');
+    };
+    try {
+      assert.equal((await completeTask(leaderUser, taskId)).status, 500);
+    } finally {
+      integrations.purgeChat = realPurgeChat;
+    }
+
+    assert.equal(await countTaskMessages(taskId), 1);
+    const [taskRow] = await query('SELECT status FROM tasks WHERE id = ?', [taskId]);
+    assert.equal(taskRow.status, 'SUBMITTED');
+    // Phòng không còn khóa: chat tiếp được ngay, không phải chờ 2 phút phòng tự mở
+    await sendChatAndWait(staffSocket, taskId);
     leaderSocket.close();
     staffSocket.close();
   },

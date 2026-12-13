@@ -7,7 +7,6 @@ import request from 'supertest';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { lockState } from '../src/auth/lockout.js';
 
@@ -19,7 +18,6 @@ let seq = 0;
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02l\\_%']);
-  provider.destroy();
   await pool.end();
 });
 

@@ -1,7 +1,7 @@
 /**
  * JSON chuẩn dùng để tính hash (mục 8 tài liệu thiết kế):
  * khóa sắp theo bảng chữ cái ở mọi cấp, không khoảng trắng, UTF-8.
- * Client và server PHẢI dùng chung hàm này, nếu không hash sẽ lệch với blockchain.
+ * Client và server PHẢI dùng chung hàm này, nếu không hai bên tính ra hai hash khác nhau.
  */
 export function canonicalJson(value) {
   if (value === null || typeof value !== 'object') {

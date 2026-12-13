@@ -119,7 +119,7 @@ async function startSession(req, res, user) {
   res.json({ user: toPublicUser(user), setup, next: setup.done ? 'DONE' : 'SETUP' });
 }
 
-// ---------- Bước 1: mật khẩu ----------
+//B1: Mật khẩu
 
 authRouter.post(
   '/login',
@@ -168,7 +168,7 @@ async function passwordStep(req, res, username, password) {
   await startSession(req, res, user);
 }
 
-// ---------- Bước 2: mã 2FA ----------
+// Bước 2 : Mã 2FA
 
 authRouter.post(
   '/2fa/verify',

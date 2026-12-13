@@ -34,28 +34,10 @@ export async function insertSubmission(connection, submission) {
   );
 }
 
-/**
- * Các phiên bản bài nộp ĐÃ ĐƯỢC BLOCKCHAIN XÁC NHẬN (tx_hash có giá trị), cũ trước mới sau.
- * Bài đã lưu mà Người nộp chưa ký giao dịch thì coi như chưa nộp (BR-09), giống cách xử lý phản hồi.
- * Vì vậy số phiên bản Lãnh đạo thấy có thể nhảy cóc (v1, v3): v2 đã lưu nhưng không được ký.
- */
-export async function findConfirmedSubmissions(taskId) {
+/** Mọi phiên bản bài nộp của nhiệm vụ, cũ trước mới sau. */
+export async function findSubmissions(taskId) {
   return query(
-    'SELECT id, version, submitter_id, enc_content, content_hash, tx_hash, created_at FROM submissions WHERE task_id = ? AND tx_hash IS NOT NULL ORDER BY version',
+    'SELECT id, version, submitter_id, enc_content, content_hash, created_at FROM submissions WHERE task_id = ? ORDER BY version',
     [taskId],
   );
-}
-
-/** Đánh dấu phiên bản bài nộp khớp submissionHash là đã lên chain (điền tx_hash). Không đụng nội dung. */
-export async function markSubmissionConfirmed(connection, { taskId, contentHash, txHash }) {
-  await connection.execute(
-    'UPDATE submissions SET tx_hash = ? WHERE task_id = ? AND content_hash = ? AND tx_hash IS NULL',
-    [txHash, taskId, contentHash],
-  );
-}
-
-/** Hash nội dung của mọi phiên bản bài nộp (M04 confirm-tx dùng làm giá trị kỳ vọng của Submit). */
-export async function findSubmissionContentHashes(taskId) {
-  const submissionRows = await query('SELECT content_hash FROM submissions WHERE task_id = ?', [taskId]);
-  return submissionRows.map(submissionRow => submissionRow.content_hash);
 }

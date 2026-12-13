@@ -8,14 +8,15 @@
     "dev": "node --watch-path=./src --watch-path=../shared/src src/index.js",
     "start": "node src/index.js",
     "test": "node --test --test-concurrency=1",
-    "seed:admin": "node scripts/seed-admin.js"
+    "seed:admin": "node scripts/seed-admin.js",
+    "anchor:export": "node scripts/anchor.js export",
+    "anchor:verify": "node scripts/anchor.js verify"
   },
   "dependencies": {
     "@taskledger/shared": "*",
     "argon2": "^0.41.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.7",
-    "ethers": "^6.13.4",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",

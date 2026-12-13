@@ -1,8 +1,6 @@
 node_modules
 docs
 database
-contracts/artifacts
-contracts/cache
 client/dist
 *.sol
 client/public/prototype.html

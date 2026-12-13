@@ -1,5 +1,5 @@
 // Truy vấn bảng users (gói M02). Mọi câu SQL tham số hóa bằng dấu ?.
-import { query } from './pool.js';
+import { query, withTransaction } from './pool.js';
 
 export async function findByUsername(username) {
   const rows = await query('SELECT * FROM users WHERE username = ?', [username]);
@@ -32,17 +32,21 @@ export async function updatePassword(id, passwordHash) {
   );
 }
 
-/** Lưu khóa mã hóa. Chỉ ghi được MỘT lần (M02-R10): trả false nếu đã có khóa. */
-export async function setKeysOnce(id, publicKey, encPrivateKey) {
+/**
+ * Lưu hai khóa CÔNG KHAI (mã hóa, ký). Chỉ ghi được MỘT lần (M02-R10): trả false nếu đã có khóa.
+ * A GĐ9: không còn khóa bí mật đã bọc; nó chỉ nằm trên thiết bị đã tạo khóa.
+ */
+export async function setKeysOnce(id, publicKey, signingPublicKey) {
   const r = await query(
-    'UPDATE users SET public_key = ?, enc_private_key = ? WHERE id = ? AND public_key IS NULL',
-    [JSON.stringify(publicKey), JSON.stringify(encPrivateKey), id],
+    `UPDATE users SET public_key = ?, signing_public_key = ?
+     WHERE id = ? AND public_key IS NULL`,
+    [JSON.stringify(publicKey), JSON.stringify(signingPublicKey), id],
   );
   return r.affectedRows === 1;
 }
 
 export async function findKeys(id) {
-  const rows = await query('SELECT public_key, enc_private_key FROM users WHERE id = ?', [id]);
+  const rows = await query('SELECT public_key, signing_public_key FROM users WHERE id = ?', [id]);
   return rows[0] || null;
 }
 
@@ -56,9 +60,8 @@ export const toPublicUser = u => ({
   displayName: u.display_name,
   role: u.role,
   clearance: u.clearance,
-  // M07: thanh trên hiện ví đang liên kết; hasKeys cho biết còn phải làm bước 3 của SC03 (tạo cặp khóa)
-  // hay sang thẳng SC04 (mở khóa). Chỉ là có hay không, không trả khóa ra ở đây.
-  wallet: u.wallet_address ?? null,
+  // hasKeys cho biết còn phải làm bước 3 của SC03 (tạo cặp khóa) hay sang thẳng SC04 (mở khóa).
+  // Chỉ là có hay không, không trả khóa ra ở đây.
   hasKeys: u.public_key !== null && u.public_key !== undefined,
 });
 
@@ -73,11 +76,12 @@ export const setupStatus = u => ({
 
 /**
  * Các thông tin cần để quyết định một người có được làm thành viên nhiệm vụ hay không: vai trò,
- * trạng thái, cấp mật, ví. Chỉ lấy đúng các cột này, không lấy password_hash hay bí mật 2FA.
+ * trạng thái, cấp mật, đã có khóa công khai chưa. Chỉ lấy đúng các cột này, không lấy password_hash
+ * hay bí mật 2FA.
  */
 export async function findTaskMemberCandidate(userId) {
   const candidateRows = await query(
-    'SELECT id, role, status, clearance, wallet_address FROM users WHERE id = ?',
+    'SELECT id, role, status, clearance, public_key IS NOT NULL AS has_keys FROM users WHERE id = ?',
     [userId],
   );
   return candidateRows[0] || null;
@@ -86,7 +90,6 @@ export async function findTaskMemberCandidate(userId) {
 /**
  * Nhân viên Lãnh đạo có thể chọn khi giao nhiệm vụ (M05-R03, R-ACL-03). Điều kiện:
  *   - vai trò STAFF, đang ACTIVE;
- *   - đã liên kết ví: mọi hành động trên nhiệm vụ là giao dịch ký bằng ví;
  *   - đã có khóa công khai: trình duyệt Lãnh đạo cần khóa này để BỌC khóa nhiệm vụ cho người đó.
  *     Chưa có khóa thì không bọc được, giao cho họ thì họ không bao giờ đọc được nhiệm vụ;
  *   - cấp mật >= minClearance (cấp mật của nhiệm vụ sắp giao).
@@ -94,7 +97,7 @@ export async function findTaskMemberCandidate(userId) {
  */
 export async function listStaffForAssignment(minClearance) {
   return query(
-    "SELECT id, display_name, clearance, wallet_address, public_key FROM users WHERE role = 'STAFF' AND status = 'ACTIVE' AND wallet_address IS NOT NULL AND public_key IS NOT NULL AND clearance >= ? ORDER BY display_name, id",
+    "SELECT id, display_name, clearance, public_key FROM users WHERE role = 'STAFF' AND status = 'ACTIVE' AND public_key IS NOT NULL AND clearance >= ? ORDER BY display_name, id",
     [minClearance],
   );
 }
@@ -105,7 +108,7 @@ export const ADMIN_PAGE_SIZE = 50;
 
 // Chỉ các cột cần cho màn hình quản trị: không có password_hash, bí mật 2FA, khóa bí mật
 const ADMIN_COLUMNS =
-  'id, username, display_name, role, clearance, status, must_change_password, totp_enabled, wallet_address, public_key IS NOT NULL AS has_keys, failed_login_count, lock_count, lock_until, last_login_at, created_at';
+  'id, username, display_name, role, clearance, status, must_change_password, totp_enabled, public_key IS NOT NULL AS has_keys, failed_login_count, lock_count, lock_until, last_login_at, created_at';
 
 /** Thoát ký tự đặc biệt của LIKE: tìm "50%" là tìm đúng chuỗi "50%", không phải "50" + bất kỳ. */
 const likeContains = s => '%' + s.replace(/[\\%_]/g, '\\$&') + '%';
@@ -166,6 +169,46 @@ export async function unlockUser(id) {
   );
 }
 
+/**
+ * Cấp lại khóa (A GĐ10): cất hai khóa công khai đang dùng vào retired_user_keys rồi bỏ chúng khỏi users,
+ * để người dùng tạo cặp khóa mới trên thiết bị mới (PUT /me/keys lại ghi được vì public_key đã NULL).
+ *
+ * Cùng một transaction, khóa dòng users bằng FOR UPDATE:
+ *   - Cất khóa cũ mà chưa kịp bỏ (hay ngược lại) thì lịch sử hỏng: bỏ mà không cất thì chữ ký cũ không
+ *     còn khóa để kiểm; cất mà không bỏ thì người dùng không tạo được khóa mới.
+ *   - Hai Quản trị viên bấm cùng lúc: người sau đợi, đọc thấy public_key đã NULL, trả false. Không cất
+ *     trùng hai lần.
+ * retired_at lấy giờ của Node (new Date(), ghi qua pool timezone 'Z'), đúng cách insertTaskEvent ghi
+ * task_events.created_at. Hai cột cùng một đồng hồ thì phép so "dòng nhật ký ghi trước hay sau lúc thôi
+ * dùng khóa" (db/taskEvents.js) mới đúng; dùng NOW() của MySQL thì lệch giờ hai máy là chọn sai khóa.
+ * @returns {Promise<boolean>} false nếu tài khoản chưa có khóa (không có gì để cấp lại)
+ */
+export function retireUserKeys(userId, adminId) {
+  return withTransaction(async connection => {
+    const [rows] = await connection.execute(
+      'SELECT public_key, signing_public_key FROM users WHERE id = ? FOR UPDATE',
+      [userId],
+    );
+    const currentKeys = rows[0];
+    if (!currentKeys?.public_key) return false;
+    await connection.execute(
+      `INSERT INTO retired_user_keys (user_id, public_key, signing_public_key, retired_at, retired_by)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        userId,
+        JSON.stringify(currentKeys.public_key),
+        currentKeys.signing_public_key ? JSON.stringify(currentKeys.signing_public_key) : null,
+        new Date(),
+        adminId,
+      ],
+    );
+    await connection.execute('UPDATE users SET public_key = NULL, signing_public_key = NULL WHERE id = ?', [
+      userId,
+    ]);
+    return true;
+  });
+}
+
 /** Đặt mật khẩu tạm: bắt đổi ở lần đăng nhập sau. KHÔNG đụng tới 2FA và khóa mã hóa. */
 export async function setTempPassword(id, passwordHash) {
   await query('UPDATE users SET password_hash = ?, must_change_password = TRUE WHERE id = ?', [
@@ -184,7 +227,6 @@ export const toAdminUser = u => ({
   status: u.status,
   mustChangePassword: Boolean(u.must_change_password),
   totpEnabled: Boolean(u.totp_enabled),
-  wallet: u.wallet_address,
   hasKeys: Boolean(u.has_keys),
   failedLoginCount: u.failed_login_count,
   lockCount: u.lock_count,
@@ -192,51 +234,3 @@ export const toAdminUser = u => ({
   lastLoginAt: u.last_login_at,
   createdAt: u.created_at,
 });
-
-/**
- * Gắn ví cho tài khoản (M04-R03). Trả về:
- *   'LINKED'         đã gắn (hoặc tài khoản vốn đã gắn đúng ví này: gửi lại không lỗi);
- *   'WALLET_TAKEN'   ví đã thuộc tài khoản KHÁC (cột wallet_address có UNIQUE);
- *   'HAS_OTHER_WALLET' tài khoản này đã gắn một ví khác.
- *
- * Điều kiện "wallet_address IS NULL OR = ví này" nằm ngay trong UPDATE: không đổi được ví đã gắn.
- * Đổi ví khi đang có nhiệm vụ mở là hỏng việc: contract ghi task.leader, task.submitter là ví CŨ,
- * ví mới không ký được gì cho các nhiệm vụ đó. Muốn đổi thì Quản trị viên xử lý riêng.
- */
-export async function linkWalletToUser(userId, walletAddress) {
-  try {
-    const updateResult = await query(
-      'UPDATE users SET wallet_address = ? WHERE id = ? AND (wallet_address IS NULL OR wallet_address = ?)',
-      [walletAddress, userId, walletAddress],
-    );
-    return updateResult.affectedRows === 1 ? 'LINKED' : 'HAS_OTHER_WALLET';
-  } catch (error) {
-    // UNIQUE uq_users_wallet: MySQL tự chặn hai tài khoản dùng chung một ví, kể cả khi hai
-    // request gửi cùng lúc. Không cần SELECT kiểm trước (kiểm trước vẫn lọt khi chạy đua).
-    if (error.code === 'ER_DUP_ENTRY') return 'WALLET_TAKEN';
-    throw error;
-  }
-}
-
-/** Id tài khoản đang giữ ví này, hoặc null. Ví lưu chữ thường nên tra bằng chữ thường. */
-export async function findUserIdByWallet(walletAddress) {
-  const userRows = await query('SELECT id FROM users WHERE wallet_address = ?', [
-    walletAddress.toLowerCase(),
-  ]);
-  return userRows[0]?.id ?? null;
-}
-
-/** Mọi tài khoản đã liên kết ví, kèm các cột cần để tính vai trò trên chain (reconcile dùng). */
-export async function listUsersWithWallet() {
-  return query(
-    'SELECT id, role, status, clearance, wallet_address FROM users WHERE wallet_address IS NOT NULL',
-  );
-}
-
-/** Tên hiển thị của người đang giữ ví này, hoặc null nếu ví không thuộc tài khoản nào. */
-export async function findDisplayNameByWallet(walletAddress) {
-  const userRows = await query('SELECT display_name FROM users WHERE wallet_address = ?', [
-    walletAddress.toLowerCase(),
-  ]);
-  return userRows[0]?.display_name ?? null;
-}

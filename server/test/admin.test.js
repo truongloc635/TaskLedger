@@ -6,7 +6,6 @@ import request from 'supertest';
 import { passwordProblems } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { createSession } from '../src/auth/session.js';
 import { logAccess } from '../src/auth/index.js';
@@ -21,18 +20,16 @@ let seq = 0;
 
 // Thay hàm giả của các gói khác bằng bản ghi lại lời gọi; trả lại bản gốc sau mỗi test
 const realIntegrations = { ...integrations };
-const calls = { findOpenTasksAbove: [], syncMember: [], disconnectUser: [] };
+const calls = { findOpenTasksAbove: [], disconnectUser: [] };
 function spyIntegrations({ openTasks = [] } = {}) {
   for (const k of Object.keys(calls)) calls[k] = [];
   integrations.findOpenTasksAbove = async (...a) => (calls.findOpenTasksAbove.push(a), openTasks);
-  integrations.syncMember = async (...a) => void calls.syncMember.push(a);
   integrations.disconnectUser = async (...a) => void calls.disconnectUser.push(a);
 }
 afterEach(() => Object.assign(integrations, realIntegrations));
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02x\\_%']);
-  provider.destroy();
   await pool.end();
 });
 
@@ -249,49 +246,38 @@ test('hạ cấp mật khi còn nhiệm vụ mật cao hơn: 409 kèm danh sách
   assert.deepEqual(res.body.error.tasks, tasks);
   assert.deepEqual(calls.findOpenTasksAbove, [[u.id, 1]]);
   assert.equal((await row(u.id)).clearance, 3);
-  assert.equal(calls.syncMember.length, 0);
 });
 
-test(
-  'hạ cấp mật khi không còn nhiệm vụ: đổi được, gọi syncMember; nâng cấp mật thì không cần kiểm',
-  { skip },
-  async () => {
-    const u = await newUser({ clearance: 3 });
-    spyIntegrations();
-    assert.equal((await as().patch(`/users/${u.id}`, { clearance: 2 }).expect(200)).body.user.clearance, 2);
-    assert.deepEqual(calls.syncMember, [[u.id]]);
-    assert.equal((await lastLog(admin.username, 'ADMIN_USER_CHANGED')).target, `${u.id}:CLEARANCE`);
+test('hạ cấp mật khi không còn nhiệm vụ: đổi được; nâng cấp mật thì không cần kiểm', { skip }, async () => {
+  const u = await newUser({ clearance: 3 });
+  spyIntegrations();
+  assert.equal((await as().patch(`/users/${u.id}`, { clearance: 2 }).expect(200)).body.user.clearance, 2);
+  assert.equal((await lastLog(admin.username, 'ADMIN_USER_CHANGED')).target, `${u.id}:CLEARANCE`);
 
-    spyIntegrations();
-    await as().patch(`/users/${u.id}`, { clearance: 3 }).expect(200);
-    assert.equal(calls.findOpenTasksAbove.length, 0);
-  },
-);
+  spyIntegrations();
+  await as().patch(`/users/${u.id}`, { clearance: 3 }).expect(200);
+  assert.equal(calls.findOpenTasksAbove.length, 0);
+});
 
-test(
-  'vô hiệu hóa: phiên chết ngay, đóng kết nối chat, đồng bộ contract, không đăng nhập được (R13)',
-  { skip },
-  async () => {
-    const u = await newUser();
-    await request(app).get('/api/v1/auth/me').set('Cookie', u.cookie).expect(200);
-    spyIntegrations();
-    const res = await as().patch(`/users/${u.id}`, { status: 'DISABLED' }).expect(200);
-    assert.equal(res.body.user.status, 'DISABLED');
-    assert.deepEqual(calls.disconnectUser, [[u.id]]);
-    assert.deepEqual(calls.syncMember, [[u.id]]);
-    await request(app).get('/api/v1/auth/me').set('Cookie', u.cookie).expect(401);
-    const [{ alive }] = await query(
-      'SELECT COUNT(*) AS alive FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL',
-      [u.id],
-    );
-    assert.equal(Number(alive), 0);
-    await login(u.username, PASSWORD).expect(401);
+test('vô hiệu hóa: phiên chết ngay, đóng kết nối chat, không đăng nhập được (R13)', { skip }, async () => {
+  const u = await newUser();
+  await request(app).get('/api/v1/auth/me').set('Cookie', u.cookie).expect(200);
+  spyIntegrations();
+  const res = await as().patch(`/users/${u.id}`, { status: 'DISABLED' }).expect(200);
+  assert.equal(res.body.user.status, 'DISABLED');
+  assert.deepEqual(calls.disconnectUser, [[u.id]]);
+  await request(app).get('/api/v1/auth/me').set('Cookie', u.cookie).expect(401);
+  const [{ alive }] = await query(
+    'SELECT COUNT(*) AS alive FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL',
+    [u.id],
+  );
+  assert.equal(Number(alive), 0);
+  await login(u.username, PASSWORD).expect(401);
 
-    // Kích hoạt lại thì đăng nhập được
-    await as().patch(`/users/${u.id}`, { status: 'ACTIVE' }).expect(200);
-    await login(u.username, PASSWORD).expect(200);
-  },
-);
+  // Kích hoạt lại thì đăng nhập được
+  await as().patch(`/users/${u.id}`, { status: 'ACTIVE' }).expect(200);
+  await login(u.username, PASSWORD).expect(200);
+});
 
 test('đổi vai trò: sang ADMIN thì bỏ cấp mật; từ ADMIN sang STAFF phải có cấp mật', { skip }, async () => {
   const u = await newUser({ role: 'LEADER', clearance: 2 });

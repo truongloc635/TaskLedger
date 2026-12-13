@@ -2,7 +2,7 @@
 //
 // Khi nhiệm vụ kết thúc (Hoàn thành hoặc Đã hủy), chat bị xóa vĩnh viễn, Nhân viên chỉ còn thấy tiêu
 // đề. Form giao và mọi phiên bản bài nộp chỉ còn lại ở đây, trong kho của Lãnh đạo đã giao việc.
-// Mỗi nhiệm vụ kèm chatDigest: dấu vân tay cuộc trò chuyện đã xóa, đối chiếu được với blockchain.
+// Mỗi nhiệm vụ kèm chatDigest: dấu vân tay cuộc trò chuyện đã xóa, đối chiếu được với nhật ký task_events.
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
 import { requireAuth, requireRole, asyncHandler } from '../auth/index.js';

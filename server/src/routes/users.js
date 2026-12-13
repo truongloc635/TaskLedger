@@ -12,7 +12,7 @@ import { listStaffForAssignment } from '../db/users.js';
 export const usersRouter = Router();
 
 // Chỉ Lãnh đạo: chỉ họ giao việc. Nhân viên không cần, và không nên, biết danh sách đồng nghiệp cùng
-// cấp mật và địa chỉ ví của họ.
+// cấp mật và khóa công khai của họ.
 usersRouter.use(requireAuth, requireRole(ROLE.LEADER));
 
 // minClearance đến từ URL nên là chuỗi: z.coerce đổi sang số rồi mới kiểm tra 1..3.
@@ -34,7 +34,6 @@ usersRouter.get(
         id: staffRow.id,
         displayName: staffRow.display_name,
         clearance: staffRow.clearance,
-        wallet: staffRow.wallet_address,
         publicKey: staffRow.public_key, // để trình duyệt Lãnh đạo bọc khóa nhiệm vụ cho người này
       })),
     });

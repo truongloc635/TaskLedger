@@ -2,7 +2,7 @@
   "name": "taskledger",
   "private": true,
   "version": "0.1.0",
-  "description": "Hệ thống Quản lý Nhiệm vụ Bí mật Phi tập trung (đồ án môn học)",
+  "description": "Hệ thống Quản lý Nhiệm vụ Bí mật, bản tập trung (đồ án môn học)",
   "type": "module",
   "engines": {
     "node": ">=24",
@@ -12,7 +12,6 @@
     "shared",
     "server",
     "client",
-    "contracts",
     "attacks"
   ],
   "scripts": {
@@ -25,9 +24,9 @@
     "db:password": "node scripts/db-password.mjs",
     "db:shell": "node scripts/db-shell.mjs",
     "seed:admin": "npm run seed:admin -w server",
-    "chain": "npm run node -w contracts",
-    "deploy": "npm run deploy -w contracts",
-    "dev": "node scripts/dev-clean.mjs && concurrently --kill-others-on-fail -n chain,deploy,server,client -c magenta,yellow,cyan,green \"npm run node -w contracts\" \"wait-on -t 60000 tcp:127.0.0.1:8545 && npm run deploy:dev -w contracts\" \"wait-on -t 90000 file:shared/contract.json && npm run dev -w server\" \"npm run dev -w client\"",
+    "anchor:export": "npm run anchor:export -w server --",
+    "anchor:verify": "npm run anchor:verify -w server --",
+    "dev": "concurrently --kill-others-on-fail -n server,client -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -41,13 +40,10 @@
     "eslint-plugin-react": "^7.37.2",
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.14.0",
-    "prettier": "^3.4.2",
-    "wait-on": "^8.0.1"
+    "prettier": "^3.4.2"
   },
   "allowScripts": {
     "argon2@0.41.1": true,
-    "esbuild@0.21.5": true,
-    "keccak@3.0.4": true,
-    "secp256k1@4.0.5": true
+    "esbuild@0.21.5": true
   }
 }

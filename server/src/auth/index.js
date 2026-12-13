@@ -4,7 +4,7 @@
 //   router.get('/tasks', requireAuth, handler);                       // req.user có sẵn
 //   router.post('/tasks', requireAuth, requireRole(ROLE.LEADER), handler);
 //
-// req.user = { id, username, role, clearance, wallet, setupDone }
+// req.user = { id, username, role, clearance, setupDone }
 //
 // requireAuth AN TOÀN THEO MẶC ĐỊNH: tài khoản chưa đổi mật khẩu tạm hoặc chưa bật 2FA bị chặn
 // (403 SETUP_REQUIRED). Các gói khác chỉ cần dùng requireAuth, không thể quên bước kiểm tra này.
@@ -39,7 +39,6 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
     username: user.username,
     role: user.role,
     clearance: user.clearance,
-    wallet: user.wallet_address,
     setupDone: isSetupDone(user),
   };
   next();

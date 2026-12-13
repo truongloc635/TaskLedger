@@ -1,6 +1,6 @@
 /**
  * SHA-256 chạy được cả trên Node 20 và trình duyệt (Web Crypto).
- * Trả về "0x" + 64 ký tự hex, đúng định dạng bytes32 trên blockchain và cột CHAR(66) trong MySQL.
+ * Trả về "0x" + 64 ký tự hex, khớp cột CHAR(66) trong MySQL.
  */
 const toBytes = input => (typeof input === 'string' ? new TextEncoder().encode(input) : input);
 

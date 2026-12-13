@@ -8,7 +8,6 @@ import request from 'supertest';
 import { app } from '../src/app.js';
 import { testApp } from './helpers.js';
 import { pool, ping, query } from '../src/db/pool.js';
-import { provider } from '../src/chain/provider.js';
 import { hashPassword } from '../src/auth/password.js';
 import { AUTH_RATE_LIMIT } from '../src/auth/rateLimit.js';
 
@@ -20,7 +19,6 @@ let seq = 0;
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02c\\_%']);
-  provider.destroy();
   await pool.end();
 });
 

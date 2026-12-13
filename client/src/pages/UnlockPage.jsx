@@ -1,19 +1,32 @@
-// SC04 Mở khóa mã hóa (M07-R04): sau mỗi lần đăng nhập, nhập mật khẩu khóa để mở khóa bí mật ECDH
-// và khóa ví (M07 GĐ13, ví nằm chung bản mã, không dùng MetaMask).
+// SC04 Mở khóa mã hóa (M07-R04): sau mỗi lần đăng nhập, nhập mật khẩu khóa để mở khóa bí mật ECDH và
+// khóa ký ECDSA (A GĐ6).
 //
 // Khóa đã mở chỉ nằm trong bộ nhớ của tab (keyStore, M06-R10). Tải lại trang hay mở tab mới là phải
-// nhập lại: đó là cố ý, không lưu khóa xuống bộ nhớ lưu bền nào của trình duyệt.
-import { useState } from 'react';
+// nhập lại: đó là cố ý, không lưu khóa đã mở xuống bộ nhớ lưu bền nào của trình duyệt.
+//
+// A GĐ9: bản bọc khóa bí mật lấy từ THIẾT BỊ NÀY (deviceKeys.js), không còn tải từ server. Server chỉ
+// đưa khóa công khai để đối chiếu. Ba trường hợp:
+//   ready     máy có bản bọc đúng khóa đang dùng: hiện ô nhập mật khẩu khóa như cũ
+//   missing   máy mới / đã xóa dữ liệu trình duyệt: báo không mở được ở đây, KHÔNG hiện ô mật khẩu
+//             (có nhập đúng mật khẩu cũng không có gì để mở)
+//   outdated  bản bọc của khóa cũ (Quản trị viên đã cấp lại khóa): bỏ bản cũ, báo như missing
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { api, apiErrorMessage } from '../api/client.js';
 import { unlockUserKeys, keyStore, WrongPassphraseError } from '../crypto/index.js';
-import { linkBrowserWallet, walletAddressFromKey } from '../chain/wallet.js';
+import { loadDeviceKeys, forgetDeviceKeys, deviceKeyStatus } from '../deviceKeys.js';
 import { useSession, requiredGatePath, homePathFor } from '../session.jsx';
 import { AuthShell } from './AuthShell.jsx';
 
-const OLD_KEYS_MESSAGE =
-  'Khóa của bạn được tạo trước khi có ví trong trình duyệt nên chưa có ví. Bạn vẫn đọc được nhiệm vụ, ' +
-  'nhưng chưa ký được giao dịch. Liên hệ Quản trị viên để đặt lại khóa (tạo khóa và ví mới).';
+/** Đọc khóa công khai trên server rồi so với bản bọc trên thiết bị. */
+async function checkThisDevice(userId) {
+  const { data: serverKeys } = await api.get('/me/keys');
+  const deviceKeys = loadDeviceKeys(userId);
+  const status = deviceKeyStatus(deviceKeys, serverKeys);
+  // Bản bọc của khóa cũ không bao giờ dùng lại được (server không nhận lại khóa cũ): bỏ luôn cho gọn.
+  if (status === 'outdated') forgetDeviceKeys(userId);
+  return { status, deviceKeys: status === 'ready' ? deviceKeys : null };
+}
 
 export function UnlockPage() {
   const session = useSession();
@@ -21,30 +34,24 @@ export function UnlockPage() {
   const [passphrase, setPassphrase] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isBusy, setIsBusy] = useState(false);
-  const [walletWarning, setWalletWarning] = useState('');
+  // null: đang kiểm thiết bị; sau đó { status, deviceKeys }
+  const [deviceCheck, setDeviceCheck] = useState(null);
+
+  const userId = session.user?.id;
+  const isOnThisPage = session.status !== 'loading' && requiredGatePath(session) === '/mo-khoa';
+
+  useEffect(() => {
+    if (!isOnThisPage || !userId) return;
+    let isCancelled = false;
+    checkThisDevice(userId)
+      .then(result => !isCancelled && setDeviceCheck(result))
+      .catch(error => !isCancelled && setErrorMessage(apiErrorMessage(error)));
+    return () => {
+      isCancelled = true;
+    };
+  }, [isOnThisPage, userId]);
 
   if (session.status === 'loading') return null;
-  // Màn cảnh báo ví đứng TRƯỚC chốt chặn: mở khóa xong thì chốt chặn sẽ chuyển trang ngay, người dùng
-  // không kịp đọc cảnh báo.
-  if (walletWarning) {
-    return (
-      <AuthShell>
-        <h1 style={{ fontSize: 30 }}>Đã mở khóa</h1>
-        <div className="note warn" role="alert" style={{ marginTop: 12 }}>
-          {walletWarning}
-        </div>
-        <button
-          type="button"
-          className="btn"
-          style={{ marginTop: 16 }}
-          onClick={() => navigate(homePathFor(session.user), { replace: true })}
-        >
-          Tiếp tục
-        </button>
-      </AuthShell>
-    );
-  }
-
   const gatePath = requiredGatePath(session);
   if (gatePath !== '/mo-khoa') return <Navigate to={gatePath ?? homePathFor(session.user)} replace />;
 
@@ -54,16 +61,17 @@ export function UnlockPage() {
     if (!passphrase) return setErrorMessage('Nhập mật khẩu khóa để giải mã dữ liệu.');
     setIsBusy(true);
     try {
-      const { data } = await api.get('/me/keys');
-      const { privateKey, walletPrivateKey } = await unlockUserKeys(data.encPrivateKey, passphrase);
+      const { privateKey, signingKey } = await unlockUserKeys(
+        deviceCheck.deviceKeys.encPrivateKey,
+        passphrase,
+      );
       keyStore.setPrivateKey(privateKey);
+      // Tài khoản tạo khóa trước GĐ6 không có khóa ký: vẫn cho vào đọc nhiệm vụ, chat; trang chi tiết sẽ
+      // báo là chưa thao tác được (TaskDetailPage).
+      if (signingKey) keyStore.setSigningKey(signingKey);
       setPassphrase('');
-
-      const problem = walletPrivateKey ? await prepareWallet(walletPrivateKey) : OLD_KEYS_MESSAGE;
       session.markKeyUnlocked();
-      // Có vấn đề về ví thì vẫn cho vào (đọc nhiệm vụ, chat vẫn được), nhưng dừng lại cho người dùng đọc.
-      if (problem) setWalletWarning(problem);
-      else navigate(homePathFor(session.user), { replace: true });
+      navigate(homePathFor(session.user), { replace: true });
     } catch (error) {
       setErrorMessage(
         error instanceof WrongPassphraseError ? 'Mật khẩu khóa không đúng.' : apiErrorMessage(error),
@@ -73,29 +81,47 @@ export function UnlockPage() {
     }
   };
 
-  /**
-   * Đưa khóa ví vào kho; ví chưa liên kết (lần thiết lập trước bị lỗi mạng) thì liên kết luôn.
-   * @returns {Promise<string>} câu báo vấn đề, hoặc '' nếu ví đã sẵn sàng ký
-   */
-  async function prepareWallet(walletPrivateKey) {
-    keyStore.setWalletPrivateKey(walletPrivateKey);
-    const browserWallet = walletAddressFromKey(walletPrivateKey);
-    walletPrivateKey.fill(0);
-    const linkedWallet = session.user.wallet?.toLowerCase() ?? null;
-    if (linkedWallet === browserWallet) return '';
-    if (linkedWallet) {
-      return (
-        `Tài khoản đang liên kết ví ${linkedWallet}, khác ví trong khóa của bạn (${browserWallet}). ` +
-        'Bạn vẫn đọc được nhiệm vụ nhưng chưa ký được giao dịch. Nhờ Quản trị viên gỡ ví cũ.'
-      );
-    }
-    try {
-      await linkBrowserWallet();
-      await session.reloadSession();
-      return '';
-    } catch (error) {
-      return `Chưa liên kết được ví (${apiErrorMessage(error)}). Vào Hồ sơ để thử lại.`;
-    }
+  const logoutButton = (
+    <button type="button" className="btn ghost sm" style={{ marginTop: 22 }} onClick={session.logout}>
+      Đăng xuất
+    </button>
+  );
+
+  if (!deviceCheck) {
+    return (
+      <AuthShell>
+        <h1 style={{ fontSize: 30 }}>Mở khóa mã hóa</h1>
+        {errorMessage ? (
+          <div className="note bad" role="alert" style={{ marginTop: 12 }}>
+            {errorMessage}
+          </div>
+        ) : (
+          <p className="muted" style={{ marginTop: 8 }}>
+            Đang kiểm tra khóa trên thiết bị này…
+          </p>
+        )}
+        {logoutButton}
+      </AuthShell>
+    );
+  }
+
+  if (deviceCheck.status !== 'ready') {
+    return (
+      <AuthShell>
+        <h1 style={{ fontSize: 30 }}>Thiết bị này không có khóa</h1>
+        <div className="note bad" role="alert" style={{ marginTop: 12 }}>
+          {deviceCheck.status === 'outdated'
+            ? 'Khóa cất trên trình duyệt này là khóa cũ, tài khoản đã được cấp khóa mới ở nơi khác.'
+            : 'Trình duyệt này không giữ khóa của tài khoản.'}{' '}
+          Khóa chỉ nằm trên thiết bị và trình duyệt đã tạo khóa, nên ở đây không đọc được nhiệm vụ hay chat.
+        </div>
+        <p className="muted small" style={{ marginTop: 12 }}>
+          Hãy dùng đúng thiết bị đó. Nếu đã mất thiết bị hoặc đã xóa dữ liệu trình duyệt, liên hệ Quản trị
+          viên để được cấp lại khóa; nhiệm vụ cũ sẽ không đọc được nữa.
+        </p>
+        {logoutButton}
+      </AuthShell>
+    );
   }
 
   return (
@@ -103,8 +129,8 @@ export function UnlockPage() {
       <form onSubmit={submit} noValidate>
         <h1 style={{ fontSize: 30 }}>Mở khóa mã hóa</h1>
         <p className="muted" style={{ marginTop: 8 }}>
-          Nhập mật khẩu khóa để giải mã khóa bí mật ECDH và ví ký giao dịch ngay trên trình duyệt. Khóa chỉ
-          nằm trong bộ nhớ của tab này.
+          Nhập mật khẩu khóa để mở khóa mã hóa và khóa ký cất trên thiết bị này. Khóa đã mở chỉ nằm trong bộ
+          nhớ của tab này.
         </p>
         <label className="f" htmlFor="unlock-passphrase">
           Mật khẩu khóa
@@ -125,9 +151,7 @@ export function UnlockPage() {
         <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={isBusy}>
           {isBusy ? 'Đang mở khóa…' : 'Mở khóa'}
         </button>
-        <button type="button" className="btn ghost sm" style={{ marginTop: 22 }} onClick={session.logout}>
-          Đăng xuất
-        </button>
+        {logoutButton}
       </form>
     </AuthShell>
   );

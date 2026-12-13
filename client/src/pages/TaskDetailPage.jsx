@@ -1,21 +1,25 @@
-// SC08–SC11 Chi tiết nhiệm vụ: nội dung đã giải mã, hành động theo vai trò, bài nộp (Lãnh đạo), lịch sử
-// blockchain và kiểm toàn vẹn (M07-R06, R10). Chat mã hóa đầu-cuối nằm bên phải (TaskChat, R09).
+// SC08–SC11 Chi tiết nhiệm vụ: nội dung đã giải mã, hành động theo vai trò, bài nộp (Lãnh đạo), nhật
+// ký hành động và kiểm toàn vẹn (M07-R06, R10). Chat mã hóa đầu-cuối nằm bên phải (TaskChat, R09).
 //
-// Hành động hiện theo vai trò và trạng thái (bảng T1–T7). Đây chỉ để giao diện gọn: contract và server
-// vẫn kiểm lại tất cả, ẩn nút không phải lớp bảo vệ.
+// Hành động hiện theo vai trò và trạng thái (bảng T1–T7). Đây chỉ để giao diện gọn: server vẫn kiểm
+// lại tất cả, ẩn nút không phải lớp bảo vệ.
+//
+// Bản tập trung: mỗi nút là MỘT lời gọi API (useTaskAction). Server trả về trạng thái mới ngay, không
+// còn ký giao dịch hay chờ blockchain.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
 import { useWs, useWsMessages } from '../ws/WsProvider.jsx';
-import { useChainAction } from '../chain/useChainAction.jsx';
-import { ChainError } from '../chain/wallet.js';
 import {
-  readTaskEventsFromNode,
-  verifyTaskForm,
-  verifyReason,
-  verifySubmission,
-} from '../chain/integrity.js';
+  availableActions,
+  roleInTask,
+  computeReasonHash,
+  computeSubmissionHash,
+  ZERO_HASH,
+} from '@taskledger/shared';
+import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
+import { readTaskHistory, verifyTaskForm, verifyReason, verifySubmission } from '../tasks/integrity.js';
 import {
   encryptText,
   decryptText,
@@ -23,6 +27,7 @@ import {
   decryptFromStaff,
   fingerprint,
   keyStore,
+  signTaskAction,
 } from '../crypto/index.js';
 import {
   openTaskKey,
@@ -38,10 +43,10 @@ import { SubmitModal } from '../components/SubmitModal.jsx';
 import { TaskChat } from '../components/TaskChat.jsx';
 import { sendChatText } from '../tasks/chatCrypto.js';
 import { DataTable } from '../components/DataTable.jsx';
+import { IntegrityTab } from '../components/IntegrityTab.jsx';
 import { useToast } from '../components/Toast.jsx';
 import {
   ACTION_LABEL,
-  CONTRACT_FUNCTION,
   ZERO_HASH_TEXT,
   formatDateTime,
   formatDeadline,
@@ -53,21 +58,12 @@ import {
 /** Kết quả kiểm toàn vẹn của một mục: đang chạy, khớp, hay không khớp. */
 function IntegrityResult({ result }) {
   if (!result) return null;
-  if (result === 'running') return <span className="small muted">Đang đọc blockchain…</span>;
+  if (result === 'running') return <span className="small muted">Đang đọc nhật ký…</span>;
   return (
     <span className={result.ok ? 'ok-t small' : 'bad-t small'} role="status">
       {result.message}
     </span>
   );
-}
-
-/** Đọc sự kiện thẳng từ node; lỗi (node tắt, sai cổng) thì trả câu báo dễ hiểu. */
-async function readNodeEventsOrThrow(chainTaskId) {
-  try {
-    return await readTaskEventsFromNode(chainTaskId);
-  } catch {
-    throw new Error('Không đọc được node Hardhat ở 127.0.0.1:8545. Kiểm tra node đang chạy.');
-  }
 }
 
 /** Giải mã toàn bộ phần đọc được của nhiệm vụ bằng khóa nhiệm vụ. */
@@ -173,8 +169,8 @@ function SubmissionsTab({ task, onIntegrityCheck, integrityResults }) {
               type="button"
               className="btn ghost sm"
               onClick={() =>
-                onIntegrityCheck(`submission-${submission.id}`, events =>
-                  verifySubmission(submission, task.chainTaskId, events),
+                onIntegrityCheck(`submission-${submission.id}`, history =>
+                  verifySubmission(submission, task.id, history),
                 )
               }
             >
@@ -191,55 +187,38 @@ function SubmissionsTab({ task, onIntegrityCheck, integrityResults }) {
   );
 }
 
-function ChainHistoryTab({ task, chainHistory }) {
-  if (task.chainTaskId === null) return <p className="muted">Nhiệm vụ chưa được blockchain xác nhận.</p>;
-  if (!chainHistory) return <p className="muted">Đang tải lịch sử…</p>;
-  if (chainHistory.error) return <div className="note bad">{chainHistory.error}</div>;
+/** Tab nhật ký: mọi hành động trên nhiệm vụ, đọc từ bảng task_events (chỉ ghi thêm, không sửa được). */
+function HistoryTab({ history }) {
+  if (!history) return <p className="muted">Đang tải nhật ký…</p>;
+  if (history.error) return <div className="note bad">{history.error}</div>;
   return (
     <>
       <p className="small muted">
-        Sự kiện TaskEvent của nhiệm vụ #{task.chainTaskId}. Nút “Xác minh toàn vẹn” đọc thẳng node Hardhat từ
-        trình duyệt, không qua server.
+        Mỗi lần giao, nhận, nộp, làm lại, hoàn thành, hủy, server ghi một dòng kèm hash của dữ liệu. Nút “Xác
+        minh toàn vẹn” tự tính lại hash trên trình duyệt rồi so với dòng tương ứng.
       </p>
       <DataTable
-        caption="Lịch sử blockchain"
-        rowKey={chainEvent => chainEvent.txHash}
-        rows={[...chainHistory.items].reverse()}
+        caption="Nhật ký hành động"
+        rowKey={historyItem => historyItem.id}
+        rows={[...history.items].reverse()}
         columns={[
           {
             key: 'action',
             label: 'Hành động',
-            render: chainEvent => (
-              <>
-                <b>{ACTION_LABEL[chainEvent.action]}</b>
-                <div className="small muted mono">{CONTRACT_FUNCTION[chainEvent.action]}()</div>
-              </>
-            ),
+            render: historyItem => <b>{ACTION_LABEL[historyItem.action]}</b>,
           },
           {
             key: 'actor',
             label: 'Người thực hiện',
-            render: chainEvent => (
-              <>
-                {chainEvent.actorName ?? 'Ví không còn gắn tài khoản'}
-                <div className="small muted mono">{shorten(chainEvent.actorWallet)}</div>
-              </>
-            ),
+            render: historyItem => historyItem.actorName ?? 'Tài khoản đã bị xóa',
           },
-          { key: 'at', label: 'Thời gian', render: chainEvent => formatDateTime(chainEvent.at) },
-          { key: 'block', label: 'Block', className: 'mono' },
-          {
-            key: 'tx',
-            label: 'Giao dịch',
-            className: 'mono',
-            render: chainEvent => shorten(chainEvent.txHash),
-          },
+          { key: 'at', label: 'Thời gian', render: historyItem => formatDateTime(historyItem.at) },
           {
             key: 'dataHash',
             label: 'dataHash',
             className: 'mono',
-            render: chainEvent =>
-              chainEvent.dataHash === ZERO_HASH_TEXT ? '0x0' : shorten(chainEvent.dataHash),
+            render: historyItem =>
+              historyItem.dataHash === ZERO_HASH_TEXT ? '0x0' : shorten(historyItem.dataHash),
           },
         ]}
       />
@@ -251,11 +230,11 @@ export function TaskDetailPage() {
   const { taskId } = useParams();
   const { user } = useSession();
   const showToast = useToast();
-  const { startChainAction, chainActionModal } = useChainAction();
+  const { runTaskAction, isActionRunning } = useTaskAction();
   const { wsClient } = useWs();
   const [detail, setDetail] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [chainHistory, setChainHistory] = useState(null);
+  const [history, setHistory] = useState(null);
   const [activeTab, setActiveTab] = useState('content');
   const [openModal, setOpenModal] = useState(null);
   const [integrityResults, setIntegrityResults] = useState({});
@@ -266,12 +245,9 @@ export function TaskDetailPage() {
       const { data } = await api.get(`/tasks/${taskId}`);
       setDetail(await decryptTaskDetail(data, user.id));
       setLoadError('');
-      if (data.chainTaskId !== null && data.chainTaskId !== undefined) {
-        api
-          .get(`/tasks/${taskId}/chain-history`)
-          .then(response => setChainHistory(response.data))
-          .catch(error => setChainHistory({ items: [], error: apiErrorMessage(error) }));
-      }
+      readTaskHistory(taskId)
+        .then(items => setHistory({ items }))
+        .catch(error => setHistory({ items: [], error: apiErrorMessage(error) }));
     } catch (error) {
       setLoadError(
         apiErrorCode(error) === 'NOT_FOUND'
@@ -287,7 +263,7 @@ export function TaskDetailPage() {
     loadTask();
   }, [loadTask]);
 
-  // Bước 5 của luồng ghi chain: trạng thái mới đến qua WebSocket (task.updated) thì tải lại.
+  // Người khác vừa làm gì đó trên nhiệm vụ (WebSocket báo task.updated): tải lại cho đúng trạng thái.
   useWsMessages(message => {
     if ((message.type === 'task.updated' || message.type === 'notify') && message.taskId === taskId)
       loadTask();
@@ -335,136 +311,132 @@ export function TaskDetailPage() {
     );
   }
 
-  const isLeader = task.leaderId === user.id;
-  const isSubmitter = task.submitterId === user.id;
-  const isMember = task.memberIds.includes(user.id);
-  const hasNoWallet = !user.wallet;
+  // Vai của mình trong nhiệm vụ, tính bằng CÙNG hàm mà server dùng (shared/taskStateMachine.js).
+  const myRole = roleInTask({
+    userId: user.id,
+    leaderId: task.leaderId,
+    submitterId: task.submitterId,
+    memberIds: task.memberIds,
+  });
+  const { isLeader, isSubmitter } = myRole;
   const leaderName =
-    chainHistory?.items?.find(chainEvent => chainEvent.action === 'Create')?.actorName ?? 'Lãnh đạo';
+    history?.items?.find(historyItem => historyItem.action === 'create')?.actorName ?? 'Lãnh đạo';
 
-  const afterChainAction = result => {
+  /** Chạy một hành động; thành công thì tải lại nhiệm vụ để thấy trạng thái mới. */
+  const runAndReload = async options => {
+    const result = await runTaskAction(options);
     if (result) loadTask();
+    return result;
   };
 
-  /** Hành động có bước chuẩn bị ở server trả contractCall: feedback, rework, submit. */
-  const fromContractCall = contractCall => ({
-    taskId: task.id,
-    method: contractCall.method,
-    args: contractCall.args,
-  });
+  /**
+   * Ký một hành động bằng khóa ký của mình (A GĐ6). dataHash phải tính ĐÚNG như server sẽ tính từ bản mã
+   * gửi đi: server dựng lại câu được ký từ hash nó tự tính, lệch một bit là 400 và không ghi gì.
+   */
+  const signAction = (action, dataHash) =>
+    signTaskAction(keyStore.getSigningKey(), { taskId: task.id, action, actorId: user.id, dataHash });
 
-  const runAccept = async () =>
-    afterChainAction(
-      await startChainAction({
-        title: 'Nhận nhiệm vụ',
-        action: 'Accept',
-        successMessage: 'Đã nhận nhiệm vụ.',
-        prepare: async () => ({ taskId: task.id, method: 'accept', args: [task.chainTaskId] }),
-      }),
-    );
+  const runAccept = () =>
+    runAndReload({
+      successMessage: 'Đã nhận nhiệm vụ.',
+      // Nhận việc không kèm dữ liệu: ký 32 byte 0.
+      perform: async () =>
+        api.post(`/tasks/${task.id}/accept`, { signature: await signAction('accept', ZERO_HASH) }),
+    });
 
   const runFeedback = async reason => {
     setOpenModal(null);
-    afterChainAction(
-      await startChainAction({
-        title: 'Báo không thực hiện được',
-        action: 'Feedback',
-        successMessage: 'Đã gửi phản hồi cho Lãnh đạo.',
-        prepare: async () => {
-          const encReason = await encryptText(detail.taskKey, reason);
-          const { data } = await api.post(`/tasks/${task.id}/feedback`, { encReason });
-          return fromContractCall(data.contractCall);
-        },
-      }),
-    );
+    await runAndReload({
+      successMessage: 'Đã gửi phản hồi cho Lãnh đạo.',
+      perform: async () => {
+        // Mã hóa bằng khóa nhiệm vụ NGAY TRÊN TRÌNH DUYỆT: server chỉ nhận bản mã.
+        const encReason = await encryptText(detail.taskKey, reason);
+        const signature = await signAction('feedback', await computeReasonHash(encReason));
+        return api.post(`/tasks/${task.id}/feedback`, { encReason, signature });
+      },
+    });
   };
 
   const runRework = async reason => {
     setOpenModal(null);
-    const result = await startChainAction({
-      title: 'Yêu cầu làm lại',
-      action: 'Rework',
+    const result = await runAndReload({
       successMessage: 'Đã yêu cầu làm lại.',
-      prepare: async () => {
+      perform: async () => {
         const encReason = await encryptText(detail.taskKey, reason);
-        const { data } = await api.post(`/tasks/${task.id}/rework`, { encReason });
-        return fromContractCall(data.contractCall);
+        const signature = await signAction('rework', await computeReasonHash(encReason));
+        return api.post(`/tasks/${task.id}/rework`, { encReason, signature });
       },
     });
-    // Server chỉ lưu hash của lý do (để đối chiếu với chain). Để Người nộp đọc được lý do, đăng nó vào
-    // chat dưới dạng tin mã hóa đầu-cuối như mọi tin khác.
+    // Server chỉ lưu hash của lý do (để đối chiếu trong nhật ký). Để Người nộp đọc được lý do, đăng nó
+    // vào chat dưới dạng tin mã hóa đầu-cuối như mọi tin khác.
     if (result && wsClient) {
       await sendChatText(wsClient, detail.taskKey, task.id, user.id, `Yêu cầu làm lại: ${reason}`).catch(
         () => {},
       );
     }
-    afterChainAction(result);
   };
 
   const runSubmit = async ({ content, note, files }) => {
     setOpenModal(null);
-    afterChainAction(
-      await startChainAction({
-        title: 'Nộp kết quả',
-        action: 'Submit',
-        successMessage: 'Đã nộp kết quả.',
-        prepare: async () => {
-          if (!task.leaderPublicKey)
-            throw new ChainError('NO_LEADER_KEY', 'Không có khóa công khai của Lãnh đạo.');
-          const uploadedFiles = [];
-          for (const file of files)
-            uploadedFiles.push(await encryptAndUploadFile(file, detail.taskKey, 'SUBMISSION'));
-          // Khóa file nằm TRONG bản mã gửi riêng Lãnh đạo: đồng nghiệp có khóa nhiệm vụ cũng không mở được.
-          const encContent = await encryptForLeader(
-            task.leaderPublicKey,
-            {
-              content,
-              note,
-              files: uploadedFiles.map(uploaded => ({
-                attachmentId: uploaded.id,
-                name: uploaded.name,
-                mimeType: uploaded.mimeType,
-                fileKey: uploaded.fileKey,
-              })),
-            },
-            task.id,
-          );
-          const { data } = await api.post(`/tasks/${task.id}/submissions`, {
-            encContent,
-            attachmentIds: uploadedFiles.map(uploaded => uploaded.id),
-          });
-          return fromContractCall(data.contractCall);
-        },
-      }),
-    );
+    await runAndReload({
+      successMessage: 'Đã nộp kết quả.',
+      perform: async () => {
+        if (!task.leaderPublicKey) throw new TaskActionError('Không có khóa công khai của Lãnh đạo.');
+        const uploadedFiles = [];
+        for (const file of files)
+          uploadedFiles.push(await encryptAndUploadFile(file, detail.taskKey, 'SUBMISSION'));
+        // Khóa file nằm TRONG bản mã gửi riêng Lãnh đạo: đồng nghiệp có khóa nhiệm vụ cũng không mở được.
+        const encContent = await encryptForLeader(
+          task.leaderPublicKey,
+          {
+            content,
+            note,
+            files: uploadedFiles.map(uploaded => ({
+              attachmentId: uploaded.id,
+              name: uploaded.name,
+              mimeType: uploaded.mimeType,
+              fileKey: uploaded.fileKey,
+            })),
+          },
+          task.id,
+        );
+        // Số phiên bản server sắp gán = số lần làm lại + 1: lần nộp đầu là v1, mỗi lần "làm lại" mở đúng
+        // một lần nộp mới. Con số này nằm trong submissionHash nên phải tính đúng thì chữ ký mới khớp.
+        const submissionHash = await computeSubmissionHash({
+          taskId: task.id,
+          version: task.reworkCount + 1,
+          encContent,
+          attachmentHashes: uploadedFiles.map(uploaded => uploaded.sha256),
+        });
+        return api.post(`/tasks/${task.id}/submissions`, {
+          encContent,
+          attachmentIds: uploadedFiles.map(uploaded => uploaded.id),
+          signature: await signAction('submit', submissionHash),
+        });
+      },
+    });
   };
 
-  /** Hoàn thành hoặc hủy: server khóa phòng chat, tính chatDigest rồi mới ký (mục 9.5). */
+  /**
+   * Hoàn thành hoặc hủy (mục 9.5): một lời gọi. Server tự khóa phòng chat, tính dấu vân tay chatDigest,
+   * xóa chat và đóng nhiệm vụ trong cùng một transaction.
+   */
   const runClose = async closeAction => {
     setOpenModal(null);
-    afterChainAction(
-      await startChainAction({
-        title: closeAction === 'Complete' ? 'Ghi nhận hoàn thành' : 'Hủy nhiệm vụ',
-        action: closeAction,
-        successMessage: closeAction === 'Complete' ? 'Đã ghi nhận hoàn thành.' : 'Đã hủy nhiệm vụ.',
-        prepare: async () => {
-          const { data } = await api.get(`/tasks/${task.id}/chat-digest`);
-          const contractCall =
-            closeAction === 'Complete' ? data.contractCalls.complete : data.contractCalls.cancel;
-          if (!contractCall)
-            throw new ChainError('NOT_ALLOWED', 'Chưa thể ghi nhận hoàn thành ở trạng thái này.');
-          return fromContractCall(contractCall);
-        },
-      }),
-    );
+    await runAndReload({
+      successMessage: closeAction === 'complete' ? 'Đã ghi nhận hoàn thành.' : 'Đã hủy nhiệm vụ.',
+      // Người dùng ký "đồng ý đóng" (32 byte 0): chatDigest chỉ có SAU khi server khóa phòng chat.
+      perform: async () =>
+        api.post(`/tasks/${task.id}/${closeAction}`, { signature: await signAction(closeAction, ZERO_HASH) }),
+    });
   };
 
-  /** Chạy một phép kiểm toàn vẹn: đọc sự kiện từ node rồi giao cho hàm kiểm cụ thể. */
-  const runIntegrityCheck = async (resultKey, checkWithEvents) => {
+  /** Chạy một phép kiểm toàn vẹn: đọc nhật ký MỚI NHẤT rồi giao cho hàm kiểm cụ thể. */
+  const runIntegrityCheck = async (resultKey, checkWithHistory) => {
     setIntegrityResults(current => ({ ...current, [resultKey]: 'running' }));
     try {
-      const events = await readNodeEventsOrThrow(task.chainTaskId);
-      const result = await checkWithEvents(events);
+      const historyItems = await readTaskHistory(task.id);
+      const result = await checkWithHistory(historyItems);
       setIntegrityResults(current => ({ ...current, [resultKey]: result }));
     } catch (error) {
       setIntegrityResults(current => ({ ...current, [resultKey]: { ok: false, message: error.message } }));
@@ -483,77 +455,59 @@ export function TaskDetailPage() {
     }
   };
 
-  const actionButtons = [];
-  if (!isClosed && task.status !== 'PENDING_CHAIN') {
-    if (isSubmitter && task.status === 'ASSIGNED')
-      actionButtons.push(
-        <button key="accept" className="btn" disabled={hasNoWallet} onClick={runAccept}>
-          Nhận nhiệm vụ
-        </button>,
-      );
-    if (isSubmitter && task.status === 'IN_PROGRESS')
-      actionButtons.push(
-        <button
-          key="submit"
-          className="btn danger"
-          disabled={hasNoWallet}
-          onClick={() => setOpenModal('submit')}
-        >
-          Nộp kết quả
-        </button>,
-      );
-    if (isMember && (task.status === 'ASSIGNED' || task.status === 'IN_PROGRESS'))
-      actionButtons.push(
-        <button
-          key="feedback"
-          className="btn ghost"
-          disabled={hasNoWallet}
-          onClick={() => setOpenModal('feedback')}
-        >
-          Báo không thực hiện được
-        </button>,
-      );
-    if (isLeader && task.status === 'SUBMITTED') {
-      actionButtons.push(
-        <button key="view" className="btn ghost" onClick={() => setActiveTab('submissions')}>
-          Xem bài nộp
-        </button>,
-        <button
-          key="rework"
-          className="btn ghost"
-          disabled={hasNoWallet}
-          onClick={() => setOpenModal('rework')}
-        >
-          Yêu cầu làm lại
-        </button>,
-        <button
-          key="complete"
-          className="btn ok"
-          disabled={hasNoWallet}
-          onClick={() => setOpenModal('complete')}
-        >
-          Ghi nhận hoàn thành
-        </button>,
-      );
-    }
-    if (isLeader)
-      actionButtons.push(
-        <button
-          key="cancel"
-          className="btn ghost"
-          style={{ color: 'var(--brick-ink)' }}
-          disabled={hasNoWallet}
-          onClick={() => setOpenModal('cancel')}
-        >
-          Hủy nhiệm vụ
-        </button>,
-      );
+  // Nút nào hiện là do máy trạng thái CHUNG quyết định (availableActions), không viết if riêng ở đây.
+  // Nhờ vậy giao diện không bao giờ hiện nút mà server chắc chắn từ chối. Ẩn nút chỉ để gọn: server
+  // vẫn kiểm lại mọi lời gọi.
+  const actionButtonConfig = {
+    accept: { label: 'Nhận nhiệm vụ', className: 'btn', onClick: runAccept },
+    submit: { label: 'Nộp kết quả', className: 'btn danger', onClick: () => setOpenModal('submit') },
+    feedback: {
+      label: 'Báo không thực hiện được',
+      className: 'btn ghost',
+      onClick: () => setOpenModal('feedback'),
+    },
+    rework: { label: 'Yêu cầu làm lại', className: 'btn ghost', onClick: () => setOpenModal('rework') },
+    complete: { label: 'Ghi nhận hoàn thành', className: 'btn ok', onClick: () => setOpenModal('complete') },
+    cancel: {
+      label: 'Hủy nhiệm vụ',
+      className: 'btn ghost',
+      style: { color: 'var(--brick-ink)' },
+      onClick: () => setOpenModal('cancel'),
+    },
+  };
+  // Thứ tự HIỂN THỊ: nút chính đứng đầu (Nộp trước Báo không làm được), Hủy luôn ở cuối.
+  const BUTTON_DISPLAY_ORDER = ['accept', 'submit', 'feedback', 'rework', 'complete', 'cancel'];
+  // Tài khoản tạo khóa trước GĐ6 không có khóa ký: không ký được thì không hiện nút nào (bấm cũng 409).
+  const hasSigningKey = Boolean(keyStore.getSigningKey());
+  const allowedActions = hasSigningKey ? availableActions(task.status, myRole) : [];
+  const actionButtons = BUTTON_DISPLAY_ORDER.filter(action => allowedActions.includes(action)).map(action => {
+    const config = actionButtonConfig[action];
+    return (
+      <button
+        key={action}
+        className={config.className}
+        style={config.style}
+        disabled={isActionRunning}
+        onClick={config.onClick}
+      >
+        {config.label}
+      </button>
+    );
+  });
+  // Đang chờ duyệt thì thêm lối tắt sang tab bài nộp (không phải hành động đổi trạng thái).
+  if (allowedActions.includes('complete')) {
+    actionButtons.unshift(
+      <button key="view" className="btn ghost" onClick={() => setActiveTab('submissions')}>
+        Xem bài nộp
+      </button>,
+    );
   }
 
   const tabs = [
     ['content', 'Nội dung'],
     ...(isLeader ? [['submissions', 'Bài nộp']] : []),
-    ['chain', `Lịch sử blockchain${chainHistory?.items ? ` (${chainHistory.items.length})` : ''}`],
+    ['history', `Nhật ký${history?.items ? ` (${history.items.length})` : ''}`],
+    ['integrity', 'Kiểm tra toàn vẹn'], // A GĐ7
   ];
 
   return (
@@ -565,7 +519,6 @@ export function TaskDetailPage() {
             <Stamp level={task.classification} />
             <Pill status={task.status} />
             {isOverdue(task) && <span className="flag">Quá hạn</span>}
-            {task.chainTaskId !== null && <span className="small muted">#{task.chainTaskId} trên chain</span>}
           </div>
           <h1>{detail.title}</h1>
           <div className="muted small" style={{ marginTop: 4 }}>
@@ -577,15 +530,10 @@ export function TaskDetailPage() {
         <div className="row">{actionButtons}</div>
       </div>
 
-      {hasNoWallet && !isClosed && (
+      {!hasSigningKey && !isClosed && (
         <div className="note warn" style={{ marginBottom: 12 }}>
-          Ví của bạn chưa liên kết nên chưa thao tác được. Vào Hồ sơ để liên kết.
-        </div>
-      )}
-      {task.status === 'PENDING_CHAIN' && (
-        <div className="note warn" style={{ marginBottom: 12 }}>
-          Nhiệm vụ đang chờ blockchain xác nhận. Nếu giao dịch không được ký trong 15 phút, bản nháp này tự bị
-          xóa.
+          Tài khoản của bạn tạo khóa trước khi có chữ ký hành động nên chưa thao tác được (vẫn đọc và chat
+          được). Hãy báo Quản trị viên cấp lại khóa; nhiệm vụ đã nhận trước đó sẽ không đọc được nữa.
         </div>
       )}
       {isSubmitter && task.status === 'SUBMITTED' && (
@@ -636,20 +584,20 @@ export function TaskDetailPage() {
                 </>
               )}
 
-              {task.chainTaskId !== null && (
-                <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
-                  <span className="small">
-                    formHash <span className="mono muted">{shorten(task.formHash, 10, 8)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    onClick={() => runIntegrityCheck('form', events => verifyTaskForm(task, { events }))}
-                  >
-                    Xác minh toàn vẹn
-                  </button>
-                </div>
-              )}
+              <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
+                <span className="small">
+                  formHash <span className="mono muted">{shorten(task.formHash, 10, 8)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() =>
+                    runIntegrityCheck('form', historyItems => verifyTaskForm(task, historyItems))
+                  }
+                >
+                  Xác minh toàn vẹn
+                </button>
+              </div>
               <IntegrityResult result={integrityResults.form} />
 
               {detail.feedbacks.length > 0 && (
@@ -665,8 +613,8 @@ export function TaskDetailPage() {
                         type="button"
                         className="btn ghost sm"
                         onClick={() =>
-                          runIntegrityCheck(`feedback-${feedback.id}`, events =>
-                            verifyReason(feedback.encReason, events),
+                          runIntegrityCheck(`feedback-${feedback.id}`, historyItems =>
+                            verifyReason(feedback.encReason, historyItems),
                           )
                         }
                       >
@@ -690,9 +638,15 @@ export function TaskDetailPage() {
             </div>
           )}
 
-          {activeTab === 'chain' && (
+          {activeTab === 'history' && (
             <div role="tabpanel">
-              <ChainHistoryTab task={task} chainHistory={chainHistory} />
+              <HistoryTab history={history} />
+            </div>
+          )}
+
+          {activeTab === 'integrity' && (
+            <div role="tabpanel">
+              <IntegrityTab taskId={task.id} myUserId={user.id} />
             </div>
           )}
         </div>
@@ -703,8 +657,8 @@ export function TaskDetailPage() {
           myUserId={user.id}
           isClosed={isClosed}
           chatDigest={
-            chainHistory?.items?.find(
-              chainEvent => chainEvent.action === 'Complete' || chainEvent.action === 'Cancel',
+            history?.items?.find(
+              historyItem => historyItem.action === 'complete' || historyItem.action === 'cancel',
             )?.dataHash
           }
         />
@@ -715,7 +669,7 @@ export function TaskDetailPage() {
           title="Báo không thực hiện được"
           intro="Lãnh đạo sẽ thấy cờ “Có phản hồi” và quyết định hủy hoặc cho làm tiếp."
           label="Lý do"
-          confirmText="Gửi và ký giao dịch"
+          confirmText="Gửi"
           onClose={() => setOpenModal(null)}
           onConfirm={runFeedback}
         />
@@ -725,7 +679,7 @@ export function TaskDetailPage() {
           title="Yêu cầu làm lại"
           intro="Nhiệm vụ trở về trạng thái Đang thực hiện."
           label="Cần sửa gì"
-          confirmText="Gửi và ký giao dịch"
+          confirmText="Gửi"
           onClose={() => setOpenModal(null)}
           onConfirm={runRework}
         />
@@ -749,7 +703,7 @@ export function TaskDetailPage() {
               : `Hủy nhiệm vụ “${detail.title}”. Form giao và các bài nộp được giữ lại trong kho của bạn.`}
           </p>
           <div className="note bad">
-            Toàn bộ chat sẽ bị xóa vĩnh viễn khỏi database. Chỉ còn dấu vân tay chatDigest trên blockchain.
+            Toàn bộ chat sẽ bị xóa vĩnh viễn khỏi database. Chỉ còn dấu vân tay chatDigest trong nhật ký.
             Không mở lại được.
           </div>
           <div className="acts">
@@ -759,14 +713,14 @@ export function TaskDetailPage() {
             <button
               type="button"
               className={openModal === 'complete' ? 'btn ok' : 'btn danger'}
-              onClick={() => runClose(openModal === 'complete' ? 'Complete' : 'Cancel')}
+              disabled={isActionRunning}
+              onClick={() => runClose(openModal)}
             >
-              {openModal === 'complete' ? 'Ghi nhận và ký giao dịch' : 'Hủy và ký giao dịch'}
+              {openModal === 'complete' ? 'Ghi nhận hoàn thành' : 'Hủy nhiệm vụ'}
             </button>
           </div>
         </Modal>
       )}
-      {chainActionModal}
     </>
   );
 }

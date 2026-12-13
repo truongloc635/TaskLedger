@@ -3,7 +3,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useSession } from '../session.jsx';
 import { useServerStatus } from '../serverStatus.jsx';
-import { CLEARANCE_LABEL, ROLE_LABEL, shorten } from '../labels.js';
+import { CLEARANCE_LABEL, ROLE_LABEL } from '../labels.js';
 
 /** Menu theo vai trò, đúng như bản mẫu. */
 const NAV_ITEMS_BY_ROLE = {
@@ -11,6 +11,7 @@ const NAV_ITEMS_BY_ROLE = {
     ['/quan-tri/tai-khoan', 'Tài khoản'],
     ['/quan-tri/nhat-ky', 'Nhật ký truy cập'],
     ['/quan-tri/an-ninh', 'Giám sát an ninh'],
+    ['/quan-tri/toan-ven', 'Toàn vẹn nhật ký'], // A GĐ7
     ['/ho-so', 'Hồ sơ'],
   ],
   LEADER: [
@@ -45,11 +46,6 @@ export function Layout() {
             {user.displayName} · {ROLE_LABEL[user.role]}
             {user.clearance ? ' · ' + CLEARANCE_LABEL[user.clearance] : ''}
           </span>
-          {user.role !== 'ADMIN' && (
-            <span className="chip mono" style={{ fontSize: 12 }} title={user.wallet ?? undefined}>
-              {user.wallet ? shorten(user.wallet) : 'Chưa có ví'}
-            </span>
-          )}
           <button
             type="button"
             className="btn ghost sm"

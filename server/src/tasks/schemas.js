@@ -15,7 +15,7 @@ import { publicKeySchema } from '../auth/schemas.js';
 export const MAX_TITLE_BYTES = 1024; // tiêu đề sau khi giải base64 tối đa 1 KB
 export const MAX_DESCRIPTION_BYTES = 8 * 1024; // mô tả tối đa 8 KB
 export const MIN_MEMBERS = 1;
-export const MAX_MEMBERS = 10; // contract cũng chặn quá 10 thành viên, server chặn sớm hơn
+export const MAX_MEMBERS = 10; // BR-01: tối đa 10 thành viên một nhiệm vụ
 export const MAX_ATTACHMENTS_PER_FORM = 5;
 export const MIN_DEADLINE_AHEAD_SECONDS = 60 * 60; // hạn chót phải cách hiện tại ít nhất 1 giờ
 
@@ -63,6 +63,26 @@ export const keyWrapSchema = z
   })
   .strict();
 
+// ---------- Chữ ký hành động (A GĐ6) ----------
+
+/**
+ * Chữ ký của người làm, gửi kèm MỌI hành động (kể cả giao nhiệm vụ):
+ *   value     64 byte r ‖ s (ECDSA P-256), base64
+ *   signedAt  thời điểm ký, ISO 8601 đúng mili giây và múi giờ Z (ví dụ 2026-12-12T01:02:03.456Z).
+ *             Bắt đúng một dạng vì chuỗi này nằm trong câu được ký: hai cách viết cùng một thời điểm
+ *             sẽ ra hai câu khác nhau, chữ ký sẽ không khớp.
+ * Body chỉ có chữ ký, KHÔNG có câu được ký: server tự dựng lại câu đó (tasks/actionSignature.js).
+ */
+export const actionSignatureSchema = z
+  .object({
+    value: base64OfSize(64, 64),
+    signedAt: z.string().datetime({ precision: 3 }),
+  })
+  .strict();
+
+/** Body của hành động không kèm dữ liệu (nhận việc, hoàn thành, hủy): chỉ có chữ ký. */
+export const signedOnlySchema = z.object({ signature: actionSignatureSchema }).strict();
+
 // ---------- POST /tasks ----------
 
 const memberSchema = z
@@ -78,14 +98,15 @@ export const createTaskSchema = z
     classification: z.number().int().min(1).max(3),
     encTitle: ciphertextSchema(MAX_TITLE_BYTES),
     encDescription: ciphertextSchema(MAX_DESCRIPTION_BYTES),
-    // Hạn chót tính bằng GIÂY (Unix time), cùng đơn vị với contract và với công thức formHash.
-    // GĐ1 nhận chuỗi ngày ISO; đổi sang giây để giá trị lưu, giá trị băm và giá trị ghi lên chain
-    // là MỘT con số, không phải đổi qua đổi lại rồi lệch nhau vì làm tròn.
+    // Hạn chót tính bằng GIÂY (Unix time), cùng đơn vị với công thức formHash.
+    // GĐ1 nhận chuỗi ngày ISO; đổi sang giây để giá trị lưu và giá trị băm là MỘT con số, không
+    // phải đổi qua đổi lại rồi lệch nhau vì làm tròn.
     deadline: z.number().int().positive(),
     submitterId: uuidV4,
     leaderKeyWrap: keyWrapSchema,
     members: z.array(memberSchema).min(MIN_MEMBERS).max(MAX_MEMBERS),
     attachmentIds: z.array(uuidV4).max(MAX_ATTACHMENTS_PER_FORM).default([]),
+    signature: actionSignatureSchema, // Lãnh đạo ký formHash (A GĐ6)
   })
   .strict()
   // Các điều kiện liên quan NHIỀU trường cùng lúc thì kiểm ở đây (BR-01):
@@ -104,9 +125,7 @@ export const createTaskSchema = z
 // Tham số trên URL luôn là CHUỖI ("2"), nên dùng z.coerce để đổi sang số trước khi kiểm tra.
 export const listTasksQuerySchema = z
   .object({
-    status: z
-      .enum(['PENDING_CHAIN', 'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED', 'CANCELLED'])
-      .optional(),
+    status: z.enum(['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED', 'CANCELLED']).optional(),
     page: z.coerce.number().int().min(1).max(10_000).default(1),
   })
   .strict();
@@ -133,13 +152,18 @@ const eciesCiphertextSchema = maxPlainBytes =>
     .strict();
 
 /** POST /tasks/:id/feedback (T3) và POST /tasks/:id/rework (T5): lý do mã hóa bằng khóa nhiệm vụ. */
-export const reasonSchema = z.object({ encReason: ciphertextSchema(MAX_REASON_BYTES) }).strict();
+export const reasonSchema = z
+  .object({ encReason: ciphertextSchema(MAX_REASON_BYTES), signature: actionSignatureSchema })
+  .strict();
 
 /** POST /tasks/:id/submissions (T4). */
 export const submissionSchema = z
   .object({
     encContent: eciesCiphertextSchema(MAX_SUBMISSION_BYTES),
     attachmentIds: z.array(uuidV4).max(MAX_ATTACHMENTS_PER_FORM).default([]),
+    // Người nộp ký submissionHash. Hash này có số phiên bản: trình duyệt tự tính = số lần làm lại + 1
+    // (mỗi lần nộp chỉ mở lại được bằng một lần "làm lại"). Đoán sai thì chữ ký không khớp, 400.
+    signature: actionSignatureSchema,
   })
   .strict()
   .refine(body => new Set(body.attachmentIds).size === body.attachmentIds.length, {

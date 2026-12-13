@@ -124,7 +124,7 @@ export function TaskChat({ task, taskKey, myUserId, isClosed, chatDigest }) {
         <div className="note bad">Cuộc chat đã bị xóa vĩnh viễn khi nhiệm vụ kết thúc.</div>
         {chatDigest && (
           <p className="small" style={{ marginTop: 10 }}>
-            Dấu vân tay chatDigest trên blockchain:
+            Dấu vân tay chatDigest trong nhật ký:
             <br />
             <span className="mono muted" style={{ wordBreak: 'break-all' }}>
               {chatDigest}

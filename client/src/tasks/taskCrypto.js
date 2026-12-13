@@ -124,29 +124,28 @@ export async function buildCreateTaskBody(form, leader) {
 }
 
 /**
- * Tự tính lại formHash trên trình duyệt và so với hash server trả về TRƯỚC khi ký.
- * Vì sao: người ký giao dịch là Lãnh đạo. Nếu server (bị chiếm) trả một hash khác, Lãnh đạo sẽ ký
- * xác nhận một form mà mình không hề gửi. Tính lại bằng cùng công thức (shared) thì phát hiện được.
+ * Tự tính lại formHash trên trình duyệt từ CHÍNH form mình vừa gửi, rồi so với hash server trả về
+ * (hash này đã được server ghi vào dòng nhật ký 'create').
+ * Vì sao: nếu server (bị chiếm) lưu một form khác, hay ghi vào nhật ký hash của thành viên khác, thì
+ * nhật ký sẽ "chứng nhận" một form mà Lãnh đạo không hề gửi. Tính lại bằng cùng công thức (shared)
+ * thì phát hiện được ngay lúc giao.
  */
-export async function verifyFormHash(body, attachmentHashes, createResponse, selectedMembers) {
-  const { createTaskArgs } = createResponse;
-  // Ví phải đúng của những người đã chọn: server tráo ví là giao việc cho người khác trên chain.
-  const selectedWallets = selectedMembers.map(member => member.wallet.toLowerCase()).sort();
-  const returnedWallets = [...createTaskArgs.members].map(wallet => wallet.toLowerCase()).sort();
-  if (selectedWallets.join() !== returnedWallets.join()) return false;
-  const submitter = selectedMembers.find(member => member.id === body.submitterId);
-  if (createTaskArgs.submitter.toLowerCase() !== submitter?.wallet.toLowerCase()) return false;
-  if (createTaskArgs.deadline !== body.deadline || createTaskArgs.classification !== body.classification)
-    return false;
+export async function verifyFormHash(body, attachmentHashes, createResponse) {
+  return (await computeBodyFormHash(body, attachmentHashes)) === createResponse.formHash;
+}
 
-  const expectedHash = await computeFormHash({
+/**
+ * formHash của body sắp gửi, tính bằng đúng công thức của server (shared). Dùng hai lần: TRƯỚC khi gửi
+ * để Lãnh đạo ký (A GĐ6), và SAU khi gửi để so với hash server trả về.
+ */
+export function computeBodyFormHash(body, attachmentHashes) {
+  return computeFormHash({
     encTitle: body.encTitle,
     encDescription: body.encDescription,
     attachmentHashes,
     classification: body.classification,
     deadlineSeconds: body.deadline,
-    memberWallets: createTaskArgs.members,
-    submitterWallet: createTaskArgs.submitter,
+    memberIds: body.members.map(member => member.userId),
+    submitterId: body.submitterId,
   });
-  return expectedHash === createResponse.formHash && expectedHash === createTaskArgs.formHash;
 }

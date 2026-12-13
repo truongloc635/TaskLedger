@@ -2,13 +2,13 @@
 
 Gói M02: xác thực, 2FA, khóa tài khoản, phiên, CSRF, giới hạn tần suất, nhật ký truy cập. Đặc tả trong `docs/03 Goi viec/M02 ...docx`, mục 10 và 12 của tài liệu thiết kế.
 
-## Dùng ở gói khác (M04, M05, M08, M09)
+## Dùng ở gói khác (M05, M08, M09)
 
 ```js
 import { requireAuth, requireRole, logAccess, asyncHandler, httpError } from '../auth/index.js';
 
 router.get('/tasks/:id', requireAuth, asyncHandler(async (req, res) => {
-  // req.user = { id, username, role, clearance, wallet, setupDone }
+  // req.user = { id, username, role, clearance, setupDone }
   const task = await findTask(req.params.id, req.user);           // tự lọc theo quyền (chống IDOR)
   if (!task) throw httpError(404, 'TASK_NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
   await logAccess('TASK_OPENED', { userId: req.user.id, username: req.user.username, targetId: task.id }, req);
@@ -28,7 +28,6 @@ router.post('/tasks', requireAuth, requireRole('LEADER'), asyncHandler(...));
 | Hàm                                 | Gói                  | Gọi khi                                                                                         |
 | ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
 | `findOpenTasksAbove(userId, level)` | M05 (đã có bản thật) | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
-| `syncMember(userId)`                | M04                  | Đổi vai trò, cấp mật, trạng thái                                                                |
 | `disconnectUser(userId)`            | M08                  | Vô hiệu hóa tài khoản                                                                           |
 
 Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ ký.
@@ -47,7 +46,7 @@ Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ
   - **Không gọi refresh song song**, kể cả từ nhiều tab. Hãy dùng chung một promise: token bị xoay vòng hai lần sẽ bị coi là đánh cắp, và mọi phiên bị thu hồi.
 - **Sai mật khẩu cũ khi đổi mật khẩu** trả 400 `WRONG_PASSWORD`, không phải 401. Phiên vẫn còn, đừng chuyển về trang đăng nhập.
 - **Chính sách mật khẩu:** `passwordProblems(password, username)` và `PASSWORD_RULES` trong `@taskledger/shared` trả đúng các mã lỗi server dùng.
-- **Khóa bí mật bọc bằng mật khẩu khóa:** `encPrivateKey = { ct, iv, salt, iterations }`, trong đó `ct`, `iv`, `salt` là base64 chuẩn; `iv` 12 byte, `salt` 16 byte, `iterations` từ 310000 trở lên.
+- **Khóa của người dùng (A GĐ9):** `PUT /me/keys` chỉ nhận hai khóa CÔNG KHAI `{ publicKey, signingPublicKey }`. Gửi kèm `encPrivateKey` bị 400: khóa bí mật đã bọc chỉ cất trên thiết bị đã tạo khóa, server không giữ.
 
 ## File
 

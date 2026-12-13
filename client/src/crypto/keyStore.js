@@ -10,14 +10,11 @@
 // Thêm một lớp nữa: khóa trong kho là CryptoKey không xuất được, script lọt vào trang cũng chỉ DÙNG
 // được khóa khi tab còn mở, không lấy byte khóa mang đi.
 //
-// M07 GĐ11: thêm khóa ví (32 byte secp256k1) thay cho MetaMask. Web Crypto KHÔNG hỗ trợ secp256k1,
-// nên khóa ví phải giữ dạng byte, không bọc được thành CryptoKey "không xuất được" như khóa ECDH.
-// Đây là điểm yếu đã chấp nhận (ghi trong client/README.md): script XSS lọt vào tab đang mở đọc được
-// khóa ví. Bù lại bằng CSP chặn script lạ, React hiển thị văn bản thuần, và khóa chỉ sống tới khi
-// đóng tab, đăng xuất hay tải lại trang.
+// A GĐ6: thêm khóa KÝ (ECDSA P-256), thay khóa ví dạng byte của M07 GĐ11. Khóa ký cũng là CryptoKey
+// không xuất được, nên điểm yếu cũ "script XSS đọc được byte khóa ví" không còn.
 
 let myPrivateKey = null;
-let myWalletPrivateKey = null;
+let mySigningKey = null;
 const taskKeysByTaskId = new Map();
 
 /** Chỉ nhận CryptoKey: lỡ truyền chuỗi Base64 của khóa vào đây thì lộ khóa ở dạng đọc được. */
@@ -40,17 +37,15 @@ export const keyStore = {
     return myPrivateKey !== null;
   },
 
-  /** Khóa ví 32 byte. Lưu BẢN SAO để nơi gọi xóa mảng của mình mà không ảnh hưởng kho. */
-  setWalletPrivateKey(walletPrivateKey) {
-    if (!(walletPrivateKey instanceof Uint8Array) || walletPrivateKey.length !== 32) {
-      throw new TypeError('Khóa ví phải là Uint8Array 32 byte');
-    }
-    myWalletPrivateKey = walletPrivateKey.slice();
+  /** Khóa ký ECDSA P-256 (A GĐ6). Chỉ nhận CryptoKey, như khóa ECDH. */
+  setSigningKey(signingKey) {
+    assertCryptoKey(signingKey);
+    mySigningKey = signingKey;
   },
 
-  /** null nghĩa là chưa mở khóa (hoặc tài khoản chưa có ví): giao diện không ký được giao dịch. */
-  getWalletPrivateKey() {
-    return myWalletPrivateKey;
+  /** null nghĩa là chưa mở khóa (hoặc tài khoản tạo khóa trước GĐ6): không ký được hành động. */
+  getSigningKey() {
+    return mySigningKey;
   },
 
   setTaskKey(taskId, taskKey) {
@@ -71,9 +66,7 @@ export const keyStore = {
   /** Gọi khi đăng xuất: bỏ mọi khóa. Người dùng sau trên cùng tab không dùng lại được khóa nào. */
   clear() {
     myPrivateKey = null;
-    // Ghi đè số 0 trước khi bỏ: bản byte cũ không còn nằm trong bộ nhớ chờ bộ dọn rác.
-    myWalletPrivateKey?.fill(0);
-    myWalletPrivateKey = null;
+    mySigningKey = null;
     taskKeysByTaskId.clear();
   },
 };

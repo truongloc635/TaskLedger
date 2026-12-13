@@ -78,20 +78,19 @@ describe('validateSubmitForm (R07)', () => {
 });
 
 describe('buildCreateTaskBody và verifyFormHash', () => {
-  async function createPerson(id, wallet) {
+  async function createPerson(id) {
     const { publicKeyJwk, encPrivateKey } = await generateUserKeys('mat-khau-khoa-thu');
     return {
       id,
-      wallet,
       publicKey: publicKeyJwk,
       privateKey: await unlockPrivateKey(encPrivateKey, 'mat-khau-khoa-thu'),
     };
   }
 
-  test('mỗi thành viên và Lãnh đạo mở được khóa của mình; hash khớp thì cho ký, server tráo ví thì không', async () => {
-    const leader = await createPerson('11111111-1111-4111-8111-111111111111', null);
-    const memberA = await createPerson('22222222-2222-4222-8222-222222222222', '0x' + 'a'.repeat(40));
-    const memberB = await createPerson('33333333-3333-4333-8333-333333333333', '0x' + 'b'.repeat(40));
+  test('mỗi thành viên và Lãnh đạo mở được khóa của mình; hash khớp thì nhận, server ghi hash khác thì báo', async () => {
+    const leader = await createPerson('11111111-1111-4111-8111-111111111111');
+    const memberA = await createPerson('22222222-2222-4222-8222-222222222222');
+    const memberB = await createPerson('33333333-3333-4333-8333-333333333333');
     const form = {
       title: 'Rà soát hợp đồng',
       description: 'Kiểm tra toàn bộ điều khoản thanh toán.',
@@ -112,39 +111,35 @@ describe('buildCreateTaskBody và verifyFormHash', () => {
       expect(await decryptText(taskKey, body.encTitle)).toBe('Rà soát hợp đồng');
     }
 
-    // Giả lập câu trả lời trung thực của server
-    const memberWallets = [memberA.wallet, memberB.wallet].sort();
+    // Giả lập câu trả lời trung thực của server: hash của đúng form, đúng thành viên, đúng Người nộp.
     const formHash = await computeFormHash({
       encTitle: body.encTitle,
       encDescription: body.encDescription,
       attachmentHashes,
       classification: 2,
       deadlineSeconds: 1_900_000_000,
-      memberWallets,
-      submitterWallet: memberA.wallet,
+      memberIds: [memberA.id, memberB.id],
+      submitterId: memberA.id,
     });
-    const honestResponse = {
-      id: body.id,
-      formHash,
-      createTaskArgs: {
-        formHash,
-        classification: 2,
-        members: memberWallets,
-        submitter: memberA.wallet,
-        deadline: 1_900_000_000,
-      },
-    };
-    expect(await verifyFormHash(body, attachmentHashes, honestResponse, form.members)).toBe(true);
+    expect(await verifyFormHash(body, attachmentHashes, { id: body.id, formHash })).toBe(true);
 
-    // Server bị chiếm: thay ví người nộp bằng ví của kẻ gian
-    const swappedSubmitter = {
-      ...honestResponse,
-      createTaskArgs: { ...honestResponse.createTaskArgs, submitter: '0x' + 'e'.repeat(40) },
-    };
-    expect(await verifyFormHash(body, attachmentHashes, swappedSubmitter, form.members)).toBe(false);
+    // Server bị chiếm: ghi vào nhật ký hash tính với Người nộp là kẻ gian
+    const swappedSubmitterHash = await computeFormHash({
+      encTitle: body.encTitle,
+      encDescription: body.encDescription,
+      attachmentHashes,
+      classification: 2,
+      deadlineSeconds: 1_900_000_000,
+      memberIds: [memberA.id, memberB.id],
+      submitterId: '99999999-9999-4999-8999-999999999999',
+    });
+    expect(
+      await verifyFormHash(body, attachmentHashes, { id: body.id, formHash: swappedSubmitterHash }),
+    ).toBe(false);
 
-    // Server trả hash khác (form khác)
-    const otherHash = { ...honestResponse, formHash: '0x' + '1'.repeat(64) };
-    expect(await verifyFormHash(body, attachmentHashes, otherHash, form.members)).toBe(false);
+    // Server trả hash khác hẳn (form khác)
+    expect(
+      await verifyFormHash(body, attachmentHashes, { id: body.id, formHash: '0x' + '1'.repeat(64) }),
+    ).toBe(false);
   });
 });

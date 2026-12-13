@@ -140,6 +140,44 @@ function TemporaryPasswordModal({ username, temporaryPassword, onClose }) {
   );
 }
 
+/**
+ * Xác nhận cấp lại khóa (A GĐ10). Không làm lại được, và người dùng mất quyền đọc nhiệm vụ cũ, nên phải
+ * hỏi lại bằng hộp thoại nói rõ hậu quả, không bấm một phát là chạy.
+ */
+function ResetKeysModal({ targetUser, onConfirm, onClose }) {
+  const [isBusy, setIsBusy] = useState(false);
+  const confirm = async () => {
+    setIsBusy(true);
+    await onConfirm();
+    setIsBusy(false);
+  };
+  return (
+    <Modal title="Cấp lại khóa" onClose={onClose}>
+      <p>
+        Cấp lại khóa cho <b>{targetUser.displayName}</b> ({targetUser.username}) khi người này mất thiết bị
+        hoặc đã xóa dữ liệu trình duyệt.
+      </p>
+      <div className="note warn">
+        Khóa cũ bị bỏ và không khôi phục được: người dùng <b>không đọc được các nhiệm vụ đã nhận trước đây</b>
+        . Lần đăng nhập sau, họ tạo khóa mới trên thiết bị đang dùng; nhiệm vụ giao từ đó trở đi đọc bình
+        thường. Mọi phiên đăng nhập của họ bị kết thúc ngay.
+      </div>
+      <p className="small muted" style={{ marginTop: 8 }}>
+        Quản trị viên không đọc được gì thêm: khóa mới do người dùng tự sinh trên máy của họ. Chữ ký cũ trong
+        lịch sử nhiệm vụ vẫn kiểm được bằng khóa cũ.
+      </p>
+      <div className="acts">
+        <button className="btn ghost" onClick={onClose} disabled={isBusy}>
+          Hủy
+        </button>
+        <button className="btn danger" onClick={confirm} disabled={isBusy}>
+          {isBusy ? 'Đang cấp lại…' : 'Cấp lại khóa'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function UserStatus({ user }) {
   if (user.status === 'LOCKED') return <span className="flag">Khóa hẳn</span>;
   if (user.status === 'DISABLED') return <span className="flag n">Vô hiệu hóa</span>;
@@ -169,6 +207,7 @@ export function AdminUsersPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [temporaryPasswordInfo, setTemporaryPasswordInfo] = useState(null);
+  const [resetKeysTarget, setResetKeysTarget] = useState(null);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -330,12 +369,6 @@ export function AdminUsersPage() {
           },
           { key: 'status', label: 'Trạng thái', render: targetUser => <UserStatus user={targetUser} /> },
           {
-            key: 'wallet',
-            label: 'Ví',
-            className: 'mono',
-            render: targetUser => (targetUser.wallet ? shorten(targetUser.wallet) : '—'),
-          },
-          {
             key: 'lastLoginAt',
             label: 'Đăng nhập cuối',
             render: targetUser => formatDateTime(targetUser.lastLoginAt),
@@ -374,6 +407,11 @@ export function AdminUsersPage() {
                 >
                   Đặt lại mật khẩu
                 </button>
+                {targetUser.role !== 'ADMIN' && targetUser.hasKeys && (
+                  <button className="btn ghost sm" onClick={() => setResetKeysTarget(targetUser)}>
+                    Cấp lại khóa
+                  </button>
+                )}
               </div>
             ),
           },
@@ -409,6 +447,19 @@ export function AdminUsersPage() {
       )}
       {temporaryPasswordInfo && (
         <TemporaryPasswordModal {...temporaryPasswordInfo} onClose={() => setTemporaryPasswordInfo(null)} />
+      )}
+      {resetKeysTarget && (
+        <ResetKeysModal
+          targetUser={resetKeysTarget}
+          onClose={() => setResetKeysTarget(null)}
+          onConfirm={async () => {
+            await runUserAction(
+              () => api.post(`/admin/users/${resetKeysTarget.id}/reset-keys`),
+              `Đã cấp lại khóa cho ${resetKeysTarget.username}. Lần đăng nhập sau họ sẽ tạo khóa mới.`,
+            );
+            setResetKeysTarget(null);
+          }}
+        />
       )}
     </>
   );

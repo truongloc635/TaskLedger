@@ -1,8 +1,9 @@
 // Dấu vân tay chat và xóa chat khi nhiệm vụ kết thúc (gói M08-R09, R10, mục 9.5, BR-06).
 // M05 gọi hai hàm này qua server/src/integrations/index.js:
-//   1. GET /tasks/:id/chat-digest  -> computeChatDigest: khóa phòng, tính dấu vân tay.
-//   2. Lãnh đạo ký complete/cancel với dấu vân tay đó trên blockchain.
-//   3. applyChainEvent (Complete/Cancel) -> purgeChat: xóa chat trong CÙNG transaction đóng nhiệm vụ.
+//   1. POST /tasks/:id/complete hoặc /cancel -> computeChatDigest: khóa phòng, tính dấu vân tay.
+//   2. runTaskAction -> purgeChat: xóa chat trong CÙNG transaction đóng nhiệm vụ và ghi dấu vân tay
+//      vào nhật ký task_events.
+//   3. Đóng lỗi thì route gọi unlockRoom: chat còn nguyên, phòng mở lại.
 import { computeChatDigest as computeDigestFromMessages } from '@taskledger/shared';
 import { findMessagesForDigest, deleteTaskMessages } from '../db/messages.js';
 import { lockRoom, closeRoom } from './rooms.js';
@@ -19,7 +20,7 @@ export async function computeChatDigest(taskId) {
 }
 
 /**
- * Xóa VĨNH VIỄN chat của nhiệm vụ bằng connection của transaction do applyChainEvent (M05) truyền vào.
+ * Xóa VĨNH VIỄN chat của nhiệm vụ bằng connection của transaction do runTaskAction (M05) truyền vào.
  * chat.purged chỉ phát SAU KHI COMMIT (connection.afterCommit, xem db/pool.js): phát sớm mà sau đó
  * transaction rollback thì giao diện đã xóa khung chat trong khi tin vẫn còn. Rollback thì phòng vẫn
  * khóa và tự mở lại sau 2 phút (mục 9.5).

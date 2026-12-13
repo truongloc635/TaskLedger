@@ -1,5 +1,5 @@
 // SC09 Hộp nộp kết quả (M07-R07, mục 5.3). Chỉ kiểm form và trả dữ liệu cho màn hình chi tiết; việc
-// mã hóa, upload, ký giao dịch do màn hình chi tiết làm qua useChainAction.
+// mã hóa, upload, gọi API do màn hình chi tiết làm qua useTaskAction.
 import { useState } from 'react';
 import { Modal } from './Modal.jsx';
 import { FilePick } from './FilePick.jsx';
@@ -87,7 +87,7 @@ export function SubmitModal({ leaderName, leaderKeyFingerprint, onClose, onConfi
           Quay lại
         </button>
         <button type="button" className="btn danger" onClick={confirm}>
-          Nộp và ký giao dịch
+          Nộp bài
         </button>
       </div>
     </Modal>

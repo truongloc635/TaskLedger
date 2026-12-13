@@ -25,6 +25,7 @@ import { ArchivePage } from './pages/ArchivePage.jsx';
 import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
 import { AdminLogsPage } from './pages/AdminLogsPage.jsx';
 import { SecurityPage } from './pages/SecurityPage.jsx';
+import { AdminIntegrityPage } from './pages/AdminIntegrityPage.jsx';
 
 function LoadingScreen() {
   return (
@@ -124,6 +125,14 @@ function AppRoutes() {
             element={
               <RequireReady roles={['ADMIN']}>
                 <AdminLogsPage />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/quan-tri/toan-ven"
+            element={
+              <RequireReady roles={['ADMIN']}>
+                <AdminIntegrityPage />
               </RequireReady>
             }
           />
