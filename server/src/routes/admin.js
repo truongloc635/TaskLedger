@@ -16,7 +16,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { ROLE, isUuidV4 } from '@taskledger/shared';
-import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
+import { requireAuth, requireRole, logAccess } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
 import { hashPassword, generateTempPassword } from '../auth/password.js';
 import { endAllSessions } from '../auth/session.js';
 import {

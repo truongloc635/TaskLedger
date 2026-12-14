@@ -12,9 +12,9 @@ import { archiveRouter } from './routes/archive.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import { wsTicketRouter } from './routes/wsTicket.js';
 import { serverKeyRouter } from './routes/serverKey.js';
-import { errorHandler } from './auth/errors.js';
+import { errorHandler } from './platform/http.js';
 import { csrf } from './auth/csrf.js';
-import { config } from './config.js';
+import { config } from './platform/config.js';
 
 export const app = express();
 app.disable('x-powered-by');

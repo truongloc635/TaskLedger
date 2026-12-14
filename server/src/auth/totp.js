@@ -3,8 +3,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
-import { config } from '../config.js';
-import { query } from '../db/pool.js';
+import { config } from '../platform/config.js';
+import { query } from '../platform/pool.js';
 
 const STEP_SEC = 30;
 const totp = authenticator.clone({ window: 1, step: STEP_SEC });

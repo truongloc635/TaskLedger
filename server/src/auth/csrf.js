@@ -12,7 +12,7 @@
 // form HTML của trang khác không gửi được application/json, còn fetch từ trang khác bị chặn ở bước
 // preflight CORS (server không bật CORS).
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { httpError } from './errors.js';
+import { httpError } from '../platform/http.js';
 
 export const CSRF_COOKIE = 'csrf';
 export const CSRF_HEADER = 'x-csrf-token';

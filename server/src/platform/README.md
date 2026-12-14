@@ -1,0 +1,38 @@
+# server/src/platform
+
+Những thứ **mọi phần** của server đều cần mà không thuộc nghiệp vụ nào. Giống module `common-web` của chat-system.
+
+| File        | Có gì                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `config.js` | Đọc `.env` ở thư mục gốc, thiếu biến bắt buộc thì dừng ngay                                  |
+| `pool.js`   | Pool kết nối MySQL: `query`, `withTransaction` (kèm `afterCommit`), `ping`                   |
+| `http.js`   | `httpError`, `asyncHandler`, `errorHandler`: mọi lỗi trả dạng `{ error: { code, message } }` |
+
+**Luật:** `platform/` không được import bất cứ thứ gì khác trong `server/src` (ESLint chặn). Nếu `platform` mà gọi ngược vào `auth` hay `tasks` thì nó không còn "dùng chung" được nữa: tách service ra là kéo theo cả phần kia.
+
+## Hướng chia lớp của server (bản microservice)
+
+Server đang được chia lại theo cách của chat-system, làm dần từng bước:
+
+| Bước | Việc                                                              |
+| ---- | ----------------------------------------------------------------- |
+| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc             |
+| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/`          |
+| 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/`                   |
+| 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** |
+
+Mỗi phần (`identity/`, `task/`) có 4 lớp:
+
+```
+domain/        luật nghiệp vụ thuần: không biết express, MySQL, WebSocket
+application/   use case: kiểm quyền, mở transaction, gọi domain
+  port/        "tôi cần lấy X từ bên ngoài": chỉ mô tả hàm, không cài đặt
+infra/         cài đặt port: truy vấn MySQL, gọi HTTP, ...
+present/       cửa vào: route express, WebSocket, job chạy định kỳ
+```
+
+Chiều phụ thuộc chỉ đi **từ ngoài vào trong**: `present → application → domain`, `infra → application/port`. Vì sao: luật nghiệp vụ (domain) là phần ít đổi nhất và quan trọng nhất. Nó không phụ thuộc gì thì test được mà không cần database, và đổi MySQL hay đổi cách gọi service khác không phải sửa luật.
+
+`identity/` và `task/` không được import thẳng của nhau. Cần gì của bên kia thì khai báo port, rồi cài bằng adapter trong `infra/inprocess/` (gọi hàm trong cùng process). Đến bước tách service (GĐ2) chỉ cần thay adapter đó bằng adapter gọi HTTP, code nghiệp vụ không đổi.
+
+Các luật trên nằm trong `eslint.config.js` ở thư mục gốc, chạy `npm run lint` để kiểm.

@@ -1,7 +1,7 @@
 // Truy vấn bảng ws_tickets: vé vào WebSocket (gói M08-R01, mục 7.5).
 // Bảng chỉ lưu BẢN BĂM của vé (ticket_hash), không lưu vé gốc. Lý do giống refresh token ở M02: ai đọc
 // được database (sao lưu bị lộ, lỗi SQL injection ở chỗ khác) cũng không có vé để dùng.
-import { query } from './pool.js';
+import { query } from '../platform/pool.js';
 
 /**
  * Lưu vé mới. Hạn 30 giây tính bằng đồng hồ của DATABASE (UTC_TIMESTAMP), cùng đồng hồ với lúc

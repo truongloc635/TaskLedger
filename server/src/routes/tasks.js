@@ -25,8 +25,9 @@
 // GĐ8: chi tiết nhiệm vụ kèm danh sách file của form giao; upload, tải file ở routes/attachments.js.
 import { Router } from 'express';
 import { ROLE, INITIAL_TASK_STATUS, computeFormHash } from '@taskledger/shared';
-import { requireAuth, requireRole, asyncHandler, httpError, logAccess } from '../auth/index.js';
-import { withTransaction } from '../db/pool.js';
+import { requireAuth, requireRole, logAccess } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
+import { withTransaction } from '../platform/pool.js';
 import {
   insertTask,
   insertTaskMember,

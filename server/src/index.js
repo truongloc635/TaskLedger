@@ -2,8 +2,8 @@
 import https from 'node:https';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { app } from './app.js';
-import { config } from './config.js';
-import { ping } from './db/pool.js';
+import { config } from './platform/config.js';
+import { ping } from './platform/pool.js';
 import { attachWebSocket } from './ws/server.js';
 import { startOverdueJob } from './jobs/overdue.js';
 

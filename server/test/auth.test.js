@@ -9,10 +9,10 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query } from '../src/platform/pool.js';
 import { hashPassword } from '../src/auth/password.js';
 import { requireAuth, requireRole } from '../src/auth/index.js';
-import { errorHandler } from '../src/auth/errors.js';
+import { errorHandler } from '../src/platform/http.js';
 import { createSession } from '../src/auth/session.js';
 // Phiên thật trong DB (GĐ5: access token phải gắn với một phiên còn sống)
 const accessFor = async id => (await createSession(id)).access;
@@ -161,7 +161,7 @@ test('GET /auth/me có cookie trả đúng người, không có cookie trả 401
 test('từ chối token giả, ký bằng khóa khác, alg none hoặc sai loại', { skip }, async () => {
   const forged = jwt.sign({ sub: staff.id, typ: 'access' }, 'khoa-cua-ke-tan-cong');
   const none = jwt.sign({ sub: staff.id, typ: 'access' }, null, { algorithm: 'none' });
-  const { jwtSecret } = (await import('../src/config.js')).config;
+  const { jwtSecret } = (await import('../src/platform/config.js')).config;
   const wrongType = jwt.sign({ sub: staff.id, typ: 'pre2fa' }, jwtSecret, { algorithm: 'HS256' });
   for (const t of [forged, none, wrongType, 'rac']) {
     await request(app).get('/api/v1/auth/me').set('Cookie', `tl_at=${t}`).expect(401);

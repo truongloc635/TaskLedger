@@ -10,8 +10,8 @@
 // ký một đằng rồi gửi bản mã một nẻo.
 import { createPublicKey, verify } from 'node:crypto';
 import { buildActionStatement, SIGNATURE_MAX_AGE_MS } from '@taskledger/shared';
-import { httpError } from '../auth/index.js';
-import { query } from '../db/pool.js';
+import { httpError } from '../platform/http.js';
+import { query } from '../platform/pool.js';
 
 /**
  * Hàm THUẦN: chữ ký có đúng là của khóa này, trên đúng câu dựng từ các trường này không. Không đụng

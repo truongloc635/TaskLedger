@@ -1,6 +1,6 @@
 # server/src/db
 
-Hàm truy vấn MySQL theo bảng. `pool.js` (M01) đã có `query`, `withTransaction`, `ping`.
+Hàm truy vấn MySQL theo bảng. Pool kết nối (`query`, `withTransaction`, `ping`) nằm ở `platform/pool.js`.
 
 | File                                                    | Bảng                                                                                              | Gói |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --- |

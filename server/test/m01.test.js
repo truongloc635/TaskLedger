@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import argon2 from 'argon2';
 import { app } from '../src/app.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query } from '../src/platform/pool.js';
 import { seedAdmin } from '../scripts/seed-admin.js';
 
 const dbUp = await ping();

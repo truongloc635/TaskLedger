@@ -9,11 +9,11 @@ import request from 'supertest';
 import { authenticator } from 'otplib';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query } from '../src/platform/pool.js';
 import { hashPassword } from '../src/auth/password.js';
 import { encryptSecret, decryptSecret, verifyAndConsume } from '../src/auth/totp.js';
 import { requireAuth } from '../src/auth/index.js';
-import { errorHandler } from '../src/auth/errors.js';
+import { errorHandler } from '../src/platform/http.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

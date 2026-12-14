@@ -16,8 +16,8 @@
 //   5. kiểm chữ ký của người làm trên đúng dataHash vừa tính (A GĐ6), rồi ghi nhật ký task_events
 //   6. COMMIT, rồi mới báo realtime và ký biên nhận cho người làm (A GĐ7)
 import { nextStatusAfter } from '@taskledger/shared';
-import { httpError } from '../auth/index.js';
-import { withTransaction } from '../db/pool.js';
+import { httpError } from '../platform/http.js';
+import { withTransaction } from '../platform/pool.js';
 import {
   lockTaskRow,
   findTaskForPolicy,

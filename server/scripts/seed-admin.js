@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { ROLE } from '@taskledger/shared';
-import { pool, query } from '../src/db/pool.js';
+import { pool, query } from '../src/platform/pool.js';
 import { hashPassword } from '../src/auth/password.js';
 
 const USERNAME = process.env.SEED_ADMIN_USERNAME || 'admin';

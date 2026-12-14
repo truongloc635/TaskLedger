@@ -12,11 +12,10 @@
 // /auth/password, /auth/logout (M02-R07).
 import { ACCESS_COOKIE } from './cookies.js';
 import { verifyAccessToken } from './tokens.js';
-import { httpError, asyncHandler } from './errors.js';
+import { httpError, asyncHandler } from '../platform/http.js';
 import { findById, isSetupDone } from '../db/users.js';
 import { isSessionActive } from '../db/sessions.js';
 
-export { httpError, asyncHandler } from './errors.js';
 export { csrf } from './csrf.js';
 export { logAccess } from './accessLog.js';
 

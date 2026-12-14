@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { authenticator } from 'otplib';
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query } from '../src/platform/pool.js';
 import { hashPassword } from '../src/auth/password.js';
 import { encryptSecret } from '../src/auth/totp.js';
 import { logAccess } from '../src/auth/index.js';

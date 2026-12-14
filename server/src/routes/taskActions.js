@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { computeReasonHash, computeSubmissionHash } from '@taskledger/shared';
-import { asyncHandler, httpError } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
 import { insertFeedback } from '../db/tasks.js';
 import { findNextSubmissionVersion, insertSubmission } from '../db/submissions.js';
 import { lockUnusedSubmissionAttachment, attachToSubmission } from '../db/attachments.js';

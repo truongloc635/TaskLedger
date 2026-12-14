@@ -19,10 +19,10 @@ import {
   buildActionStatement,
 } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/db/pool.js';
+import { pool, ping, query } from '../src/platform/pool.js';
 import { createSession } from '../src/auth/session.js';
 import { integrations } from '../src/integrations/index.js';
-import { config } from '../src/config.js';
+import { config } from '../src/platform/config.js';
 import { generateSigningKeyPair, signActionAs, signActionBody, signTaskBody } from './actionSigning.js';
 import { signWithServerKey } from '../src/audit/serverSigningKey.js';
 

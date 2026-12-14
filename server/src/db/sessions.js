@@ -3,7 +3,7 @@
 // là family_id, nên thu hồi family là kết thúc phiên đó ngay, kể cả access token còn hạn.
 //
 // Mọi hàm nhận tham số db: pool (mặc định) hoặc connection đang trong withTransaction.
-import { pool } from './pool.js';
+import { pool } from '../platform/pool.js';
 
 const run = async (db, sql, params) => (await db.execute(sql, params))[0];
 

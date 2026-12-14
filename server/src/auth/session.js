@@ -10,7 +10,7 @@
 // Refresh token là 32 byte ngẫu nhiên; DB chỉ lưu SHA-256 của nó (lộ DB không dùng được token).
 // Không cần hash chậm như mật khẩu: token có đủ 256 bit ngẫu nhiên, không thể dò.
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { withTransaction } from '../db/pool.js';
+import { withTransaction } from '../platform/pool.js';
 import {
   insertRefreshToken,
   findByHashForUpdate,

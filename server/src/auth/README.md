@@ -5,7 +5,8 @@ Gói M02: xác thực, 2FA, khóa tài khoản, phiên, CSRF, giới hạn tần
 ## Dùng ở gói khác (M05, M08, M09)
 
 ```js
-import { requireAuth, requireRole, logAccess, asyncHandler, httpError } from '../auth/index.js';
+import { requireAuth, requireRole, logAccess } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
 
 router.get('/tasks/:id', requireAuth, asyncHandler(async (req, res) => {
   // req.user = { id, username, role, clearance, setupDone }
@@ -64,7 +65,6 @@ Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ
 | `accessLog.js` | `logAccess`                                                              |
 | `timing.js`    | Thời gian tối thiểu 300 ms cho đăng nhập thất bại                        |
 | `schemas.js`   | Schema zod strict của nhóm auth, me, admin                               |
-| `errors.js`    | `httpError`, `asyncHandler`, middleware trả lỗi                          |
 
 ## Khác với tài liệu
 

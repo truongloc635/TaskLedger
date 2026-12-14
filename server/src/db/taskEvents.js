@@ -11,7 +11,7 @@
 //   3. Chuỗi hash (GĐ5, shared/src/auditChain.js): mỗi dòng móc vào dòng trước bằng prev_hash. Ai vượt
 //      được hai lớp trên để sửa hay xóa một dòng thì verifyTaskEventLog() vẫn chỉ ra đúng dòng đó.
 import { computeTaskEventHash, verifyTaskEventChain } from '@taskledger/shared';
-import { pool, query } from './pool.js';
+import { pool, query } from '../platform/pool.js';
 
 /**
  * Ghi một dòng nhật ký, móc vào cuối chuỗi. Nhận `connection` vì PHẢI chạy trong cùng transaction với

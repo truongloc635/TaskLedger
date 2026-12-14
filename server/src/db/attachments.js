@@ -6,7 +6,7 @@
 //   2. Lãnh đạo tạo nhiệm vụ, gửi kèm attachmentIds. Server gắn task_id cho các file đó.
 // File của bài nộp cũng vậy, chỉ khác là gắn submission_id (khi Người nộp gửi bài, GĐ5).
 // Hàm ở đây phục vụ bước 2.
-import { query } from './pool.js';
+import { query } from '../platform/pool.js';
 
 /**
  * Tìm VÀ KHÓA một file sắp được gắn vào nhiệm vụ mới. Chỉ trả về file khi đủ 3 điều kiện:

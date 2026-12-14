@@ -4,7 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { pool, ping, query, withTransaction } from '../src/db/pool.js';
+import { pool, ping, query, withTransaction } from '../src/platform/pool.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

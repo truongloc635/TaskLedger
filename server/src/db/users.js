@@ -1,5 +1,5 @@
 // Truy vấn bảng users (gói M02). Mọi câu SQL tham số hóa bằng dấu ?.
-import { query, withTransaction } from './pool.js';
+import { query, withTransaction } from '../platform/pool.js';
 
 export async function findByUsername(username) {
   const rows = await query('SELECT * FROM users WHERE username = ?', [username]);

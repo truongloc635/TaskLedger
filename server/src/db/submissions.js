@@ -4,7 +4,7 @@
 // INSERT và SELECT, cố ý không có hàm UPDATE hay DELETE nội dung bài nộp: bản cũ không bao giờ bị
 // ghi đè. Muốn biết Người nộp đã sửa gì giữa v1 và v2, Lãnh đạo luôn còn đủ cả hai.
 // Database chặn thêm một lớp nữa: UNIQUE (task_id, version) trong 01_schema.sql.
-import { query } from './pool.js';
+import { query } from '../platform/pool.js';
 
 /**
  * Số phiên bản tiếp theo của bài nộp: lớn nhất hiện có + 1 (chưa có bài nào thì là 1).

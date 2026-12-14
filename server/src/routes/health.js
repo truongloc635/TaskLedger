@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { ping } from '../db/pool.js';
-import { config } from '../config.js';
+import { ping } from '../platform/pool.js';
+import { config } from '../platform/config.js';
 
 export const health = Router();
 

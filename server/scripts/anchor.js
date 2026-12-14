@@ -7,8 +7,8 @@
 // script giám sát dựa vào đó mà báo động.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { config } from '../src/config.js';
-import { pool } from '../src/db/pool.js';
+import { config } from '../src/platform/config.js';
+import { pool } from '../src/platform/pool.js';
 import { chainAnchorSchema, createChainAnchor, verifyChainAnchor } from '../src/audit/anchors.js';
 
 async function exportAnchor(outputDir = config.anchorDir) {

@@ -5,8 +5,8 @@
 //   lock_count đạt 3: status = LOCKED (khóa hẳn, chỉ Quản trị viên mở được).
 //   Đăng nhập đầy đủ thành công: failed_login_count và lock_count về 0.
 import { LIMITS } from '@taskledger/shared';
-import { query, withTransaction } from '../db/pool.js';
-import { httpError } from './errors.js';
+import { query, withTransaction } from '../platform/pool.js';
+import { httpError } from '../platform/http.js';
 
 const LOCK_MS = LIMITS.LOCK_MINUTES * 60 * 1000;
 

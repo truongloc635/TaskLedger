@@ -4,7 +4,7 @@
 // (routes/taskActions.js) đều phải đi qua đúng các bước kiểm này. Viết một lần ở đây thì không file
 // nào "quên" một bước, và cách trả lỗi (404, 403, 409) nhất quán ở mọi nơi.
 import { ROLE, isUuidV4 } from '@taskledger/shared';
-import { httpError } from '../auth/index.js';
+import { httpError } from '../platform/http.js';
 import { findTaskForPolicy, findMemberKeyWrap } from '../db/tasks.js';
 import { canViewTask, isActorFor, isAllowedInStatus } from '../policy.js';
 

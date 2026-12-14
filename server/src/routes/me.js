@@ -10,7 +10,8 @@
 import { createPublicKey } from 'node:crypto';
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole, asyncHandler, httpError } from '../auth/index.js';
+import { requireAuth, requireRole } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
 import { putKeysSchema } from '../auth/schemas.js';
 import { setKeysOnce, findKeys } from '../db/users.js';
 

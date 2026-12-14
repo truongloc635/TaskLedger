@@ -5,7 +5,7 @@
 // Trình duyệt GHI NHỚ mã khóa lần đầu thấy (tin ở lần đầu, giống SSH). Các lần sau mã khóa khác thì
 // báo động: có thể server đã bị thay, hoặc khóa bị sinh lại.
 import { Router } from 'express';
-import { asyncHandler } from '../auth/index.js';
+import { asyncHandler } from '../platform/http.js';
 import { getServerSigningKey } from '../audit/serverSigningKey.js';
 
 export const serverKeyRouter = Router();

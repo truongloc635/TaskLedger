@@ -12,7 +12,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { serverKeyIdFor } from '@taskledger/shared';
-import { config } from '../config.js';
+import { config } from '../platform/config.js';
 
 let loadedKey = null; // nạp một lần, dùng lại cho mọi lần ký
 

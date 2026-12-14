@@ -1,6 +1,6 @@
 // Truy vấn bảng access_logs (M02-R14). CHỈ INSERT và SELECT: tài khoản MySQL của ứng dụng không có
 // quyền UPDATE hay DELETE trên bảng này (mục 7.6), event của MySQL tự xóa bản ghi sau 90 ngày.
-import { query } from './pool.js';
+import { query } from '../platform/pool.js';
 
 // Đúng ENUM của cột event trong 01_schema.sql
 export const ACCESS_EVENTS = Object.freeze([

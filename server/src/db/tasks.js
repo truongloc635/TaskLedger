@@ -12,7 +12,7 @@
 // connection vào). Mọi lệnh trong cùng transaction phải đi qua CÙNG một connection; dùng query()
 // bình thường thì lệnh đó chạy trên connection khác, nằm ngoài transaction, không được rollback.
 import { INITIAL_TASK_STATUS } from '@taskledger/shared';
-import { query } from './pool.js';
+import { query } from '../platform/pool.js';
 
 /**
  * Thêm một nhiệm vụ mới, trạng thái INITIAL_TASK_STATUS (ASSIGNED) ngay (T1). Bản phi tập trung cũ phải chờ blockchain xác

@@ -6,7 +6,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole, asyncHandler } from '../auth/index.js';
+import { requireAuth, requireRole } from '../auth/index.js';
+import { asyncHandler } from '../platform/http.js';
 import { listStaffForAssignment } from '../db/users.js';
 
 export const usersRouter = Router();

@@ -2,7 +2,7 @@
 //   const rows = await query('SELECT id FROM users WHERE username = ?', [username]);
 //   await withTransaction(async conn => { await conn.execute('UPDATE ...', [...]); });
 import mysql from 'mysql2/promise';
-import { config } from '../config.js';
+import { config } from './config.js';
 
 export const pool = mysql.createPool({
   ...config.mysql,

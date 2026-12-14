@@ -17,7 +17,8 @@
 // Phiên: đăng nhập đầy đủ cấp tl_at (JWT 15 phút) + tl_rt (refresh 7 ngày). Hết 15 phút client gọi
 //   POST /refresh → cặp cookie mới, token cũ bị thu hồi. Gửi lại token cũ → thu hồi MỌI phiên.
 import { Router } from 'express';
-import { requireSession, asyncHandler, httpError, logAccess } from '../auth/index.js';
+import { requireSession, logAccess } from '../auth/index.js';
+import { asyncHandler, httpError } from '../platform/http.js';
 import { verifyPassword, hashPassword } from '../auth/password.js';
 import { passwordProblems } from '@taskledger/shared';
 import { signPre2faToken, verifyPre2faToken, pre2faSubject, verifyAccessToken } from '../auth/tokens.js';

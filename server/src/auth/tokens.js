@@ -2,7 +2,7 @@
 // Mỗi loại token có trường typ riêng: token tạm của bước 2FA không dùng thay access token được.
 import { createHash } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { config } from '../platform/config.js';
 
 export const ACCESS_TTL_SEC = 15 * 60; // phiên thật
 export const PRE2FA_TTL_SEC = 5 * 60; // phiên tạm: đã đúng mật khẩu, đang chờ mã 2FA

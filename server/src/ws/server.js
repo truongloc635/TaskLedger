@@ -22,7 +22,7 @@ import { messageHandlers } from './handlers/index.js';
 import { openConnections, sendJson } from './connections.js';
 import { leaveAllRooms } from './rooms.js';
 import { startHeartbeat } from './heartbeat.js';
-import { config } from '../config.js';
+import { config } from '../platform/config.js';
 
 /** Từ chối ở bước bắt tay: viết thẳng một response HTTP vào socket rồi đóng. */
 function rejectUpgrade(socket, statusCode, statusText) {

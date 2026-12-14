@@ -21,7 +21,7 @@ export async function computeChatDigest(taskId) {
 
 /**
  * Xóa VĨNH VIỄN chat của nhiệm vụ bằng connection của transaction do runTaskAction (M05) truyền vào.
- * chat.purged chỉ phát SAU KHI COMMIT (connection.afterCommit, xem db/pool.js): phát sớm mà sau đó
+ * chat.purged chỉ phát SAU KHI COMMIT (connection.afterCommit, xem platform/pool.js): phát sớm mà sau đó
  * transaction rollback thì giao diện đã xóa khung chat trong khi tin vẫn còn. Rollback thì phòng vẫn
  * khóa và tự mở lại sau 2 phút (mục 9.5).
  */
