@@ -8,8 +8,8 @@ import request from 'supertest';
 import { app } from '../src/app.js';
 import { testApp } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
-import { hashPassword } from '../src/auth/password.js';
-import { AUTH_RATE_LIMIT } from '../src/auth/rateLimit.js';
+import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
+import { AUTH_RATE_LIMIT } from '../src/identity/present/http/rateLimit.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

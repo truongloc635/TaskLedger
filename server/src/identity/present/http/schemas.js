@@ -1,8 +1,10 @@
-// Schema zod cho body của nhóm /auth (mục 10.4: mọi body kiểm tra bằng schema strict).
+// Schema zod cho body của nhóm /auth, /me, /admin (identity/present) (mục 10.4: mọi body kiểm tra bằng schema strict).
 // .strict(): có trường lạ là từ chối, không âm thầm bỏ qua.
 import { z } from 'zod';
 import { PASSWORD_MAX } from '@taskledger/shared';
-import { ACCESS_EVENTS } from '../db/accessLogs.js';
+import { publicKeySchema } from '../../../platform/jwkSchema.js';
+import { ACCESS_EVENTS } from '../../infra/mysql/accessLogRepository.js';
+import { roleClearanceProblem } from '../../domain/user.js';
 
 // Khi đăng nhập không kiểm định dạng username (4-32 ký tự [a-z0-9_.]): báo "sai định dạng" sẽ
 // cho kẻ tấn công biết thêm thông tin. Chỉ chặn kiểu dữ liệu và độ dài quá mức.
@@ -35,20 +37,7 @@ export const changePasswordSchema = z
 
 // ---------- Khóa mã hóa của người dùng (M02-R10, mục 9 tài liệu thiết kế) ----------
 
-const b64url = z.string().regex(/^[A-Za-z0-9_-]+$/, 'Phải là chuỗi base64url');
-
-// Khóa công khai ECDH P-256 dạng JWK, đúng như Web Crypto exportKey('jwk') trả về.
-// .strict() đồng thời chặn gửi nhầm khóa BÍ MẬT (JWK của khóa bí mật có thêm trường "d").
-export const publicKeySchema = z
-  .object({
-    kty: z.literal('EC'),
-    crv: z.literal('P-256'),
-    x: b64url.length(43), // 32 byte
-    y: b64url.length(43),
-    ext: z.boolean().optional(),
-    key_ops: z.array(z.string().max(20)).max(4).optional(),
-  })
-  .strict();
+// Khóa công khai P-256 dạng JWK: schema dùng chung ở platform/jwkSchema.js (phần nhiệm vụ cũng dùng).
 
 // A GĐ6: thêm signingPublicKey, khóa ký CÔNG KHAI ECDSA P-256. Cùng dạng JWK với khóa ECDH (kty EC,
 // crv P-256, x, y), nên dùng lại publicKeySchema.
@@ -69,14 +58,10 @@ const clearanceSchema = z.number().int().min(1).max(3);
 // Số trang trong query string (chuỗi) → số nguyên dương
 const pageSchema = z.coerce.number().int().min(1).max(100_000).default(1);
 
-/** Vai trò và cấp mật phải khớp nhau (ràng buộc chk_users_clearance của bảng users). */
-export function checkRoleClearance(role, clearance, ctx) {
-  if (role === 'ADMIN' && clearance != null) {
-    ctx.addIssue({ code: 'custom', path: ['clearance'], message: 'Quản trị viên không có cấp mật' });
-  }
-  if (role !== 'ADMIN' && clearance == null) {
-    ctx.addIssue({ code: 'custom', path: ['clearance'], message: 'Lãnh đạo, Nhân viên phải có cấp mật 1-3' });
-  }
+/** Vai trò và cấp mật phải khớp nhau: luật ở domain/user.js, ở đây chỉ báo lỗi theo kiểu zod. */
+function checkRoleClearance(role, clearance, ctx) {
+  const problem = roleClearanceProblem(role, clearance);
+  if (problem) ctx.addIssue({ code: 'custom', path: ['clearance'], message: problem });
 }
 
 export const createUserSchema = z

@@ -25,7 +25,7 @@
 // GĐ8: chi tiết nhiệm vụ kèm danh sách file của form giao; upload, tải file ở routes/attachments.js.
 import { Router } from 'express';
 import { ROLE, INITIAL_TASK_STATUS, computeFormHash } from '@taskledger/shared';
-import { requireAuth, requireRole, logAccess } from '../auth/index.js';
+import { requireAuth, requireRole, logAccess, directoryService } from '../identity/index.js';
 import { asyncHandler, httpError } from '../platform/http.js';
 import { withTransaction } from '../platform/pool.js';
 import {
@@ -37,7 +37,6 @@ import {
   TASK_PAGE_SIZE,
 } from '../db/tasks.js';
 import { lockUnusedTaskFormAttachment, attachToTask } from '../db/attachments.js';
-import { findTaskMemberCandidate, findKeys } from '../db/users.js';
 import { seesOnlyClosedSummary, canViewSubmissions } from '../policy.js';
 import { findSubmissions } from '../db/submissions.js';
 import { insertTaskEvent } from '../db/taskEvents.js';
@@ -109,7 +108,7 @@ const nowInSeconds = () => Math.floor(Date.now() / 1000);
 async function checkTaskMembers(members, classification) {
   for (const [index, member] of members.entries()) {
     const memberNumber = index + 1; // báo lỗi theo số thứ tự người dùng nhìn thấy: 1, 2, 3...
-    const candidate = await findTaskMemberCandidate(member.userId);
+    const candidate = await directoryService.findTaskMemberCandidate(member.userId);
 
     if (!candidate || candidate.role !== ROLE.STAFF || candidate.status !== 'ACTIVE') {
       throw httpError(
@@ -320,7 +319,7 @@ tasksRouter.get(
     // Khóa công khai của Lãnh đạo: Người nộp cần nó để mã hóa bài nộp cho riêng Lãnh đạo (R-ACL-05,
     // ECIES). Khóa công khai thì ai biết cũng không sao; giao diện hiện dấu vân tay để Nhân viên đối
     // chiếu trực tiếp với Lãnh đạo, phòng server bị chiếm tráo khóa của kẻ gian vào đây.
-    const leaderKeys = await findKeys(task.leader_id);
+    const leaderKeys = await directoryService.findKeys(task.leader_id);
     res.json({
       ...toTaskResponse(task),
       memberIds: task.memberIds, // chỉ id thành viên, KHÔNG kèm keyWrap của họ

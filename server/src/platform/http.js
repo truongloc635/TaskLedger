@@ -1,6 +1,24 @@
 // Lỗi HTTP dùng chung cho mọi router. Mọi lỗi trả dạng { error: { code, message } } (mục 12),
 // thông báo tiếng Việt; lỗi không lường trước chỉ trả mã chung, chi tiết ghi log server (mục 10.4).
 import { ZodError } from 'zod';
+import { AppError, ERROR_KIND } from './errors.js';
+
+// Loại lỗi nghiệp vụ (platform/errors.js) → mã HTTP. Chỉ lớp present cần biết bảng này.
+const STATUS_OF_KIND = Object.freeze({
+  [ERROR_KIND.INVALID]: 400,
+  [ERROR_KIND.UNAUTHENTICATED]: 401,
+  [ERROR_KIND.FORBIDDEN]: 403,
+  [ERROR_KIND.NOT_FOUND]: 404,
+  [ERROR_KIND.CONFLICT]: 409,
+  [ERROR_KIND.LOCKED]: 423,
+});
+
+/** Mã HTTP của một lỗi đã biết (HttpError hoặc AppError); undefined nếu là lỗi lạ. */
+export function httpStatusOf(err) {
+  if (err instanceof HttpError) return err.status;
+  if (err instanceof AppError) return STATUS_OF_KIND[err.kind];
+  return undefined;
+}
 
 export class HttpError extends Error {
   constructor(status, code, message, extra) {
@@ -18,8 +36,11 @@ export const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, re
 
 // Express nhận diện middleware xử lý lỗi nhờ đủ 4 tham số, nên giữ _next dù không dùng.
 export function errorHandler(err, _req, res, _next) {
-  if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: { code: err.code, message: err.message, ...err.extra } });
+  const knownStatus = httpStatusOf(err);
+  if (knownStatus) {
+    // Lỗi có kèm thời gian chờ (tài khoản tạm khóa): thêm header Retry-After theo chuẩn HTTP.
+    if (err.extra?.retryAfterSec) res.set('Retry-After', String(err.extra.retryAfterSec));
+    return res.status(knownStatus).json({ error: { code: err.code, message: err.message, ...err.extra } });
   }
   if (err instanceof ZodError) {
     return res.status(400).json({ error: { code: 'VALIDATION', message: 'Dữ liệu gửi lên không hợp lệ.' } });

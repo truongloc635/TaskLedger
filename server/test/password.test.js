@@ -7,8 +7,8 @@ import request from 'supertest';
 import { authenticator } from 'otplib';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
-import { hashPassword } from '../src/auth/password.js';
-import { encryptSecret } from '../src/auth/totp.js';
+import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
+import { encryptSecret } from '../src/identity/infra/security/totp.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

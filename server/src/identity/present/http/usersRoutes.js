@@ -1,4 +1,4 @@
-// Router /api/v1/users: tra cứu người dùng phục vụ nghiệp vụ (gói M05-R03).
+// Router /api/v1/users: tra cứu người dùng phục vụ nghiệp vụ (identity/present; gói M05-R03).
 //
 // Hiện chỉ có GET /users/staff: danh sách Nhân viên để Lãnh đạo chọn khi giao nhiệm vụ (màn hình
 // giao việc của M07). Khác với /admin/users của M02: ở đây chỉ trả vài trường công khai cần cho việc
@@ -6,9 +6,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../auth/index.js';
-import { asyncHandler } from '../platform/http.js';
-import { listStaffForAssignment } from '../db/users.js';
+import { asyncHandler } from '../../../platform/http.js';
+import { directoryService } from '../../wiring.js';
+import { requireAuth, requireRole } from './middleware.js';
 
 export const usersRouter = Router();
 
@@ -28,7 +28,7 @@ usersRouter.get(
   '/staff',
   asyncHandler(async (req, res) => {
     const { minClearance } = staffQuerySchema.parse(req.query);
-    const staffRows = await listStaffForAssignment(minClearance);
+    const staffRows = await directoryService.listStaffForAssignment(minClearance);
 
     res.json({
       items: staffRows.map(staffRow => ({

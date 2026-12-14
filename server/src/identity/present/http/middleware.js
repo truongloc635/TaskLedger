@@ -1,6 +1,6 @@
-// Middleware xác thực và phân quyền cho mọi gói backend (M02-R07, M02-R09).
+// Middleware xác thực và phân quyền cho mọi route (identity/present; M02-R07, M02-R09).
 //
-//   import { requireAuth, requireRole } from '../auth/index.js';
+//   import { requireAuth, requireRole } from '../identity/index.js';
 //   router.get('/tasks', requireAuth, handler);                       // req.user có sẵn
 //   router.post('/tasks', requireAuth, requireRole(ROLE.LEADER), handler);
 //
@@ -11,13 +11,19 @@
 // requireSession cho phép cả tài khoản chưa thiết lập xong: CHỈ dùng cho /auth/me, /auth/2fa/*,
 // /auth/password, /auth/logout (M02-R07).
 import { ACCESS_COOKIE } from './cookies.js';
-import { verifyAccessToken } from './tokens.js';
-import { httpError, asyncHandler } from '../platform/http.js';
-import { findById, isSetupDone } from '../db/users.js';
-import { isSessionActive } from '../db/sessions.js';
+import { httpError, asyncHandler } from '../../../platform/http.js';
+import { isSetupDone } from '../../domain/user.js';
+import { authService, accessLog } from '../../wiring.js';
+import { clientOf } from './client.js';
 
 export { csrf } from './csrf.js';
-export { logAccess } from './accessLog.js';
+
+/**
+ * Ghi nhật ký truy cập từ một route (dùng chung cho mọi phần, M02-R14):
+ *   await logAccess('TASK_OPENED', { userId: req.user.id, username: req.user.username, targetId: task.id }, req);
+ * Ghi ĐỒNG BỘ: await trước khi trả response.
+ */
+export const logAccess = (event, who, req) => accessLog.recordAccess(event, who, clientOf(req));
 
 /** Header client gửi: id người dùng mà tab đang hiển thị (xem requireSession). */
 export const EXPECTED_USER_HEADER = 'x-taskledger-user';
@@ -28,13 +34,8 @@ export const EXPECTED_USER_HEADER = 'x-taskledger-user';
  * có tác dụng ngay, không phải chờ access token 15 phút hết hạn.
  */
 export const requireSession = asyncHandler(async (req, _res, next) => {
-  const claims = verifyAccessToken(req.cookies?.[ACCESS_COOKIE]);
-  const [user, alive] = claims
-    ? await Promise.all([findById(claims.userId), isSessionActive(claims.sid, claims.userId)])
-    : [];
-  if (!user || user.status !== 'ACTIVE' || !alive) {
-    throw httpError(401, 'UNAUTHENTICATED', 'Bạn chưa đăng nhập hoặc phiên đã hết hạn.');
-  }
+  // Kiểm token, đọc lại user, kiểm phiên còn sống: việc của application (authService.authenticate)
+  const { user, sessionId } = await authService.authenticate(req.cookies?.[ACCESS_COOKIE]);
   // Cookie phiên dùng chung cho MỌI tab của một trình duyệt. Tab 1 đang hiện Lãnh đạo, tab 2 đăng
   // nhập Nhân viên thì cookie bị ghi đè: request của tab 1 mang danh Nhân viên mà giao diện không
   // biết, nên bị 403 "không có quyền" hoặc tải nhầm danh sách của người khác. Client gửi kèm id người
@@ -49,7 +50,7 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
       'Trình duyệt này vừa đăng nhập tài khoản khác ở tab khác. Trang sẽ chuyển sang tài khoản đó.',
     );
   }
-  req.sessionId = claims.sid;
+  req.sessionId = sessionId;
   req.user = {
     id: user.id,
     username: user.username,

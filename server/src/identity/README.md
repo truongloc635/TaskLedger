@@ -1,11 +1,43 @@
-# server/src/auth
+# server/src/identity
 
-Gói M02: xác thực, 2FA, khóa tài khoản, phiên, CSRF, giới hạn tần suất, nhật ký truy cập. Đặc tả trong `docs/03 Goi viec/M02 ...docx`, mục 10 và 12 của tài liệu thiết kế.
+Phần **tài khoản, phiên, phân quyền** (gói M02 cũ): xác thực, 2FA, khóa tài khoản, phiên, CSRF, giới hạn tần suất, nhật ký truy cập, quản trị tài khoản, khóa công khai của người dùng. Đặc tả trong `docs/03 Goi viec/M02 ...docx`, mục 10 và 12 của tài liệu thiết kế.
 
-## Dùng ở gói khác (M05, M08, M09)
+Từ GĐ1b microservice, phần này chia 4 lớp theo cách của chat-system (xem `platform/README.md`). Đến GĐ2 nó tách thành **identity-service**.
+
+## Bốn lớp
+
+```
+domain/          luật thuần, không đọc ghi gì bên ngoài
+  user.js          trạng thái, đã thiết lập xong chưa, vai trò ↔ cấp mật, planAccountChange (Quản trị viên sửa tài khoản)
+  lockout.js       sai 5 lần khóa 15 phút, lần khóa thứ 3 khóa hẳn (failureOutcome, lockState)
+  keys.js          khóa công khai phải nằm trên P-256, khóa ký khác khóa mã hóa
+  tempPassword.js  sinh mật khẩu tạm
+application/     use case: nối các bước, gọi port
+  authService.js       đăng nhập 2 bước, 2FA, đổi mật khẩu, gia hạn, đăng xuất, authenticate
+  adminService.js      tạo, sửa, mở khóa, đặt lại mật khẩu, cấp lại khóa, xem nhật ký
+  keyService.js        đặt, đọc khóa công khai của chính mình
+  directoryService.js  danh bạ cho phần nhiệm vụ (ai đủ cấp mật, khóa công khai của ai)
+  port/ports.js        mô tả các port: UserRepository, SessionStore, AccessLog, PasswordHasher, TokenService, TotpService, TaskContext
+infra/           cài đặt port
+  mysql/userRepository.js, sessionRepository.js, accessLogRepository.js   mọi câu SQL của bảng users, refresh_tokens, access_logs
+  sessionStore.js                 refresh token 7 ngày xoay vòng, phát hiện dùng lại
+  security/passwordHasher.js      argon2id, hash giả chống dò tài khoản
+  security/tokens.js              JWT HS256: access (15 phút, có sid), pre2fa (5 phút)
+  security/totp.js                bí mật mã hóa AES-256-GCM, lệch ±1 chu kỳ, mỗi mã dùng một lần
+  inprocess/taskContext.js        hỏi phần nhiệm vụ (GĐ2 thay bằng gọi HTTP)
+present/http/    route express, middleware, cookie, CSRF, giới hạn tần suất, schema zod, đổi dạng trả client
+wiring.js        lắp infra vào use case
+index.js         cửa ra cho phần còn lại của server
+```
+
+Use case ném `appError(ERROR_KIND.CONFLICT, ...)` (platform/errors.js), không ném mã HTTP: `errorHandler` mới đổi loại lỗi thành 400, 401, 404, 409, 423.
+
+## Dùng ở phần khác (nhiệm vụ, chat)
+
+Chỉ import từ `identity/index.js`:
 
 ```js
-import { requireAuth, requireRole, logAccess } from '../auth/index.js';
+import { requireAuth, requireRole, logAccess, directoryService } from '../identity/index.js';
 import { asyncHandler, httpError } from '../platform/http.js';
 
 router.get('/tasks/:id', requireAuth, asyncHandler(async (req, res) => {
@@ -24,14 +56,14 @@ router.post('/tasks', requireAuth, requireRole('LEADER'), asyncHandler(...));
 - Lỗi: `throw httpError(status, code, message, extra?)`, response có dạng `{ error: { code, message, ...extra } }`. Lỗi zod (`schema.parse`) tự thành 400 `VALIDATION`.
 - **CSRF** đã chặn sẵn ở `app.js` cho mọi POST, PUT, PATCH, DELETE dưới `/api`. Router mới không cần làm gì thêm.
 
-## Hàm giả chờ gói khác (`server/src/integrations/index.js`)
+## Gọi sang phần nhiệm vụ
 
-| Hàm                                 | Gói                  | Gọi khi                                                                                         |
-| ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
-| `findOpenTasksAbove(userId, level)` | M05 (đã có bản thật) | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
-| `disconnectUser(userId)`            | M08                  | Vô hiệu hóa tài khoản                                                                           |
+Identity cần hỏi phần nhiệm vụ hai việc, qua port `TaskContext` (`infra/inprocess/taskContext.js`):
 
-Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ ký.
+| Hàm                                 | Gọi khi                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `findOpenTasksAbove(userId, level)` | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
+| `disconnectUser(userId)`            | Vô hiệu hóa tài khoản, đổi vai trò, cấp lại khóa                                                |
 
 ## Ghi chú cho client (M07)
 
@@ -48,23 +80,6 @@ Khi làm gói của mình, thay thân hàm tương ứng và giữ nguyên chữ
 - **Sai mật khẩu cũ khi đổi mật khẩu** trả 400 `WRONG_PASSWORD`, không phải 401. Phiên vẫn còn, đừng chuyển về trang đăng nhập.
 - **Chính sách mật khẩu:** `passwordProblems(password, username)` và `PASSWORD_RULES` trong `@taskledger/shared` trả đúng các mã lỗi server dùng.
 - **Khóa của người dùng (A GĐ9):** `PUT /me/keys` chỉ nhận hai khóa CÔNG KHAI `{ publicKey, signingPublicKey }`. Gửi kèm `encPrivateKey` bị 400: khóa bí mật đã bọc chỉ cất trên thiết bị đã tạo khóa, server không giữ.
-
-## File
-
-| File           | Việc                                                                     |
-| -------------- | ------------------------------------------------------------------------ |
-| `index.js`     | Xuất `requireAuth`, `requireSession`, `requireRole`, `csrf`, `logAccess` |
-| `password.js`  | Argon2id, hash giả chống dò tài khoản, sinh mật khẩu tạm                 |
-| `lockout.js`   | Sai 5 lần thì khóa 15 phút; lần khóa thứ 3 thì `LOCKED` (mục 10.2)       |
-| `totp.js`      | Bí mật mã hóa AES-256-GCM, lệch ±1 chu kỳ, mỗi mã dùng một lần           |
-| `session.js`   | Refresh token 7 ngày xoay vòng, phát hiện dùng lại, đăng xuất            |
-| `tokens.js`    | JWT HS256: access (15 phút, có `sid`), pre2fa (5 phút)                   |
-| `cookies.js`   | `tl_at`, `tl_rt`, `tl_pre` (HttpOnly), `csrf`                            |
-| `csrf.js`      | Double-submit, so sánh thời gian hằng số                                 |
-| `rateLimit.js` | 10 request/phút/IP cho login, 2fa/verify, đổi mật khẩu                   |
-| `accessLog.js` | `logAccess`                                                              |
-| `timing.js`    | Thời gian tối thiểu 300 ms cho đăng nhập thất bại                        |
-| `schemas.js`   | Schema zod strict của nhóm auth, me, admin                               |
 
 ## Khác với tài liệu
 

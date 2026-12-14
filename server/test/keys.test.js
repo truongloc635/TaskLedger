@@ -6,7 +6,7 @@ import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import request from 'supertest';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
-import { createSession } from '../src/auth/session.js';
+import { createSession } from '../src/identity/infra/sessionStore.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

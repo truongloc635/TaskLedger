@@ -1,4 +1,4 @@
-// Phiên đăng nhập (M02-R05): access JWT 15 phút + refresh token 7 ngày, xoay vòng mỗi lần dùng.
+// Phiên đăng nhập (identity/infra, cài đặt port SessionStore; M02-R05): access JWT 15 phút + refresh token 7 ngày, xoay vòng mỗi lần dùng.
 //
 //   createSession(userId)  → { familyId, access, refresh }   gọi khi đăng nhập đầy đủ thành công
 //   rotateSession(refresh) → { status: 'OK', userId, access, refresh }
@@ -10,7 +10,7 @@
 // Refresh token là 32 byte ngẫu nhiên; DB chỉ lưu SHA-256 của nó (lộ DB không dùng được token).
 // Không cần hash chậm như mật khẩu: token có đủ 256 bit ngẫu nhiên, không thể dò.
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { withTransaction } from '../platform/pool.js';
+import { withTransaction } from '../../platform/pool.js';
 import {
   insertRefreshToken,
   findByHashForUpdate,
@@ -20,8 +20,9 @@ import {
   findActiveFamily,
   revokeOtherSessions,
   wasRotated,
-} from '../db/sessions.js';
-import { signAccessToken, REFRESH_TTL_SEC } from './tokens.js';
+  isSessionActive,
+} from './mysql/sessionRepository.js';
+import { signAccessToken, REFRESH_TTL_SEC } from './security/tokens.js';
 
 const hashToken = token => createHash('sha256').update(token, 'utf8').digest('hex');
 
@@ -91,3 +92,5 @@ export async function endSession({ sid, userId, refresh }) {
 }
 export const endAllSessions = userId => revokeAllForUser(userId);
 export const endOtherSessions = (userId, currentSid) => revokeOtherSessions(userId, currentSid);
+/** Phiên (sid) còn sống và đúng chủ: dùng ở mỗi request để đăng xuất, thu hồi có tác dụng ngay. */
+export const isSessionAlive = (sid, userId) => isSessionActive(sid, userId);

@@ -6,9 +6,9 @@ import request from 'supertest';
 import { passwordProblems } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
-import { hashPassword } from '../src/auth/password.js';
-import { createSession } from '../src/auth/session.js';
-import { logAccess } from '../src/auth/index.js';
+import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
+import { createSession } from '../src/identity/infra/sessionStore.js';
+import { logAccess } from '../src/identity/index.js';
 import { integrations } from '../src/integrations/index.js';
 
 const dbUp = await ping();

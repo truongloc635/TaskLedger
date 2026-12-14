@@ -1,6 +1,6 @@
-// Truy vấn bảng access_logs (M02-R14). CHỈ INSERT và SELECT: tài khoản MySQL của ứng dụng không có
+// Repository của bảng access_logs (M02-R14). CHỈ INSERT và SELECT: tài khoản MySQL của ứng dụng không có
 // quyền UPDATE hay DELETE trên bảng này (mục 7.6), event của MySQL tự xóa bản ghi sau 90 ngày.
-import { query } from '../platform/pool.js';
+import { query } from '../../../platform/pool.js';
 
 // Đúng ENUM của cột event trong 01_schema.sql
 export const ACCESS_EVENTS = Object.freeze([
@@ -18,10 +18,35 @@ export const ACCESS_EVENTS = Object.freeze([
   'DEMO_MODE_CHANGED',
 ]);
 
-export async function insertAccessLog({ userId, username, event, target, ip, userAgent }) {
+const clip = (text, maxLength) => (typeof text === 'string' && text ? text.slice(0, maxLength) : null);
+
+/**
+ * Ghi một dòng nhật ký truy cập (M02-R14, mục 10.3). Cài đặt của port AccessLog.
+ *
+ * Ghi ĐỒNG BỘ: nơi gọi phải await trước khi trả response. Nếu không ghi được (DB lỗi) thì request lỗi
+ * 500, không có chuyện thao tác thành công mà không để lại dấu vết.
+ *
+ * KHÔNG BAO GIỜ đưa mật khẩu, token, cookie, mã 2FA hay nội dung mật vào bất kỳ trường nào.
+ * targetId chỉ là mã đối tượng (id nhiệm vụ, id người bị sửa) hoặc mã lý do cố định trong code.
+ *
+ * @param event  một giá trị của ACCESS_EVENTS
+ * @param who    { userId, username, targetId }
+ * @param client { ip, userAgent } của request (present lấy từ req: xem present/http/client.js)
+ */
+export async function recordAccess(event, { userId = null, username, targetId = null } = {}, client = {}) {
+  if (!ACCESS_EVENTS.includes(event)) throw new Error(`Sự kiện nhật ký không hợp lệ: ${event}`);
+  // Cắt theo độ dài cột để câu INSERT không lỗi vì dữ liệu quá dài
   await query(
     'INSERT INTO access_logs (user_id, username, event, target, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
-    [userId, username, event, target, ip, userAgent],
+    [
+      userId,
+      // username NOT NULL: lần đăng nhập với tên không tồn tại vẫn ghi lại tên đã gõ (cắt 64 ký tự)
+      clip(username, 64) ?? '',
+      event,
+      targetId == null ? null : clip(String(targetId), 200),
+      clip(client.ip, 45) ?? 'unknown',
+      clip(client.userAgent, 255),
+    ],
   );
 }
 

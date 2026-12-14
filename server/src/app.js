@@ -3,17 +3,14 @@ import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { health } from './routes/health.js';
-import { authRouter } from './routes/auth.js';
-import { meRouter } from './routes/me.js';
-import { adminRouter } from './routes/admin.js';
+import { authRouter, meRouter, usersRouter, adminUsersRouter, csrf } from './identity/index.js';
+import { auditAdminRouter } from './routes/auditAdmin.js';
 import { tasksRouter } from './routes/tasks.js';
-import { usersRouter } from './routes/users.js';
 import { archiveRouter } from './routes/archive.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import { wsTicketRouter } from './routes/wsTicket.js';
 import { serverKeyRouter } from './routes/serverKey.js';
 import { errorHandler } from './platform/http.js';
-import { csrf } from './auth/csrf.js';
 import { config } from './platform/config.js';
 
 export const app = express();
@@ -61,7 +58,8 @@ app.use('/api', csrf);
 app.use('/api/v1/health', health);
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/me', meRouter);
-app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/admin', adminUsersRouter);
+app.use('/api/v1/admin', auditAdminRouter); // nhật ký nhiệm vụ (phần nhiệm vụ)
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05

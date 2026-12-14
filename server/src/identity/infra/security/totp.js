@@ -1,10 +1,10 @@
-// 2FA TOTP (mục 10.1, M02-R04): mã 6 số, chu kỳ 30 giây, lệch tối đa ±1 chu kỳ,
+// 2FA TOTP (identity/infra, cài đặt port TotpService; mục 10.1, M02-R04): mã 6 số, chu kỳ 30 giây, lệch tối đa ±1 chu kỳ,
 // mỗi mã chỉ dùng được một lần, bí mật lưu dạng mã hóa AES-256-GCM bằng TOTP_ENC_KEY.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
-import { config } from '../platform/config.js';
-import { query } from '../platform/pool.js';
+import { config } from '../../../platform/config.js';
+import { consumeTotpStep } from '../mysql/userRepository.js';
 
 const STEP_SEC = 30;
 const totp = authenticator.clone({ window: 1, step: STEP_SEC });
@@ -68,9 +68,5 @@ export async function verifyAndConsume(user, code, now = Date.now()) {
   if (delta === null) return false;
 
   const step = Math.floor(now / 1000 / STEP_SEC) + delta;
-  const result = await query(
-    'UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)',
-    [step, user.id, step],
-  );
-  return result.affectedRows === 1;
+  return consumeTotpStep(user.id, step);
 }

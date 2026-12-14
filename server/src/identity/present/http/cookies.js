@@ -1,5 +1,5 @@
 // Tên và thuộc tính cookie phiên (mục 10.1). Mọi cookie phiên dùng chung bộ thuộc tính an toàn.
-import { ACCESS_TTL_SEC, PRE2FA_TTL_SEC, REFRESH_TTL_SEC } from './tokens.js';
+import { ACCESS_TTL_SEC, PRE2FA_TTL_SEC, REFRESH_TTL_SEC } from '../../infra/security/tokens.js';
 import { CSRF_COOKIE, newCsrfToken } from './csrf.js';
 
 export const ACCESS_COOKIE = 'tl_at';

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computeFormHash, computeReasonHash, computeSubmissionHash } from '@taskledger/shared';
-import { putKeysSchema } from '../src/auth/schemas.js';
+import { putKeysSchema } from '../src/identity/present/http/schemas.js';
 import { createTaskSchema, reasonSchema, submissionSchema } from '../src/tasks/schemas.js';
 import { isValidActionSignature } from '../src/tasks/actionSignature.js';
 

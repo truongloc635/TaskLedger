@@ -1,8 +1,8 @@
-// Ký và kiểm tra JWT (mục 10.1). Chỉ chấp nhận HS256 để chặn tấn công đổi thuật toán ("alg": "none").
+// Ký và kiểm tra JWT (identity/infra, cài đặt port TokenService; mục 10.1). Chỉ chấp nhận HS256 để chặn tấn công đổi thuật toán ("alg": "none").
 // Mỗi loại token có trường typ riêng: token tạm của bước 2FA không dùng thay access token được.
 import { createHash } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { config } from '../platform/config.js';
+import { config } from '../../../platform/config.js';
 
 export const ACCESS_TTL_SEC = 15 * 60; // phiên thật
 export const PRE2FA_TTL_SEC = 5 * 60; // phiên tạm: đã đúng mật khẩu, đang chờ mã 2FA

@@ -2,11 +2,13 @@
 
 Những thứ **mọi phần** của server đều cần mà không thuộc nghiệp vụ nào. Giống module `common-web` của chat-system.
 
-| File        | Có gì                                                                                        |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| `config.js` | Đọc `.env` ở thư mục gốc, thiếu biến bắt buộc thì dừng ngay                                  |
-| `pool.js`   | Pool kết nối MySQL: `query`, `withTransaction` (kèm `afterCommit`), `ping`                   |
-| `http.js`   | `httpError`, `asyncHandler`, `errorHandler`: mọi lỗi trả dạng `{ error: { code, message } }` |
+| File           | Có gì                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `config.js`    | Đọc `.env` ở thư mục gốc, thiếu biến bắt buộc thì dừng ngay                                    |
+| `pool.js`      | Pool kết nối MySQL: `query`, `withTransaction` (kèm `afterCommit`), `ping`                     |
+| `errors.js`    | `appError(loại, code, message)`: lỗi nghiệp vụ không gắn mã HTTP, dùng ở domain và application |
+| `jwkSchema.js` | Schema zod khóa công khai P-256 dạng JWK, dùng chung                                           |
+| `http.js`      | `httpError`, `asyncHandler`, `errorHandler`: mọi lỗi trả dạng `{ error: { code, message } }`   |
 
 **Luật:** `platform/` không được import bất cứ thứ gì khác trong `server/src` (ESLint chặn). Nếu `platform` mà gọi ngược vào `auth` hay `tasks` thì nó không còn "dùng chung" được nữa: tách service ra là kéo theo cả phần kia.
 
@@ -16,8 +18,8 @@ Server đang được chia lại theo cách của chat-system, làm dần từng
 
 | Bước | Việc                                                              |
 | ---- | ----------------------------------------------------------------- |
-| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc             |
-| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/`          |
+| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc (xong)      |
+| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)   |
 | 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/`                   |
 | 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** |
 

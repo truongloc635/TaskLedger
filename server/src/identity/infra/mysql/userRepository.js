@@ -1,5 +1,10 @@
-// Truy vấn bảng users (gói M02). Mọi câu SQL tham số hóa bằng dấu ?.
-import { query, withTransaction } from '../platform/pool.js';
+// Repository của bảng users (identity/infra): MỌI câu SQL đụng tới bảng users của phần identity nằm ở
+// đây. Lớp application chỉ gọi các hàm này qua port UserRepository (application/port/ports.js), không
+// biết có MySQL.
+//
+// Hàm trả về dòng của bảng (tên cột snake_case). Đổi sang dạng trả cho client là việc của present.
+// Mọi câu SQL tham số hóa bằng dấu ?.
+import { query, withTransaction } from '../../../platform/pool.js';
 
 export async function findByUsername(username) {
   const rows = await query('SELECT * FROM users WHERE username = ?', [username]);
@@ -50,29 +55,13 @@ export async function findKeys(id) {
   return rows[0] || null;
 }
 
-/** Đã xong thiết lập lần đầu (M02-R07): đã đổi mật khẩu tạm và đã bật 2FA. */
-export const isSetupDone = u => !u.must_change_password && Boolean(u.totp_enabled);
-
-/** Chỉ những trường được phép trả ra ngoài: không bao giờ có password_hash hay bí mật 2FA. */
-export const toPublicUser = u => ({
-  id: u.id,
-  username: u.username,
-  displayName: u.display_name,
-  role: u.role,
-  clearance: u.clearance,
-  // hasKeys cho biết còn phải làm bước 3 của SC03 (tạo cặp khóa) hay sang thẳng SC04 (mở khóa).
-  // Chỉ là có hay không, không trả khóa ra ở đây.
-  hasKeys: u.public_key !== null && u.public_key !== undefined,
-});
-
-/** Việc còn phải làm ở bước thiết lập, để giao diện (M07) biết hiện màn hình nào. */
-export const setupStatus = u => ({
-  mustChangePassword: Boolean(u.must_change_password),
-  totpEnabled: Boolean(u.totp_enabled),
-  done: isSetupDone(u),
-});
-
 // ---------- Thành viên nhiệm vụ (M05) ----------
+
+/** Đủ để kiểm quyền xem nhiệm vụ: vai trò, cấp mật, trạng thái. Không lấy cột bí mật nào. */
+export async function findAccessProfile(userId) {
+  const rows = await query('SELECT id, role, clearance, status FROM users WHERE id = ?', [userId]);
+  return rows[0] || null;
+}
 
 /**
  * Các thông tin cần để quyết định một người có được làm thành viên nhiệm vụ hay không: vai trò,
@@ -217,20 +206,88 @@ export async function setTempPassword(id, passwordHash) {
   ]);
 }
 
-/** Dạng trả cho màn hình quản trị (SC14). */
-export const toAdminUser = u => ({
-  id: u.id,
-  username: u.username,
-  displayName: u.display_name,
-  role: u.role,
-  clearance: u.clearance,
-  status: u.status,
-  mustChangePassword: Boolean(u.must_change_password),
-  totpEnabled: Boolean(u.totp_enabled),
-  hasKeys: Boolean(u.has_keys),
-  failedLoginCount: u.failed_login_count,
-  lockCount: u.lock_count,
-  lockedUntil: u.lock_until && new Date(u.lock_until) > new Date() ? u.lock_until : null,
-  lastLoginAt: u.last_login_at,
-  createdAt: u.created_at,
-});
+// ---------- Khóa tài khoản khi đăng nhập sai (M02-R03). Luật nằm ở domain/lockout.js ----------
+
+/**
+ * Ghi nhận một lần sai, AN TOÀN khi có nhiều request sai cùng lúc.
+ *
+ * Vì sao phải khóa dòng: 5 request sai gửi cùng lúc mà mỗi request đều đọc failed_login_count = 4 rồi
+ * ghi 5, thì cả 5 lần sai chỉ được đếm là 1. SELECT ... FOR UPDATE bắt các request đó xếp hàng: request
+ * sau phải chờ request trước COMMIT xong mới đọc được, nên đọc đúng số đã tăng.
+ *
+ * @param decideOutcome hàm thuần (domain/lockout.js failureOutcome): nhận dòng vừa đọc, trả
+ *                      { changes, state }. Repository chỉ đọc, gọi hàm đó, rồi ghi lại changes.
+ * @returns state mà decideOutcome trả (null nếu không có user)
+ */
+export function recordLoginFailure(userId, decideOutcome) {
+  return withTransaction(async connection => {
+    const [rows] = await connection.execute(
+      'SELECT status, lock_until, failed_login_count, lock_count FROM users WHERE id = ? FOR UPDATE',
+      [userId],
+    );
+    if (!rows[0]) return null;
+
+    const { changes, state } = decideOutcome(rows[0]);
+    if (changes) {
+      // Tên cột lấy từ danh sách cố định này, không bao giờ từ dữ liệu người dùng gửi
+      const allowedColumns = ['failed_login_count', 'lock_count', 'lock_until', 'status'];
+      const columns = allowedColumns.filter(column => column in changes);
+      const setClause = columns.map(column => column + ' = ?').join(', ');
+      await connection.execute('UPDATE users SET ' + setClause + ' WHERE id = ?', [
+        ...columns.map(column => changes[column]),
+        userId,
+      ]);
+    }
+    return state;
+  });
+}
+
+/**
+ * Đọc status, lock_until SAU KHI mọi lần ghi sai đang chạy dở trên dòng này đã xong.
+ *
+ * Tình huống cần hàm này: kẻ tấn công gửi 20 lần đoán mật khẩu cùng lúc. Cả 20 request đều qua bước
+ * kiểm khóa ở đầu (lúc đó chưa lần sai nào kịp ghi). Lần đoán trúng (nếu có) chạy tới đây khi 19 lần
+ * kia đang xếp hàng ghi lần sai.
+ *
+ * Cách làm, từng bước:
+ *   1. Mở transaction, SELECT ... FOR UPDATE dòng users của người này.
+ *   2. FOR UPDATE phải đợi mọi transaction khác đang giữ (hoặc xếp hàng trước) trên dòng này COMMIT.
+ *      Tức là các recordLoginFailure đến trước đều ghi xong rồi mới tới lượt câu đọc này.
+ *   3. Đọc được trạng thái khóa MỚI NHẤT. Nếu 5 lần sai đến trước đã làm khóa tài khoản thì lần đúng
+ *      này cũng bị từ chối, giống như các request chạy lần lượt từng cái một.
+ *   4. Transaction chỉ đọc, không ghi gì, kết thúc ngay.
+ * Không có bước này thì mỗi đợt tấn công thử được hàng chục mật khẩu thay vì 5.
+ *
+ * @returns dòng { status, lock_until } hoặc null nếu không có user
+ */
+export function readLockFieldsAfterPendingFailures(userId) {
+  return withTransaction(async connection => {
+    const [rows] = await connection.execute('SELECT status, lock_until FROM users WHERE id = ? FOR UPDATE', [
+      userId,
+    ]);
+    return rows[0] || null;
+  });
+}
+
+/** Đăng nhập đầy đủ thành công: xóa mọi bộ đếm sai, ghi giờ đăng nhập. */
+export async function resetLoginCounters(userId) {
+  await query(
+    'UPDATE users SET failed_login_count = 0, lock_count = 0, lock_until = NULL, last_login_at = UTC_TIMESTAMP(3) WHERE id = ?',
+    [userId],
+  );
+}
+
+// ---------- 2FA ----------
+
+/**
+ * "Tiêu thụ" chu kỳ TOTP step: chỉ ghi được khi step lớn hơn chu kỳ đã dùng gần nhất. So sánh và ghi
+ * nằm trong MỘT câu UPDATE có điều kiện, nên hai request dùng cùng một mã cùng lúc thì chỉ một thắng.
+ * @returns true nếu ghi được (mã chưa từng dùng)
+ */
+export async function consumeTotpStep(userId, step) {
+  const result = await query(
+    'UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)',
+    [step, userId, step],
+  );
+  return result.affectedRows === 1;
+}

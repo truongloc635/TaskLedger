@@ -10,13 +10,13 @@ import jwt from 'jsonwebtoken';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
-import { hashPassword } from '../src/auth/password.js';
-import { requireAuth, requireRole } from '../src/auth/index.js';
+import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
+import { requireAuth, requireRole } from '../src/identity/index.js';
 import { errorHandler } from '../src/platform/http.js';
-import { createSession } from '../src/auth/session.js';
+import { createSession } from '../src/identity/infra/sessionStore.js';
 // Phiên thật trong DB (GĐ5: access token phải gắn với một phiên còn sống)
 const accessFor = async id => (await createSession(id)).access;
-import { LOGIN_FAIL_MIN_MS } from '../src/auth/timing.js';
+import { LOGIN_FAIL_MIN_MS } from '../src/identity/present/http/timing.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';

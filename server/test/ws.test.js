@@ -12,7 +12,7 @@ import { consumeTicket, hashTicket } from '../src/ws/tickets.js';
 import { config } from '../src/platform/config.js';
 import { pool, ping, query, withTransaction } from '../src/platform/pool.js';
 import { purgeChat } from '../src/ws/chatClosing.js';
-import { createSession } from '../src/auth/session.js';
+import { createSession } from '../src/identity/infra/sessionStore.js';
 import { integrations } from '../src/integrations/index.js';
 import { generateSigningKeyPair, signActionBody } from './actionSigning.js';
 

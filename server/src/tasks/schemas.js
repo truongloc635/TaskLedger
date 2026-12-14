@@ -9,7 +9,7 @@
 // như "status": "COMPLETED" hay "leaderId": "<id người khác>" mà hy vọng server ghi theo.
 import { z } from 'zod';
 import { UUID_V4 } from '@taskledger/shared';
-import { publicKeySchema } from '../auth/schemas.js';
+import { publicKeySchema } from '../platform/jwkSchema.js';
 
 // ---------- Giới hạn (M05-R04, BR-01) ----------
 export const MAX_TITLE_BYTES = 1024; // tiêu đề sau khi giải base64 tối đa 1 KB

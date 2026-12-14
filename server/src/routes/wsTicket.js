@@ -2,7 +2,7 @@
 // requireAuth của M02 kiểm phiên còn sống và tài khoản đã thiết lập xong, nên chỉ người dùng hợp lệ
 // mới có vé. Đây là bước DUY NHẤT dùng cookie; kết nối WebSocket sau đó chỉ tin vào vé.
 import { Router } from 'express';
-import { requireAuth } from '../auth/index.js';
+import { requireAuth } from '../identity/index.js';
 import { asyncHandler } from '../platform/http.js';
 import { issueTicket, TICKET_LIFETIME_SECONDS } from '../ws/tickets.js';
 

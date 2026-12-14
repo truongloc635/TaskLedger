@@ -3,7 +3,7 @@
 // một máy dò RẢI RÁC nhiều tài khoản (mỗi tài khoản 4 lần để né khóa).
 // Bộ đếm nằm trong bộ nhớ tiến trình: đủ cho một server; chạy nhiều server thì cần store dùng chung.
 import { rateLimit } from 'express-rate-limit';
-import { httpError } from '../platform/http.js';
+import { httpError } from '../../../platform/http.js';
 
 export const AUTH_RATE_LIMIT = 10;
 export const AUTH_RATE_WINDOW_MS = 60_000;

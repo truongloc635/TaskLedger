@@ -2,7 +2,7 @@
 import { isClosed } from '@taskledger/shared';
 import { canViewTask } from '../../policy.js';
 import { findTaskForPolicy, findTaskParticipants } from '../../db/tasks.js';
-import { findById } from '../../db/users.js';
+import { directoryService } from '../../identity/index.js';
 import { joinRoom, leaveRoom } from '../rooms.js';
 import { sendJson, sendError } from '../connections.js';
 
@@ -18,7 +18,10 @@ import { sendJson, sendError } from '../connections.js';
  * - Nhiệm vụ đã kết thúc thì không vào được: chat đã bị xóa (BR-06), phòng không còn hoạt động.
  */
 export async function handleRoomJoin(ctx, message, webSocket) {
-  const [task, user] = await Promise.all([findTaskForPolicy(message.taskId), findById(ctx.userId)]);
+  const [task, user] = await Promise.all([
+    findTaskForPolicy(message.taskId),
+    directoryService.findAccessProfile(ctx.userId),
+  ]);
   const canJoin = task && user && user.status === 'ACTIVE' && canViewTask(user, task);
   if (!canJoin) return sendError(webSocket, 'ROOM_NOT_FOUND', 'Không tìm thấy nhiệm vụ.');
 

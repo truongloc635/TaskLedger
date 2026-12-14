@@ -19,7 +19,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { ROLE, isUuidV4 } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../auth/index.js';
+import { requireAuth, requireRole } from '../identity/index.js';
 import { asyncHandler, httpError } from '../platform/http.js';
 import { config } from '../platform/config.js';
 import { insertAttachment, findAttachmentForDownload } from '../db/attachments.js';
