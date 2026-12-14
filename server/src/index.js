@@ -4,8 +4,7 @@ import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { app } from './app.js';
 import { config } from './platform/config.js';
 import { ping } from './platform/pool.js';
-import { attachWebSocket } from './ws/server.js';
-import { startOverdueJob } from './jobs/overdue.js';
+import { attachWebSocket, startOverdueJob } from './task/index.js';
 
 if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
   console.error('Chưa có chứng chỉ HTTPS. Chạy: npm run certs');

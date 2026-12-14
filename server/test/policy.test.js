@@ -9,7 +9,7 @@ import {
   isActorFor,
   isAllowedInStatus,
   canViewSubmissions,
-} from '../src/policy.js';
+} from '../src/task/domain/policy.js';
 
 const leaderA = { id: 'leader-a', role: 'LEADER', clearance: 3 };
 const leaderB = { id: 'leader-b', role: 'LEADER', clearance: 3 };

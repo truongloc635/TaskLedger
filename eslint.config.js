@@ -84,7 +84,7 @@ export default [
       ],
     },
   },
-  { files: ['server/src/ws/vulnerable/**'], rules: { 'no-restricted-syntax': 'off' } },
+  { files: ['server/src/task/present/ws/vulnerable/**'], rules: { 'no-restricted-syntax': 'off' } },
   // platform/ dùng chung cho mọi phần nên không được gọi ngược ra ngoài thư mục của nó.
   {
     files: ['server/src/platform/**/*.js'],

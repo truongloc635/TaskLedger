@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computeFormHash, computeReasonHash, computeSubmissionHash } from '@taskledger/shared';
 import { putKeysSchema } from '../src/identity/present/http/schemas.js';
-import { createTaskSchema, reasonSchema, submissionSchema } from '../src/tasks/schemas.js';
-import { isValidActionSignature } from '../src/tasks/actionSignature.js';
+import { createTaskSchema, reasonSchema, submissionSchema } from '../src/task/present/http/schemas.js';
+import { isValidActionSignature } from '../src/task/domain/actionSignature.js';
 
 const fixture = JSON.parse(
   await readFile(new URL('../../shared/fixtures/cryptoFixture.json', import.meta.url), 'utf8'),

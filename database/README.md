@@ -61,7 +61,7 @@ SHOW GRANTS FOR 'taskledger_app'@'%';
 ## Quy tắc khi viết code truy cập database (bắt buộc)
 
 - Dùng thư viện `mysql2/promise` với **câu truy vấn tham số hóa** (`?`). Cấm ghép chuỗi SQL bằng dữ liệu người dùng.
-  Ngoại lệ duy nhất: thư mục `server/src/ws/vulnerable/` của chế độ demo dễ bị tấn công (kịch bản A4).
+  Ngoại lệ duy nhất: thư mục `server/src/task/present/ws/vulnerable/` của chế độ demo dễ bị tấn công (kịch bản A4).
 - Kết nối bằng tài khoản `taskledger_app`, không dùng `root`.
 - Đặt `timezone: 'Z'` trong cấu hình pool để thời gian luôn là UTC.
 - Mọi chuyển trạng thái nhiệm vụ chạy trong một transaction.

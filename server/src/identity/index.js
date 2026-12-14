@@ -24,3 +24,6 @@ export {
 
 // Danh bạ người dùng cho phần nhiệm vụ: findTaskMemberCandidate, findKeys, listStaffForAssignment
 export { directoryService } from './wiring.js';
+
+// Ghi nhật ký truy cập cho phần nhiệm vụ (TASK_OPENED, SUBMISSION_OPENED): recordAccess(event, who, client)
+export { accessLog } from './wiring.js';

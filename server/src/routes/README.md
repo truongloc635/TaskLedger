@@ -1,11 +1,10 @@
 # server/src/routes
 
-Mỗi file một router Express, gắn vào `app.js`.
+Router chung của cả server, không thuộc phần nghiệp vụ nào. Router của từng phần nằm trong phần đó:
 
-| File                                                                                              | Gói         |
-| ------------------------------------------------------------------------------------------------- | ----------- |
-| health.js                                                                                         | M01 (đã có) |
-| auth.js, admin.js                                                                                 | M02         |
-| tasks.js, taskActions.js, attachments.js, archive.js, users.js (xem `server/src/tasks/README.md`) | M05         |
-| wsTicket.js (xem `server/src/ws/README.md`)                                                       | M08         |
-| security.js                                                                                       | M09         |
+| File / thư mục                           | Gói              |
+| ---------------------------------------- | ---------------- |
+| health.js                                | M01              |
+| `identity/present/http/`                 | M02, danh bạ M05 |
+| `task/present/http/`, `task/present/ws/` | M05, M08         |
+| security.js (chưa làm)                   | M09              |

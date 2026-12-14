@@ -3,8 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { startHeartbeat, PING_INTERVAL_MS, PONG_TIMEOUT_MS } from '../src/ws/heartbeat.js';
-import { openConnections, notifyUser, disconnectUser, broadcastToAdmins } from '../src/ws/connections.js';
+import { startHeartbeat, PING_INTERVAL_MS, PONG_TIMEOUT_MS } from '../src/task/present/ws/heartbeat.js';
+import {
+  openConnections,
+  notifyUser,
+  disconnectUser,
+  broadcastToAdmins,
+} from '../src/task/infra/realtime/connections.js';
 
 /** Kết nối giả: ghi lại ping, tin đã gửi, lệnh đóng. */
 function createFakeSocket(ctx = {}) {

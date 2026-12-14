@@ -4,12 +4,14 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { health } from './routes/health.js';
 import { authRouter, meRouter, usersRouter, adminUsersRouter, csrf } from './identity/index.js';
-import { auditAdminRouter } from './routes/auditAdmin.js';
-import { tasksRouter } from './routes/tasks.js';
-import { archiveRouter } from './routes/archive.js';
-import { attachmentsRouter } from './routes/attachments.js';
-import { wsTicketRouter } from './routes/wsTicket.js';
-import { serverKeyRouter } from './routes/serverKey.js';
+import {
+  auditAdminRouter,
+  tasksRouter,
+  archiveRouter,
+  attachmentsRouter,
+  wsTicketRouter,
+  serverKeyRouter,
+} from './task/index.js';
 import { errorHandler } from './platform/http.js';
 import { config } from './platform/config.js';
 

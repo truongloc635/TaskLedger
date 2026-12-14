@@ -9,10 +9,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../src/platform/config.js';
 import { pool } from '../src/platform/pool.js';
-import { chainAnchorSchema, createChainAnchor, verifyChainAnchor } from '../src/audit/anchors.js';
+import { chainAnchorSchema, auditService } from '../src/task/index.js';
 
 async function exportAnchor(outputDir = config.anchorDir) {
-  const anchor = await createChainAnchor();
+  const anchor = await auditService.createChainAnchor();
   await mkdir(outputDir, { recursive: true });
   // Dấu ":" không được có trong tên file trên Windows.
   const outputFile = path.join(
@@ -30,7 +30,7 @@ async function verifyAnchorFile(anchorFile) {
   if (!anchorFile)
     throw new Error('Thiếu đường dẫn file. Ví dụ: npm run anchor:verify -w server anchors/anchor-....json');
   const anchor = chainAnchorSchema.parse(JSON.parse(await readFile(anchorFile, 'utf8')));
-  const result = await verifyChainAnchor(anchor);
+  const result = await auditService.verifyChainAnchor(anchor);
   console.log(`${result.ok ? 'KHỚP' : 'KHÔNG KHỚP'}: ${result.message}`);
   if (result.chain?.brokenAt)
     console.log(`  Chuỗi đứt ở dòng #${result.chain.brokenAt.id}: ${result.chain.brokenAt.reason}`);

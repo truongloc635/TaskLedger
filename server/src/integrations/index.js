@@ -16,17 +16,20 @@
 //   M08  broadcastToTask(taskId, message) → gửi realtime tới mọi người đang mở phòng của nhiệm vụ.
 //   M08  notifyUser(userId, notification) → gửi thông báo cho một người, trên mọi tab đang mở.
 //   M08  broadcastToAdmins(message) → gửi tới mọi kết nối của Quản trị viên (M09 dùng).
-//   Mọi hàm M08 ở trên ĐÃ CÓ BẢN THẬT (GĐ6, GĐ7). lockRoom, unlockRoom nằm ở ws/rooms.js.
+//   Mọi hàm M08 ở trên ĐÃ CÓ BẢN THẬT (GĐ6, GĐ7). lockRoom, unlockRoom nằm ở task/infra/realtime/rooms.js.
 //
 // Bản tập trung (A GĐ1) đã bỏ hai hàm blockchain syncMember (ghi vai trò lên contract) và
 // fundWalletForGas (nạp gas cho ví): vai trò, cấp mật giờ chỉ nằm trong database.
 //
 // Route gọi qua object này (integrations.notifyUser(...)), không import thẳng từng hàm, nên test
 // thay được bằng hàm giả có ghi lại lời gọi.
-import { findOpenTasksAbove } from '../db/tasks.js';
-import { notifyUser, disconnectUser, broadcastToAdmins } from '../ws/connections.js';
-import { broadcastToRoom, unlockRoom } from '../ws/rooms.js';
-import { computeChatDigest, purgeChat } from '../ws/chatClosing.js';
+//
+// GĐ1c microservice: các hàm thật giờ nằm trong task/infra. GĐ1d bỏ hẳn file này (identity gọi qua
+// task/index.js, task gọi thẳng infra/realtime qua wiring).
+import { findOpenTasksAbove } from '../task/infra/mysql/taskRepository.js';
+import { notifyUser, disconnectUser, broadcastToAdmins } from '../task/infra/realtime/connections.js';
+import { broadcastToRoom, unlockRoom } from '../task/infra/realtime/rooms.js';
+import { computeChatDigest, purgeChat } from '../task/infra/realtime/chatClosing.js';
 
 export const integrations = {
   findOpenTasksAbove,

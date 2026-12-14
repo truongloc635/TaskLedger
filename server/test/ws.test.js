@@ -7,11 +7,12 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import request from 'supertest';
 import WebSocket from 'ws';
 import { app } from '../src/app.js';
-import { attachWebSocket } from '../src/ws/server.js';
-import { consumeTicket, hashTicket } from '../src/ws/tickets.js';
+import { attachWebSocket } from '../src/task/present/ws/server.js';
+import { hashTicket } from '../src/task/application/wsTicketService.js';
+import { wsTicketService } from '../src/task/index.js';
 import { config } from '../src/platform/config.js';
 import { pool, ping, query, withTransaction } from '../src/platform/pool.js';
-import { purgeChat } from '../src/ws/chatClosing.js';
+import { purgeChat } from '../src/task/infra/realtime/chatClosing.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
 import { integrations } from '../src/integrations/index.js';
 import { generateSigningKeyPair, signActionBody } from './actionSigning.js';
@@ -181,7 +182,7 @@ test('Vé: băm ra 64 ký tự hex, cùng vé cùng bản băm', () => {
 
 test('Vé: sai hình dạng thì trả null ngay, không cần hỏi database', async () => {
   for (const badTicket of [undefined, null, '', 've-bia', 'a'.repeat(44), 12345]) {
-    assert.equal(await consumeTicket(badTicket, '127.0.0.1'), null, String(badTicket));
+    assert.equal(await wsTicketService.consumeTicket(badTicket, '127.0.0.1'), null, String(badTicket));
   }
 });
 

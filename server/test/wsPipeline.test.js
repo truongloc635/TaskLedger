@@ -9,7 +9,7 @@ import {
   ok,
   reject,
   CLOSE_CODE,
-} from '../src/ws/pipeline.js';
+} from '../src/task/present/ws/pipeline.js';
 
 const ctx = { connId: randomUUID(), userId: randomUUID(), role: 'STAFF', ip: '127.0.0.1' };
 

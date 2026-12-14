@@ -18,7 +18,7 @@ export const WS_HISTORY_PAGE_SIZE = 50; // chat.history trả tối đa 50 tin m
 
 /**
  * Trường danh tính client KHÔNG được tự khai (mục 9.2). Danh tính do server đóng dấu từ vé.
- * Xem cách xử lý ở server/src/ws/pipeline.js (bước validateFrameSchema).
+ * Xem cách xử lý ở server/src/task/present/ws/pipeline.js (bước validateFrameSchema).
  */
 export const WS_IDENTITY_FIELDS = Object.freeze(['senderId', 'role', 'from', 'admin']);
 

@@ -24,7 +24,7 @@ import { createSession } from '../src/identity/infra/sessionStore.js';
 import { integrations } from '../src/integrations/index.js';
 import { config } from '../src/platform/config.js';
 import { generateSigningKeyPair, signActionAs, signActionBody, signTaskBody } from './actionSigning.js';
-import { signWithServerKey } from '../src/audit/serverSigningKey.js';
+import { signWithServerKey } from '../src/task/infra/security/serverSigningKey.js';
 
 const isDatabaseUp = await ping();
 const skip = !isDatabaseUp && 'MySQL chưa chạy';
@@ -595,7 +595,7 @@ test('GET /users/staff: Nhân viên gọi 403, thiếu hoặc sai minClearance 4
 
 test('findOpenTasksAbove: tính cả thành viên lẫn Lãnh đạo, bỏ nhiệm vụ đã kết thúc', { skip }, async () => {
   const { leaderUser, staffUsers, taskBody } = await createAssignedTask(); // nhiệm vụ cấp 2
-  const { findOpenTasksAbove } = await import('../src/db/tasks.js');
+  const { findOpenTasksAbove } = await import('../src/task/infra/mysql/taskRepository.js');
 
   const forMemberAtLevel1 = await findOpenTasksAbove(staffUsers[0].id, 1);
   const forMemberAtLevel2 = await findOpenTasksAbove(staffUsers[0].id, 2);
@@ -1588,7 +1588,7 @@ const moveDeadlineToPast = taskId =>
 
 /** Chạy job với notifyUser được thay bằng hàm ghi lại, trả các thông báo thuộc nhiệm vụ đang xét. */
 async function runOverdueCheckCollecting(taskId) {
-  const { runOverdueCheck } = await import('../src/jobs/overdue.js');
+  const { runOverdueCheck } = (await import('../src/task/index.js')).overdueService;
   const notifications = [];
   const realNotifyUser = integrations.notifyUser;
   integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
@@ -1634,7 +1634,7 @@ test('Quá hạn: không báo nhiệm vụ chưa quá hạn hoặc đã kết th
 test('Quá hạn: hai lượt chạy cùng lúc vẫn chỉ báo một lần', { skip }, async () => {
   const { taskBody } = await createAssignedTask();
   await moveDeadlineToPast(taskBody.id);
-  const { claimOverdueNotification } = await import('../src/db/tasks.js');
+  const { claimOverdueNotification } = await import('../src/task/infra/mysql/taskRepository.js');
 
   const claims = await Promise.all([
     claimOverdueNotification(taskBody.id),

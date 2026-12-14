@@ -83,12 +83,12 @@ Mở https://localhost:5173. Tài khoản đăng nhập web của dữ liệu m�
 
 Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành, hủy) ghi một dòng vào bảng `task_events`. Bốn lớp, mỗi lớp chặn một kiểu gian lận:
 
-| Lớp                    | Chặn được                                                                            | Ở đâu                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Quyền MySQL và trigger | Tài khoản ứng dụng chỉ INSERT, SELECT; trigger từ chối UPDATE, DELETE kể cả của root | `database/01_schema.sql`, `02_app_user.sql`                            |
-| Chuỗi hash             | Sửa, xóa, chèn một dòng: chuỗi đứt đúng chỗ đó                                       | `shared/src/auditChain.js`, `GET /api/v1/admin/task-events/verify`     |
-| Chữ ký người làm       | Server (hay kẻ chiếm server) tự ghi một hành động dưới tên người khác                | `shared/src/actionSignature.js`, `server/src/tasks/actionSignature.js` |
-| Biên nhận và mốc neo   | Người có root sửa một dòng rồi tính lại cả chuỗi cho liền                            | `server/src/audit/`, tab "Kiểm tra toàn vẹn", trang "Toàn vẹn nhật ký" |
+| Lớp                    | Chặn được                                                                            | Ở đâu                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Quyền MySQL và trigger | Tài khoản ứng dụng chỉ INSERT, SELECT; trigger từ chối UPDATE, DELETE kể cả của root | `database/01_schema.sql`, `02_app_user.sql`                                                      |
+| Chuỗi hash             | Sửa, xóa, chèn một dòng: chuỗi đứt đúng chỗ đó                                       | `shared/src/auditChain.js`, `GET /api/v1/admin/task-events/verify`                               |
+| Chữ ký người làm       | Server (hay kẻ chiếm server) tự ghi một hành động dưới tên người khác                | `shared/src/actionSignature.js`, `server/src/task/domain/actionSignature.js`                     |
+| Biên nhận và mốc neo   | Người có root sửa một dòng rồi tính lại cả chuỗi cho liền                            | `server/src/task/application/auditService.js`, tab "Kiểm tra toàn vẹn", trang "Toàn vẹn nhật ký" |
 
 - **Biên nhận**: mỗi hành động thành công, server trả một biên nhận có chữ ký server. Trình duyệt cất lại; tab "Kiểm tra toàn vẹn" ở trang nhiệm vụ so biên nhận với nhật ký.
 - **Mốc neo**: Quản trị viên xuất định kỳ (`npm run anchor:export`, hoặc nút trên trang "Toàn vẹn nhật ký") và **cất file ngoài máy chủ**. Kiểm lại bằng `npm run anchor:verify -- <file>`.
@@ -118,7 +118,7 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | `database/` | 5 file SQL, README cách chạy                                                                                                                                                                                                        | M01, A GĐ5–GĐ6     |
 | `shared/`   | Dùng chung server và trình duyệt: canonicalJson, sha256Hex, hằng số, hash nhiệm vụ, máy trạng thái `taskStateMachine.js`, chuỗi hash `auditChain.js`, câu được ký `actionSignature.js` và `serverReceipts.js`, schema tin WebSocket | M01, M08, A        |
-| `server/`   | Express + ws, HTTPS cổng 8443: xác thực và quản trị tài khoản (`server/src/auth/README.md`), API nhiệm vụ (`server/src/tasks/README.md`), biên nhận và mốc neo (`server/src/audit/`), WebSocket chat (`server/src/ws/README.md`)    | M02, M05, M08, M09 |
+| `server/`   | Express + ws, HTTPS cổng 8443: xác thực và quản trị tài khoản (`server/src/identity/README.md`), API nhiệm vụ, biên nhận, mốc neo (`server/src/task/README.md`), WebSocket chat (`server/src/task/present/ws/README.md`)            | M02, M05, M08, M09 |
 | `client/`   | React + Vite cổng 5173: các màn hình SC01–SC16 (`client/README.md`), thư viện mã hóa và ký (`client/src/crypto/README.md`), trang kiểm tra cài đặt `/kiem-tra`                                                                      | M06, M07           |
 | `attacks/`  | Khung chạy kịch bản, chặn đích ngoài localhost, ghi CSV                                                                                                                                                                             | M10                |
 | `scripts/`  | Script cài đặt và tiện ích                                                                                                                                                                                                          | M01                |
@@ -129,7 +129,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 ## 8. Quy tắc làm việc
 
 - Làm trên nhánh `feature/<mã gói>-<mô tả>`, commit bắt đầu bằng mã gói (`M05: thêm POST /tasks`), mở Pull Request vào `main`, có một người duyệt.
-- **SQL luôn tham số hóa** (`?`). ESLint báo lỗi khi ghép SQL bằng template string; ngoại lệ duy nhất là `server/src/ws/vulnerable/`.
+- **SQL luôn tham số hóa** (`?`). ESLint báo lỗi khi ghép SQL bằng template string; ngoại lệ duy nhất là `server/src/task/present/ws/vulnerable/`.
 - **Không commit bí mật**: `.env`, `certs/`, khóa riêng. `.gitignore` đã chặn sẵn.
 - Không đổi công thức trong `shared/src/` (hash, câu được ký) mà không tăng số phiên bản `v`: dữ liệu cũ phải còn kiểm được.
 - Đổi cấu trúc database: thêm file `database/06_...sql` (không sửa file đã chạy), báo cả nhóm.
@@ -168,7 +168,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 Repo là chuẩn cho các điểm sau; tài liệu `.docx` viết trước khi chốt công nghệ:
 
 - Database là **MySQL 8** (`database/*.sql`, thư viện `mysql2`), không phải MongoDB. `MONGO_URI` thay bằng nhóm biến `MYSQL_*`; TTL của `access_logs` thay bằng event trong `database/03_events.sql`. Gói M02 làm bảng `users`, `refresh_tokens`, `access_logs` theo `01_schema.sql`, không dùng mongoose.
-- Gói M02 có vài điểm lệch nhỏ so với tài liệu (sự kiện dùng lại refresh token, miễn CSRF cho login, mã 2FA khi đổi mật khẩu lần đầu). Xem mục "Khác với tài liệu" trong `server/src/auth/README.md`.
+- Gói M02 có vài điểm lệch nhỏ so với tài liệu (sự kiện dùng lại refresh token, miễn CSRF cho login, mã 2FA khi đổi mật khẩu lần đầu). Xem mục "Khác với tài liệu" trong `server/src/identity/README.md`.
 - Node.js **24 LTS** (`.nvmrc`, `engines`), không phải 20. Mọi API dùng trong `shared/` (Web Crypto) có sẵn trên cả hai.
 - `/api/v1/health` trả `{ ok, db, demoMode, time }`; `ok` là true khi kết nối được MySQL.
 - npm 11 chặn install script của thư viện theo mặc định. Hai thư viện cần build (`argon2`, `esbuild`) đã được duyệt trong trường `allowScripts` của `package.json`. Thêm thư viện có install script thì chạy `npm install-scripts ls`, xem xét rồi `npm install-scripts approve <tên>`.
