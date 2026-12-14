@@ -105,3 +105,40 @@ describe('createApiClient (R02)', () => {
     expect(handlers.onSetupRequired).toHaveBeenCalledOnce();
   });
 });
+
+describe('Hai tab, một trình duyệt: cookie bị tài khoản khác ghi đè', () => {
+  test('gửi X-TaskLedger-User là người tab đang hiển thị, trừ /auth/me (câu hỏi "cookie là của ai")', async () => {
+    const seenHeaders = [];
+    const adapter = async requestConfig => {
+      seenHeaders.push([requestConfig.url, requestConfig.headers.get('X-TaskLedger-User')]);
+      return fakeResponse(requestConfig, 200);
+    };
+    const { client, handlers } = createApiClient({ adapter, getCookieText: () => '' });
+
+    await client.get('/tasks'); // chưa đăng nhập: không có ai để gửi
+    handlers.getExpectedUserId = () => 'id-lanh-dao';
+    await client.get('/tasks');
+    await client.get('/auth/me');
+    expect(seenHeaders).toEqual([
+      ['/tasks', undefined],
+      ['/tasks', 'id-lanh-dao'],
+      ['/auth/me', undefined],
+    ]);
+  });
+
+  test('409 SESSION_USER_CHANGED gọi onUserChanged, không refresh, không coi là hết phiên', async () => {
+    const calledUrls = [];
+    const adapter = async requestConfig => {
+      calledUrls.push(requestConfig.url);
+      throw fakeHttpError(requestConfig, 409, { error: { code: 'SESSION_USER_CHANGED', message: 'đổi tài khoản' } });
+    };
+    const { client, handlers } = createApiClient({ adapter, getCookieText: () => '' });
+    handlers.onUserChanged = vi.fn();
+    handlers.onSessionExpired = vi.fn();
+
+    await expect(client.post('/tasks', {})).rejects.toThrow();
+    expect(handlers.onUserChanged).toHaveBeenCalledTimes(1);
+    expect(handlers.onSessionExpired).not.toHaveBeenCalled();
+    expect(calledUrls).toEqual(['/tasks']);
+  });
+});

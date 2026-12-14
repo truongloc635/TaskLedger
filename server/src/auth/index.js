@@ -20,6 +20,9 @@ export { httpError, asyncHandler } from './errors.js';
 export { csrf } from './csrf.js';
 export { logAccess } from './accessLog.js';
 
+/** Header client gửi: id người dùng mà tab đang hiển thị (xem requireSession). */
+export const EXPECTED_USER_HEADER = 'x-taskledger-user';
+
 /**
  * Bắt buộc có phiên hợp lệ. Đọc lại user từ DB và kiểm phiên (sid) còn sống ở mỗi request, nên
  * khi đăng xuất, thu hồi phiên, Quản trị viên vô hiệu hóa tài khoản hay đổi vai trò, cấp mật thì
@@ -32,6 +35,20 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
     : [];
   if (!user || user.status !== 'ACTIVE' || !alive) {
     throw httpError(401, 'UNAUTHENTICATED', 'Bạn chưa đăng nhập hoặc phiên đã hết hạn.');
+  }
+  // Cookie phiên dùng chung cho MỌI tab của một trình duyệt. Tab 1 đang hiện Lãnh đạo, tab 2 đăng
+  // nhập Nhân viên thì cookie bị ghi đè: request của tab 1 mang danh Nhân viên mà giao diện không
+  // biết, nên bị 403 "không có quyền" hoặc tải nhầm danh sách của người khác. Client gửi kèm id người
+  // dùng mà tab đang hiển thị; khác chủ cookie thì từ chối bằng mã riêng (409, không phải 401/403) để
+  // client biết là "trình duyệt đã đổi tài khoản" và chuyển tab sang đúng người, không làm gì dưới
+  // danh nghĩa người khác. Không có header (test, công cụ dòng lệnh) thì bỏ qua bước này.
+  const expectedUserId = req.get(EXPECTED_USER_HEADER);
+  if (expectedUserId && expectedUserId !== user.id) {
+    throw httpError(
+      409,
+      'SESSION_USER_CHANGED',
+      'Trình duyệt này vừa đăng nhập tài khoản khác ở tab khác. Trang sẽ chuyển sang tài khoản đó.',
+    );
   }
   req.sessionId = claims.sid;
   req.user = {

@@ -7,6 +7,9 @@
 //      Mười request cùng nhận 401 thì cũng chỉ một lần refresh: refresh token bị xoay vòng hai lần
 //      bị server coi là token bị đánh cắp và thu hồi MỌI phiên (M02, session.js).
 //   3. 403 SETUP_REQUIRED: tài khoản chưa đổi mật khẩu tạm hoặc chưa bật 2FA thì chuyển tới SC03.
+//   4. Header X-TaskLedger-User: id người dùng mà tab đang hiển thị. Cookie phiên dùng chung cho mọi
+//      tab, nên tab khác đăng nhập tài khoản khác là cookie đổi chủ. Server so header với chủ cookie,
+//      khác thì trả 409 SESSION_USER_CHANGED và lớp phiên chuyển tab sang đúng người (session.jsx).
 import axios from 'axios';
 
 export const API_BASE_URL = '/api/v1';
@@ -15,6 +18,13 @@ const WRITE_METHODS = ['post', 'put', 'patch', 'delete'];
 
 /** Các API tự lo phiên: 401 ở đây là sai mật khẩu hay sai mã, KHÔNG được đem đi refresh. */
 const NO_REFRESH_PATHS = ['/auth/login', '/auth/2fa/verify', '/auth/refresh', '/auth/logout'];
+
+export const EXPECTED_USER_HEADER = 'X-TaskLedger-User';
+/**
+ * /auth/me là câu hỏi "cookie này là của ai?": KHÔNG gửi header, nếu không thì tab đã bị đổi tài khoản
+ * sẽ không bao giờ hỏi được người mới là ai (lần nào cũng nhận 409).
+ */
+const NO_EXPECTED_USER_PATHS = ['/auth/me'];
 
 /** Đọc một cookie theo tên. document.cookie là chuỗi "a=1; csrf=abc; b=2". */
 export function readCookie(cookieText, cookieName) {
@@ -44,9 +54,19 @@ export function createApiClient({ adapter, getCookieText = () => globalThis.docu
   const client = axios.create({ baseURL: API_BASE_URL, withCredentials: true, adapter, timeout: 30_000 });
 
   // Màn hình đăng ký các hàm này (App.jsx): API không tự biết router hay trạng thái đăng nhập.
-  const handlers = { onSessionExpired: () => {}, onSetupRequired: () => {} };
+  // getExpectedUserId: lớp phiên (session.jsx) trả id người tab đang hiển thị, hoặc null nếu chưa đăng nhập.
+  const handlers = {
+    onSessionExpired: () => {},
+    onSetupRequired: () => {},
+    onUserChanged: () => {},
+    getExpectedUserId: () => null,
+  };
 
   client.interceptors.request.use(requestConfig => {
+    const expectedUserId = handlers.getExpectedUserId();
+    if (expectedUserId && !NO_EXPECTED_USER_PATHS.includes(requestConfig.url)) {
+      requestConfig.headers.set(EXPECTED_USER_HEADER, expectedUserId);
+    }
     if (WRITE_METHODS.includes(requestConfig.method)) {
       const csrfToken = readCookie(getCookieText(), CSRF_COOKIE_NAME);
       if (csrfToken) requestConfig.headers.set('X-CSRF-Token', csrfToken);
@@ -71,6 +91,7 @@ export function createApiClient({ adapter, getCookieText = () => globalThis.docu
     const errorCode = error.response?.data?.error?.code;
 
     if (status === 403 && errorCode === 'SETUP_REQUIRED') handlers.onSetupRequired();
+    if (status === 409 && errorCode === 'SESSION_USER_CHANGED') handlers.onUserChanged();
 
     const mayRefresh =
       status === 401 &&

@@ -262,3 +262,23 @@ test('tài khoản bị vô hiệu hóa: refresh bị từ chối và mọi phi�
   await query("UPDATE users SET status = 'ACTIVE' WHERE id = ?", [u.id]);
   await me(s.at).expect(401); // kích hoạt lại cũng không hồi sinh phiên cũ
 });
+
+// ---------- Hai tab, một trình duyệt: cookie bị tài khoản khác ghi đè ----------
+
+test(
+  'tab vẫn hiện người A nhưng cookie đã là của người B: 409 SESSION_USER_CHANGED, không làm thay B',
+  { skip },
+  async () => {
+    const [leaderInTab1, staffInTab2] = [await newUser(), await newUser()];
+    await login(leaderInTab1);
+    const cookieNowInBrowser = await login(staffInTab2); // tab 2 đăng nhập, ghi đè cookie của tab 1
+
+    // Tab 1 gửi request kèm id người nó đang hiển thị (A) nhưng cookie là của B
+    const res = await me(cookieNowInBrowser.at).set('X-TaskLedger-User', leaderInTab1.id).expect(409);
+    assert.equal(res.body.error.code, 'SESSION_USER_CHANGED');
+
+    // Tab 2 (đúng người) và request không có header (công cụ, test cũ) vẫn chạy bình thường
+    await me(cookieNowInBrowser.at).set('X-TaskLedger-User', staffInTab2.id).expect(200);
+    await me(cookieNowInBrowser.at).expect(200);
+  },
+);

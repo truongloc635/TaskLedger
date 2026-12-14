@@ -10,7 +10,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { apiHandlers } from './api/client.js';
 import { SessionProvider, useSession, requiredGatePath, homePathFor } from './session.jsx';
 import { ServerStatusProvider } from './serverStatus.jsx';
-import { ToastProvider } from './components/Toast.jsx';
+import { ToastProvider, useToast } from './components/Toast.jsx';
 import { Layout } from './components/Layout.jsx';
 import { InstallCheck } from './pages/InstallCheck.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
@@ -61,11 +61,27 @@ function ApiNavigationBridge() {
   return null;
 }
 
+/**
+ * Tab vừa bị chuyển sang tài khoản khác (tab khác đăng nhập người khác): báo cho người dùng biết vì
+ * sao màn hình đổi. Lớp phiên nằm ngoài ToastProvider nên không tự gọi toast được, phải qua đây.
+ */
+function AccountChangeNotice() {
+  const { accountNotice, clearAccountNotice } = useSession();
+  const showToast = useToast();
+  useEffect(() => {
+    if (!accountNotice) return;
+    showToast(accountNotice, 'bad');
+    clearAccountNotice();
+  }, [accountNotice, clearAccountNotice, showToast]);
+  return null;
+}
+
 function AppRoutes() {
   const session = useSession();
   return (
     <>
       <ApiNavigationBridge />
+      <AccountChangeNotice />
       <Routes>
         <Route path="/kiem-tra" element={<InstallCheck />} />
         <Route path="/dang-nhap" element={<LoginPage />} />
