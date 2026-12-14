@@ -15,7 +15,7 @@ export function sendJson(webSocket, message) {
 /** Gửi tin lỗi theo đúng dạng mục 9.3: { type: 'error', code, message }. message tiếng Việt, chung chung. */
 export const sendError = (webSocket, code, message) => sendJson(webSocket, { type: 'error', code, message });
 
-// ---------- Hàm xuất cho gói khác (M08-R08), gọi qua server/src/integrations/index.js ----------
+// ---------- Hàm xuất cho gói khác (M08-R08): port Realtime (task/wiring.js) và identityHooks ----------
 
 /** Các kết nối đang mở của một người. Một người có thể mở nhiều tab: mỗi tab một kết nối. */
 const connectionsOfUser = userId => [...openConnections].filter(webSocket => webSocket.ctx.userId === userId);

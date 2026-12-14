@@ -24,11 +24,18 @@ const OUTER_PACKAGES = [
 
 function importRulesFor(context, layer, { allowOtherContexts = false } = {}) {
   const patterns = [];
-  if (!allowOtherContexts) {
-    for (const other of SERVER_CONTEXTS.filter(c => c !== context)) {
+  for (const other of SERVER_CONTEXTS.filter(c => c !== context)) {
+    if (!allowOtherContexts) {
       patterns.push({
         regex: `(^|/)${other}/`,
         message: `${context}/ không được import thẳng ${other}/. Khai báo port trong ${context}/application/port, cài bằng adapter trong ${context}/infra/inprocess.`,
+      });
+    } else {
+      // Adapter inprocess được gọi sang phần kia, nhưng CHỈ qua cửa ra index.js (GĐ1d), không thò vào
+      // lớp bên trong của nó: đổi gì bên trong phần kia thì adapter này không vỡ.
+      patterns.push({
+        regex: `(^|/)${other}/(domain|application|infra|present|wiring)`,
+        message: `Chỉ được import ${other}/index.js, không import lớp bên trong của ${other}/.`,
       });
     }
   }

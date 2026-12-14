@@ -9,4 +9,4 @@ Repository MySQL của phần nhiệm vụ (cài các port trong `application/po
 
 Quy tắc: chỉ câu SQL tham số hóa (`?`). ESLint báo lỗi nếu ghép SQL bằng template string.
 
-Nợ còn lại (GĐ1d): vài câu vẫn JOIN bảng `users` của identity (tên người gửi chat, tên người làm trong nhật ký, chủ vé WebSocket, người trong phòng chat). Khi tách database (GĐ2) các câu này phải đổi sang hỏi danh bạ qua port `UserDirectory`.
+Không câu nào đọc bảng của phần identity (`users`, `retired_user_keys`), kể cả bằng JOIN (GĐ1d): tên người gửi chat, tên và khóa ký của người làm trong nhật ký, người trong phòng chat, chủ vé WebSocket đều hỏi danh bạ qua port `UserDirectory`. Khóa ngoại giữa các bảng vẫn còn trong `01_schema.sql`; GĐ2 tách database thì bỏ.

@@ -57,10 +57,47 @@ export async function findKeys(id) {
 
 // ---------- Thành viên nhiệm vụ (M05) ----------
 
-/** Đủ để kiểm quyền xem nhiệm vụ: vai trò, cấp mật, trạng thái. Không lấy cột bí mật nào. */
+/**
+ * Đủ để kiểm quyền xem nhiệm vụ: vai trò, cấp mật, trạng thái, kèm tên hiển thị (tên người gửi chat).
+ * Không lấy cột bí mật nào.
+ */
 export async function findAccessProfile(userId) {
-  const rows = await query('SELECT id, role, clearance, status FROM users WHERE id = ?', [userId]);
+  const rows = await query('SELECT id, role, clearance, status, display_name FROM users WHERE id = ?', [
+    userId,
+  ]);
   return rows[0] || null;
+}
+
+/**
+ * Chuỗi "?, ?, ?" đủ cho n giá trị, để viết IN (...) mà vẫn tham số hóa từng giá trị. Ghép SỐ LƯỢNG dấu
+ * hỏi vào câu SQL thì an toàn: không có giá trị nào của người dùng đi vào chuỗi SQL.
+ */
+const placeholdersFor = values => values.map(() => '?').join(', ');
+
+/** Tên hiển thị của nhiều người một lần: [{ id, display_name }]. Danh sách rỗng thì khỏi hỏi database. */
+export async function findDisplayNames(userIds) {
+  if (userIds.length === 0) return [];
+  return query('SELECT id, display_name FROM users WHERE id IN (' + placeholdersFor(userIds) + ')', userIds);
+}
+
+/**
+ * Khóa ký của nhiều người, gồm khóa ĐANG dùng và các khóa ĐÃ THÔI dùng (cấp lại khóa, A GĐ10), để phần
+ * nhiệm vụ chọn đúng khóa còn hiệu lực lúc ghi mỗi dòng nhật ký.
+ * @returns {Promise<{ currentRows: {id, signing_public_key}[], retiredRows: {user_id, signing_public_key, retired_at}[] }>}
+ */
+export async function findSigningKeyHistory(userIds) {
+  if (userIds.length === 0) return { currentRows: [], retiredRows: [] };
+  const placeholders = placeholdersFor(userIds);
+  const [currentRows, retiredRows] = await Promise.all([
+    query('SELECT id, signing_public_key FROM users WHERE id IN (' + placeholders + ')', userIds),
+    query(
+      'SELECT user_id, signing_public_key, retired_at FROM retired_user_keys WHERE user_id IN (' +
+        placeholders +
+        ') ORDER BY retired_at',
+      userIds,
+    ),
+  ]);
+  return { currentRows, retiredRows };
 }
 
 /**

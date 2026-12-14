@@ -16,12 +16,12 @@ Những thứ **mọi phần** của server đều cần mà không thuộc nghi
 
 Server đang được chia lại theo cách của chat-system, làm dần từng bước:
 
-| Bước | Việc                                                              |
-| ---- | ----------------------------------------------------------------- |
-| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc (xong)      |
-| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)   |
-| 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/` (xong)            |
-| 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** |
+| Bước | Việc                                                                     |
+| ---- | ------------------------------------------------------------------------ |
+| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc (xong)             |
+| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)          |
+| 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/` (xong)                   |
+| 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** (xong) |
 
 Mỗi phần (`identity/`, `task/`) có 4 lớp:
 

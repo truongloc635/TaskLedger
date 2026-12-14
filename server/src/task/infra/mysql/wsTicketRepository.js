@@ -30,14 +30,11 @@ export async function claimWsTicket(ticketHash) {
 }
 
 /**
- * Chủ vé và IP lúc xin vé. Đọc lại role và status từ bảng users ngay lúc kết nối (không lưu sẵn
- * trong vé): tài khoản vừa bị vô hiệu hóa hay đổi vai trò trong 30 giây đó vẫn bị chặn đúng.
- * display_name: tên người gửi gắn vào mỗi chat.message (GĐ4), đọc một lần lúc kết nối.
+ * Chủ vé (user_id) và IP lúc xin vé. Vai trò, trạng thái, tên hiển thị KHÔNG lưu trong vé và không JOIN
+ * bảng users (thuộc phần identity): wsTicketService hỏi danh bạ ngay lúc kết nối, nên tài khoản vừa bị
+ * vô hiệu hóa hay đổi vai trò trong 30 giây đó vẫn bị chặn đúng.
  */
 export async function findWsTicketOwner(ticketHash) {
-  const rows = await query(
-    'SELECT ws_tickets.ip, users.id AS user_id, users.role, users.status, users.display_name FROM ws_tickets JOIN users ON users.id = ws_tickets.user_id WHERE ws_tickets.ticket_hash = ?',
-    [ticketHash],
-  );
+  const rows = await query('SELECT ip, user_id FROM ws_tickets WHERE ticket_hash = ?', [ticketHash]);
   return rows[0] || null;
 }

@@ -21,7 +21,7 @@ import {
 import { testApp as app } from './helpers.js';
 import { pool, ping, query } from '../src/platform/pool.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
-import { integrations } from '../src/integrations/index.js';
+import { realtime } from '../src/task/wiring.js';
 import { config } from '../src/platform/config.js';
 import { generateSigningKeyPair, signActionAs, signActionBody, signTaskBody } from './actionSigning.js';
 import { signWithServerKey } from '../src/task/infra/security/serverSigningKey.js';
@@ -1333,16 +1333,16 @@ test('Thông báo realtime: nộp bài thì báo Lãnh đạo, chỉ gửi mã, 
   await postAction(staffUsers[0], taskBody.id, 'accept');
   const notifications = [];
   const roomBroadcasts = [];
-  const realNotifyUser = integrations.notifyUser;
-  const realBroadcastToTask = integrations.broadcastToTask;
-  integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
-  integrations.broadcastToTask = async (_taskId, message) => void roomBroadcasts.push(message);
+  const realNotifyUser = realtime.notifyUser;
+  const realBroadcastToTask = realtime.broadcastToTask;
+  realtime.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
+  realtime.broadcastToTask = async (_taskId, message) => void roomBroadcasts.push(message);
 
   try {
     await postAction(staffUsers[0], taskBody.id, 'submissions', { encContent: fakeEciesCiphertext() });
   } finally {
-    integrations.notifyUser = realNotifyUser;
-    integrations.broadcastToTask = realBroadcastToTask;
+    realtime.notifyUser = realNotifyUser;
+    realtime.broadcastToTask = realBroadcastToTask;
   }
   assert.deepEqual(notifications, [
     { userId: leaderUser.id, notification: { type: 'notify', kind: 'SUBMITTED', taskId: taskBody.id } },
@@ -1360,15 +1360,15 @@ test('Thông báo realtime: giao nhiệm vụ thì báo mọi thành viên ASSIG
   const leaderUser = await createLeader();
   const staffUsers = [await createTestUser(), await createTestUser()];
   const notifiedUserIds = [];
-  const realNotifyUser = integrations.notifyUser;
-  integrations.notifyUser = async (userId, notification) => {
+  const realNotifyUser = realtime.notifyUser;
+  realtime.notifyUser = async (userId, notification) => {
     if (notification.kind === 'ASSIGNED') notifiedUserIds.push(userId);
   };
 
   try {
     await postTask(leaderUser, buildTaskBody({ staffUsers }));
   } finally {
-    integrations.notifyUser = realNotifyUser;
+    realtime.notifyUser = realNotifyUser;
   }
   assert.deepEqual(notifiedUserIds.sort(), staffUsers.map(staffUser => staffUser.id).sort());
 });
@@ -1590,12 +1590,12 @@ const moveDeadlineToPast = taskId =>
 async function runOverdueCheckCollecting(taskId) {
   const { runOverdueCheck } = (await import('../src/task/index.js')).overdueService;
   const notifications = [];
-  const realNotifyUser = integrations.notifyUser;
-  integrations.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
+  const realNotifyUser = realtime.notifyUser;
+  realtime.notifyUser = async (userId, notification) => void notifications.push({ userId, notification });
   try {
     await runOverdueCheck();
   } finally {
-    integrations.notifyUser = realNotifyUser;
+    realtime.notifyUser = realNotifyUser;
   }
   // Database có thể còn nhiệm vụ quá hạn khác (dữ liệu mẫu): chỉ xét thông báo của nhiệm vụ này.
   return notifications.filter(({ notification }) => notification.taskId === taskId);

@@ -9,7 +9,7 @@ import { pool, ping, query } from '../src/platform/pool.js';
 import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
 import { logAccess } from '../src/identity/index.js';
-import { integrations } from '../src/integrations/index.js';
+import { taskContext } from '../src/identity/infra/inprocess/taskContext.js';
 
 const dbUp = await ping();
 const skip = !dbUp && 'MySQL chưa chạy';
@@ -19,14 +19,14 @@ const RUN = Date.now().toString(36);
 let seq = 0;
 
 // Thay hàm giả của các gói khác bằng bản ghi lại lời gọi; trả lại bản gốc sau mỗi test
-const realIntegrations = { ...integrations };
+const realTaskContext = { ...taskContext };
 const calls = { findOpenTasksAbove: [], disconnectUser: [] };
-function spyIntegrations({ openTasks = [] } = {}) {
+function spyTaskContext({ openTasks = [] } = {}) {
   for (const k of Object.keys(calls)) calls[k] = [];
-  integrations.findOpenTasksAbove = async (...a) => (calls.findOpenTasksAbove.push(a), openTasks);
-  integrations.disconnectUser = async (...a) => void calls.disconnectUser.push(a);
+  taskContext.findOpenTasksAbove = async (...a) => (calls.findOpenTasksAbove.push(a), openTasks);
+  taskContext.disconnectUser = async (...a) => void calls.disconnectUser.push(a);
 }
-afterEach(() => Object.assign(integrations, realIntegrations));
+afterEach(() => Object.assign(taskContext, realTaskContext));
 
 after(async () => {
   if (dbUp) await query('DELETE FROM users WHERE username LIKE ?', ['m02x\\_%']);
@@ -240,7 +240,7 @@ test(
 test('hạ cấp mật khi còn nhiệm vụ mật cao hơn: 409 kèm danh sách, không đổi gì (R12)', { skip }, async () => {
   const u = await newUser({ clearance: 3 });
   const tasks = [{ id: randomUUID(), classification: 3, status: 'IN_PROGRESS' }];
-  spyIntegrations({ openTasks: tasks });
+  spyTaskContext({ openTasks: tasks });
   const res = await as().patch(`/users/${u.id}`, { clearance: 1 }).expect(409);
   assert.equal(res.body.error.code, 'OPEN_TASKS_ABOVE_CLEARANCE');
   assert.deepEqual(res.body.error.tasks, tasks);
@@ -250,11 +250,11 @@ test('hạ cấp mật khi còn nhiệm vụ mật cao hơn: 409 kèm danh sách
 
 test('hạ cấp mật khi không còn nhiệm vụ: đổi được; nâng cấp mật thì không cần kiểm', { skip }, async () => {
   const u = await newUser({ clearance: 3 });
-  spyIntegrations();
+  spyTaskContext();
   assert.equal((await as().patch(`/users/${u.id}`, { clearance: 2 }).expect(200)).body.user.clearance, 2);
   assert.equal((await lastLog(admin.username, 'ADMIN_USER_CHANGED')).target, `${u.id}:CLEARANCE`);
 
-  spyIntegrations();
+  spyTaskContext();
   await as().patch(`/users/${u.id}`, { clearance: 3 }).expect(200);
   assert.equal(calls.findOpenTasksAbove.length, 0);
 });
@@ -262,7 +262,7 @@ test('hạ cấp mật khi không còn nhiệm vụ: đổi được; nâng cấ
 test('vô hiệu hóa: phiên chết ngay, đóng kết nối chat, không đăng nhập được (R13)', { skip }, async () => {
   const u = await newUser();
   await request(app).get('/api/v1/auth/me').set('Cookie', u.cookie).expect(200);
-  spyIntegrations();
+  spyTaskContext();
   const res = await as().patch(`/users/${u.id}`, { status: 'DISABLED' }).expect(200);
   assert.equal(res.body.user.status, 'DISABLED');
   assert.deepEqual(calls.disconnectUser, [[u.id]]);
@@ -281,7 +281,7 @@ test('vô hiệu hóa: phiên chết ngay, đóng kết nối chat, không đăn
 
 test('đổi vai trò: sang ADMIN thì bỏ cấp mật; từ ADMIN sang STAFF phải có cấp mật', { skip }, async () => {
   const u = await newUser({ role: 'LEADER', clearance: 2 });
-  spyIntegrations();
+  spyTaskContext();
   const toAdmin = await as().patch(`/users/${u.id}`, { role: 'ADMIN' }).expect(200);
   assert.equal(toAdmin.body.user.clearance, null);
   assert.deepEqual(calls.disconnectUser, [[u.id]]); // kết nối chat cũ mang vai trò cũ: phải đóng

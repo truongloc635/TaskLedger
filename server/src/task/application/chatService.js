@@ -23,7 +23,7 @@ export function makeChatService({ tasks, messages, directory }) {
    * - Không tồn tại hay không có quyền đều trả CÙNG một lỗi (chống IDOR).
    * - Nhiệm vụ đã kết thúc thì không vào được: chat đã bị xóa (BR-06).
    *
-   * @returns {Promise<{ ok: true, taskId: string, loadParticipants: Function } | { ok: false, code: string, message: string }>}
+   * @returns {Promise<{ ok: true, taskId: string, loadParticipants: () => Promise<{id: string, name: string}[]> } | { ok: false, code: string, message: string }>}
    */
   async function authorizeJoin(userId, taskId) {
     const [task, user] = await Promise.all([
@@ -35,7 +35,18 @@ export function makeChatService({ tasks, messages, directory }) {
     if (isClosed(task.status)) {
       return { ok: false, code: 'TASK_CLOSED', message: 'Nhiệm vụ đã kết thúc, phòng chat đã đóng.' };
     }
-    return { ok: true, taskId: task.id, loadParticipants: () => tasks.findTaskParticipants(task.id) };
+    return { ok: true, taskId: task.id, loadParticipants: () => findParticipants(task) };
+  }
+
+  /**
+   * Những người trong phòng: Lãnh đạo và các thành viên, kèm tên hiển thị (room.joined). Chỉ id và tên.
+   * Danh sách id lấy từ nhiệm vụ; tên hỏi danh bạ (bảng users thuộc phần identity, không JOIN nữa).
+   */
+  async function findParticipants(task) {
+    const participantIds = [task.leader_id, ...task.memberIds];
+    const namesById = await directory.findDisplayNames(participantIds);
+    // Người không còn tài khoản thì bỏ ra, như phép JOIN cũ
+    return participantIds.filter(id => namesById.has(id)).map(id => ({ id, name: namesById.get(id) }));
   }
 
   /**
@@ -66,7 +77,12 @@ export function makeChatService({ tasks, messages, directory }) {
       cursor,
       pageSize: WS_HISTORY_PAGE_SIZE,
     });
-    return { ok: true, rows: rows.reverse(), hasMore };
+    // Tên người gửi: hỏi danh bạ một lần cho cả trang (không JOIN bảng users của phần identity)
+    const namesById = await directory.findDisplayNames(rows.map(row => row.sender_id));
+    const namedRows = rows
+      .reverse()
+      .map(row => ({ ...row, sender_name: namesById.get(row.sender_id) ?? null }));
+    return { ok: true, rows: namedRows, hasMore };
   }
 
   return { authorizeJoin, saveMessage, historyPage };

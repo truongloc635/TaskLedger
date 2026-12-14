@@ -65,6 +65,10 @@ Identity cần hỏi phần nhiệm vụ hai việc, qua port `TaskContext` (`in
 | `findOpenTasksAbove(userId, level)` | Quản trị viên hạ cấp mật; có kết quả thì trả 409 kèm danh sách `{ id, classification, status }` |
 | `disconnectUser(userId)`            | Vô hiệu hóa tài khoản, đổi vai trò, cấp lại khóa                                                |
 
+Adapter gọi `identityHooks` ở `task/index.js` bằng `import()` lúc gọi (tránh vòng import: phần nhiệm vụ cũng import `identity/index.js` để lấy `requireAuth`). ESLint chỉ cho adapter này import `task/index.js`, không thò vào lớp bên trong của `task/`.
+
+Chiều ngược lại, phần nhiệm vụ hỏi identity qua `directoryService` (danh bạ): ai đủ điều kiện làm thành viên, khóa công khai, khóa ký (cả khóa đã thôi dùng), tên hiển thị, hồ sơ quyền. Phần nhiệm vụ không còn câu SQL nào đọc bảng `users` hay `retired_user_keys`.
+
 ## Ghi chú cho client (M07)
 
 - **Luồng đăng nhập:**

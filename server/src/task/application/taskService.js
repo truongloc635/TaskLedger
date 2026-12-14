@@ -15,6 +15,7 @@ import {
 import { appError, ERROR_KIND } from '../../platform/errors.js';
 import { canViewSubmissions } from '../domain/policy.js';
 import { assertCanCreateTask, assertEligibleMember } from '../domain/taskRules.js';
+import { signingKeyAt } from '../domain/signingKeys.js';
 
 const invalidAttachment = () =>
   appError(ERROR_KIND.INVALID, 'INVALID_ATTACHMENT', 'File đính kèm không hợp lệ hoặc đã được dùng.');
@@ -213,7 +214,18 @@ export function makeTaskService(deps) {
   /** Nhật ký hành động (US-21): ai xem được nhiệm vụ thì xem được nhật ký. Không có nội dung mật nào. */
   async function listHistory(viewer, taskId) {
     const task = await access.loadVisibleTask(viewer, taskId);
-    return taskEvents.listTaskEvents(task.id);
+    const eventRows = await taskEvents.listTaskEvents(task.id);
+
+    // Tên và khóa ký của người làm thuộc phần identity: hỏi danh bạ MỘT lần cho cả danh sách (không hỏi
+    // từng dòng), rồi gắn vào từng dòng. Khóa ký là khóa CÒN HIỆU LỰC lúc ghi dòng đó (A GĐ10).
+    const actorIds = eventRows.map(eventRow => eventRow.actor_id);
+    const namesById = await directory.findDisplayNames(actorIds);
+    const keyHistoryById = await directory.findSigningKeyHistory(actorIds);
+    return eventRows.map(eventRow => ({
+      ...eventRow,
+      actor_name: namesById.get(eventRow.actor_id) ?? null, // null nếu tài khoản đã bị xóa
+      actor_signing_public_key: signingKeyAt(keyHistoryById.get(eventRow.actor_id), eventRow.created_at),
+    }));
   }
 
   /** Kho lưu trữ của Lãnh đạo (M05-R08, BR-07). leaderId lấy từ phiên: mỗi người chỉ thấy kho của mình. */

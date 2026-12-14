@@ -11,6 +11,9 @@
 //   UserDirectory, AccessLog                 -> infra/inprocess/identity.js (gọi sang phần identity)
 //   Transaction                              -> platform/pool.js withTransaction
 //
+// Không câu SQL nào của phần nhiệm vụ đọc bảng của phần identity (users, retired_user_keys): cần tên,
+// vai trò, khóa của ai thì hỏi UserDirectory (GĐ1d). Nhờ vậy GĐ2 tách database được.
+//
 // Quy ước tên cột: repository trả DÒNG database (snake_case như leader_id, member ids ở memberIds).
 // Đổi sang dạng camelCase cho trình duyệt là việc của present (chọn rõ từng trường được đi ra ngoài).
 
@@ -32,7 +35,6 @@
  * @property {Function} closeTask
  * @property {() => Promise<{id: string}[]>} findOverdueTasks
  * @property {(taskId: string) => Promise<boolean>} claimOverdueNotification
- * @property {(taskId: string) => Promise<{id: string, name: string}[]>} findTaskParticipants
  */
 
 /**
@@ -72,9 +74,11 @@
  * Phần identity nhìn từ phía nhiệm vụ.
  * @typedef {object} UserDirectory
  * @property {(userId: string) => Promise<{role: string, status: string, clearance: number, has_keys: boolean}|null>} findTaskMemberCandidate
- * @property {(userId: string) => Promise<{id: string, role: string, clearance: number, status: string}|null>} findAccessProfile
+ * @property {(userId: string) => Promise<{id: string, role: string, clearance: number, status: string, display_name: string}|null>} findAccessProfile
  * @property {(userId: string) => Promise<{public_key: object, signing_public_key: object}|null>} findKeys
  * @property {(userId: string) => Promise<object|null>} findSigningPublicKey
+ * @property {(userIds: string[]) => Promise<Map<string, string>>} findDisplayNames  id -> tên hiển thị
+ * @property {(userIds: string[]) => Promise<Map<string, {current: object|null, retired: {signingPublicKey: object|null, retiredAt: Date}[]}>>} findSigningKeyHistory
  */
 
 /**

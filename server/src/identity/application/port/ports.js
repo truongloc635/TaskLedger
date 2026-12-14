@@ -39,7 +39,8 @@
  * @property {(id: string, publicKey: object, signingPublicKey: object) => Promise<boolean>} setKeysOnce
  * @property {(id: string) => Promise<UserRow|null>} findKeys
  * (và các hàm quản trị: listUsers, insertUser, updateRoleClearanceStatus, unlockUser, setTempPassword,
- *  retireUserKeys, listStaffForAssignment, findTaskMemberCandidate)
+ *  retireUserKeys, listStaffForAssignment, findTaskMemberCandidate; danh bạ cho phần nhiệm vụ:
+ *  findAccessProfile, findDisplayNames, findSigningKeyHistory)
  */
 
 /**

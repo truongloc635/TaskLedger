@@ -15,6 +15,8 @@ import {
 import { makeTaskAccess } from '../src/task/application/taskAccess.js';
 import { makeTaskService } from '../src/task/application/taskService.js';
 import { makeOverdueService } from '../src/task/application/overdueService.js';
+import { makeChatService } from '../src/task/application/chatService.js';
+import { signingKeyAt } from '../src/task/domain/signingKeys.js';
 
 const TASK_ID = '11111111-1111-4111-8111-111111111111';
 const leader = { id: 'leader-1', role: ROLE.LEADER, clearance: 2 };
@@ -170,4 +172,73 @@ test('overdueService: chỉ báo nhiệm vụ giành được cờ, báo Lãnh �
     [submitter.id, 'won'],
     ['staff-2', 'won'],
   ]);
+});
+
+// ---------- GĐ1d: thông tin người dùng lấy từ danh bạ, không JOIN bảng users ----------
+
+test('signingKeyAt: dòng ghi trước lúc thôi dùng khóa thì dùng khóa cũ, sau đó dùng khóa hiện tại', () => {
+  const at = iso => new Date(iso);
+  const history = {
+    current: { kid: 'khóa-3' },
+    retired: [
+      { signingPublicKey: { kid: 'khóa-1' }, retiredAt: at('2026-01-10T00:00:00.000Z') },
+      { signingPublicKey: { kid: 'khóa-2' }, retiredAt: at('2026-02-10T00:00:00.000Z') },
+    ],
+  };
+  assert.deepEqual(signingKeyAt(history, at('2026-01-01T00:00:00.000Z')), { kid: 'khóa-1' });
+  assert.deepEqual(signingKeyAt(history, at('2026-01-20T00:00:00.000Z')), { kid: 'khóa-2' });
+  assert.deepEqual(signingKeyAt(history, at('2026-03-01T00:00:00.000Z')), { kid: 'khóa-3' });
+  // Đúng lúc thôi dùng thì không còn là khóa cũ (so sánh "sau", như SQL cũ dùng >)
+  assert.deepEqual(signingKeyAt(history, at('2026-02-10T00:00:00.000Z')), { kid: 'khóa-3' });
+  // Khóa cũ không có khóa ký (tạo trước GĐ6): lấy khóa hiện tại, như COALESCE của SQL cũ
+  const withoutSigningKey = {
+    current: { kid: 'mới' },
+    retired: [{ signingPublicKey: null, retiredAt: at('2026-05-01T00:00:00.000Z') }],
+  };
+  assert.deepEqual(signingKeyAt(withoutSigningKey, at('2026-04-01T00:00:00.000Z')), { kid: 'mới' });
+  assert.equal(signingKeyAt(undefined, new Date()), null);
+});
+
+test('chatService: người trong phòng và tên người gửi lấy từ danh bạ, hỏi một lần cho cả danh sách', async () => {
+  const askedFor = [];
+  const directory = {
+    findAccessProfile: async () => ({ ...submitter, status: 'ACTIVE' }),
+    findDisplayNames: async userIds => {
+      askedFor.push(userIds);
+      return new Map([
+        [leader.id, 'Lãnh đạo'],
+        [submitter.id, 'Người nộp'],
+      ]); // 'staff-2' coi như không còn tài khoản
+    },
+  };
+  const messages = {
+    findMessagePage: async () => ({
+      rows: [
+        { id: 'm2', sender_id: submitter.id },
+        { id: 'm1', sender_id: 'staff-2' },
+      ],
+      hasMore: false,
+    }),
+  };
+  const service = makeChatService({
+    tasks: { findTaskForPolicy: async () => taskOf() },
+    messages,
+    directory,
+  });
+
+  const decision = await service.authorizeJoin(submitter.id, TASK_ID);
+  assert.deepEqual(await decision.loadParticipants(), [
+    { id: leader.id, name: 'Lãnh đạo' },
+    { id: submitter.id, name: 'Người nộp' },
+  ]);
+
+  const page = await service.historyPage(TASK_ID, null);
+  assert.deepEqual(
+    page.rows.map(row => [row.id, row.sender_name]),
+    [
+      ['m1', null],
+      ['m2', 'Người nộp'],
+    ],
+  ); // cũ trước mới sau
+  assert.equal(askedFor.length, 2); // một lần cho phòng, một lần cho cả trang lịch sử
 });

@@ -20,5 +20,34 @@ export function makeDirectoryService({ users }) {
 
     /** Hai khóa công khai đang dùng của một người. */
     findKeys: userId => users.findKeys(userId),
+
+    /**
+     * Tên hiển thị của nhiều người (tên người gửi chat, người làm trong nhật ký, người trong phòng).
+     * @returns {Promise<Map<string, string>>} id -> tên; người không còn tài khoản thì không có trong Map
+     */
+    async findDisplayNames(userIds) {
+      const rows = await users.findDisplayNames([...new Set(userIds)]);
+      return new Map(rows.map(row => [row.id, row.display_name]));
+    },
+
+    /**
+     * Lịch sử khóa ký của nhiều người.
+     * @returns {Promise<Map<string, { current: object|null, retired: { signingPublicKey: object|null, retiredAt: Date }[] }>>}
+     *          retired xếp theo thời điểm thôi dùng, cũ trước
+     */
+    async findSigningKeyHistory(userIds) {
+      const { currentRows, retiredRows } = await users.findSigningKeyHistory([...new Set(userIds)]);
+      const historyByUser = new Map(
+        currentRows.map(row => [row.id, { current: row.signing_public_key ?? null, retired: [] }]),
+      );
+      for (const row of retiredRows) {
+        // Tài khoản đã bị xóa mà còn khóa cũ: vẫn giữ lịch sử, khóa hiện tại là null
+        if (!historyByUser.has(row.user_id)) historyByUser.set(row.user_id, { current: null, retired: [] });
+        historyByUser
+          .get(row.user_id)
+          .retired.push({ signingPublicKey: row.signing_public_key ?? null, retiredAt: row.retired_at });
+      }
+      return historyByUser;
+    },
   };
 }

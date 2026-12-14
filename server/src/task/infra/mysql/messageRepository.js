@@ -41,8 +41,9 @@ export async function findMessageCursor(taskId, messageId) {
  * Lấy dư 1 tin (pageSize + 1) để biết còn tin cũ hơn không (hasMore) mà khỏi chạy thêm câu COUNT.
  */
 export async function findMessagePage(taskId, { cursor, pageSize }) {
+  // Không JOIN bảng users (thuộc phần identity): tên người gửi do chatService hỏi danh bạ rồi gắn vào.
   const columns =
-    'SELECT messages.id, messages.task_id, messages.sender_id, users.display_name AS sender_name, messages.ts, messages.nonce, messages.ct, messages.iv, messages.kind, messages.created_at FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.task_id = ?';
+    'SELECT messages.id, messages.task_id, messages.sender_id, messages.ts, messages.nonce, messages.ct, messages.iv, messages.kind, messages.created_at FROM messages WHERE messages.task_id = ?';
   const order = ' ORDER BY messages.created_at DESC, messages.id DESC LIMIT ?';
   // mysql2 execute: LIMIT phải truyền dạng chuỗi (như M05)
   const rows = cursor

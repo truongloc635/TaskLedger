@@ -1,5 +1,5 @@
 // Dấu vân tay chat và xóa chat khi nhiệm vụ kết thúc (gói M08-R09, R10, mục 9.5, BR-06).
-// M05 gọi hai hàm này qua server/src/integrations/index.js:
+// M05 gọi hai hàm này qua port Realtime (task/wiring.js):
 //   1. POST /tasks/:id/complete hoặc /cancel -> computeChatDigest: khóa phòng, tính dấu vân tay.
 //   2. runTaskAction -> purgeChat: xóa chat trong CÙNG transaction đóng nhiệm vụ và ghi dấu vân tay
 //      vào nhật ký task_events.

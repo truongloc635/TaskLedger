@@ -11,8 +11,10 @@ import * as messageRepository from './infra/mysql/messageRepository.js';
 import * as wsTicketRepository from './infra/mysql/wsTicketRepository.js';
 import * as serverSigningKey from './infra/security/serverSigningKey.js';
 import * as fileStorage from './infra/storage/fileStorage.js';
+import * as connections from './infra/realtime/connections.js';
+import * as rooms from './infra/realtime/rooms.js';
+import * as chatClosing from './infra/realtime/chatClosing.js';
 import { userDirectory, accessLog } from './infra/inprocess/identity.js';
-import { integrations } from '../integrations/index.js';
 import { makeTaskAccess } from './application/taskAccess.js';
 import { makeReceiptIssuer } from './application/receipts.js';
 import { makeTaskActionRunner } from './application/taskActionRunner.js';
@@ -24,16 +26,17 @@ import { makeOverdueService } from './application/overdueService.js';
 import { makeChatService } from './application/chatService.js';
 
 /**
- * Port Realtime. Tạm thời đi qua integrations/index.js và đọc integrations.X LÚC GỌI (không chép hàm
- * ra lúc nạp module), để test vẫn thay được bằng hàm giả như trước. GĐ1d bỏ integrations.
+ * Port Realtime, cài bằng phòng chat và kết nối WebSocket trong infra/realtime.
+ * Là một object (không phải các hàm rời): use case gọi realtime.notifyUser(...) LÚC CHẠY, nên test thay
+ * được một hàm bằng hàm giả có ghi lại lời gọi (realtime.notifyUser = ...), rồi trả lại bản gốc.
  * @type {import('./application/port/ports.js').Realtime}
  */
-const realtime = {
-  broadcastToTask: (taskId, message) => integrations.broadcastToTask(taskId, message),
-  notifyUser: (userId, notification) => integrations.notifyUser(userId, notification),
-  computeChatDigest: taskId => integrations.computeChatDigest(taskId),
-  purgeChat: (connection, taskId) => integrations.purgeChat(connection, taskId),
-  unlockChat: taskId => integrations.unlockChat(taskId),
+export const realtime = {
+  broadcastToTask: (taskId, message) => rooms.broadcastToRoom(taskId, message),
+  notifyUser: (userId, notification) => connections.notifyUser(userId, notification),
+  computeChatDigest: taskId => chatClosing.computeChatDigest(taskId),
+  purgeChat: (connection, taskId) => chatClosing.purgeChat(connection, taskId),
+  unlockChat: taskId => rooms.unlockRoom(taskId),
 };
 
 const deps = {
@@ -62,3 +65,14 @@ export const overdueService = makeOverdueService(deps);
 export const chatService = makeChatService(deps);
 // Khóa công khai của server (GET /server-key) và kiểm chữ ký server (test)
 export const serverSigner = serverSigningKey;
+
+/**
+ * Những gì phần identity cần hỏi phần nhiệm vụ (port TaskContext bên identity):
+ *   findOpenTasksAbove: chặn hạ cấp mật khi người đó còn nhiệm vụ cấp cao đang chạy (M05-R12);
+ *   disconnectUser: đóng kết nối chat khi tài khoản bị vô hiệu hóa, đổi vai trò, cấp lại khóa (M02-R13).
+ * GĐ2 hai hàm này thành API nội bộ của task-service.
+ */
+export const identityHooks = {
+  findOpenTasksAbove: (userId, level) => taskRepository.findOpenTasksAbove(userId, level),
+  disconnectUser: userId => connections.disconnectUser(userId),
+};

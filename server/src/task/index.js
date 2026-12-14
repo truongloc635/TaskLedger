@@ -1,8 +1,8 @@
 // Cửa ra của phần NHIỆM VỤ (nhiệm vụ, bài nộp, file đính kèm, nhật ký, chat) cho phần còn lại của
 // server. Code bên ngoài task/ CHỈ import từ file này (giống identity/index.js).
 //
-// Đến GĐ2 tách task-service: router và WebSocket thành service riêng sau gateway; các hàm cho
-// identity (findOpenTasksAbove, disconnectUser) thành API nội bộ.
+// Đến GĐ2 tách task-service: router và WebSocket thành service riêng sau gateway; identityHooks
+// (findOpenTasksAbove, disconnectUser) thành API nội bộ.
 
 // Router gắn vào app.js
 export { tasksRouter } from './present/http/taskRoutes.js';
@@ -18,4 +18,7 @@ export { startOverdueJob } from './present/jobs/overdue.js';
 
 // Use case cho script dòng lệnh (scripts/anchor.js) và test
 export { auditService, overdueService, wsTicketService, serverSigner } from './wiring.js';
+
+// Cho phần identity (qua identity/infra/inprocess/taskContext.js): findOpenTasksAbove, disconnectUser
+export { identityHooks } from './wiring.js';
 export { chainAnchorSchema } from './present/http/schemas.js';

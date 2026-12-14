@@ -21,9 +21,9 @@ const TICKET_TEXT_LENGTH = 43; // 32 byte viết bằng base64url (không có d�
 export const hashTicket = ticket => createHash('sha256').update(ticket, 'utf8').digest('hex');
 
 /**
- * @param {{ wsTickets: object }} deps  WsTicketRepository (infra/mysql/wsTicketRepository.js)
+ * @param {{ wsTickets: object, directory: import('./port/ports.js').UserDirectory }} deps
  */
-export function makeWsTicketService({ wsTickets }) {
+export function makeWsTicketService({ wsTickets, directory }) {
   /** Cấp vé mới cho người đã đăng nhập, gắn với IP đang xin vé. Trả vé gốc (chỉ người xin vé biết). */
   async function issueTicket(user, ip) {
     const ticket = randomBytes(TICKET_BYTES).toString('base64url'); // base64url: đặt thẳng vào URL
@@ -51,8 +51,11 @@ export function makeWsTicketService({ wsTickets }) {
     if (!(await wsTickets.claimWsTicket(ticketHash))) return null;
 
     const ticketOwner = await wsTickets.findWsTicketOwner(ticketHash);
-    if (!ticketOwner || ticketOwner.ip !== ip || ticketOwner.status !== 'ACTIVE') return null;
-    return { userId: ticketOwner.user_id, role: ticketOwner.role, displayName: ticketOwner.display_name };
+    if (!ticketOwner || ticketOwner.ip !== ip) return null;
+    // Vai trò, trạng thái, tên đọc từ danh bạ NGAY LÚC kết nối (không lưu sẵn trong vé)
+    const profile = await directory.findAccessProfile(ticketOwner.user_id);
+    if (!profile || profile.status !== 'ACTIVE') return null;
+    return { userId: profile.id, role: profile.role, displayName: profile.display_name };
   }
 
   return { issueTicket, consumeTicket };

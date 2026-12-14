@@ -14,7 +14,8 @@ import { config } from '../src/platform/config.js';
 import { pool, ping, query, withTransaction } from '../src/platform/pool.js';
 import { purgeChat } from '../src/task/infra/realtime/chatClosing.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
-import { integrations } from '../src/integrations/index.js';
+import { realtime } from '../src/task/wiring.js';
+import { identityHooks } from '../src/task/index.js';
 import { generateSigningKeyPair, signActionBody } from './actionSigning.js';
 
 const isDatabaseUp = await ping();
@@ -523,12 +524,12 @@ test(
   },
 );
 
-test('Vô hiệu hóa tài khoản: integrations.disconnectUser đóng mọi tab với mã 4001', { skip }, async () => {
+test('Vô hiệu hóa tài khoản: identityHooks.disconnectUser đóng mọi tab với mã 4001', { skip }, async () => {
   const user = await createTestUser();
   const [firstTab, secondTab] = [await connectAs(user), await connectAs(user)];
   const closeCodes = Promise.all([waitForClose(firstTab), waitForClose(secondTab)]);
 
-  await integrations.disconnectUser(user.id);
+  await identityHooks.disconnectUser(user.id);
 
   assert.deepEqual(await closeCodes, [4001, 4001]);
 });
@@ -542,13 +543,13 @@ test('M05 gọi broadcastToTask và notifyUser: tin tới đúng phòng và đú
 
   const staffReceived = nextMessage(staffSocket);
   const leaderReceived = nextMessage(leaderSocket);
-  await integrations.broadcastToTask(taskId, {
+  await realtime.broadcastToTask(taskId, {
     type: 'task.updated',
     taskId,
     status: 'IN_PROGRESS',
     hasFeedback: false,
   });
-  await integrations.notifyUser(leaderUser.id, { type: 'notify', kind: 'SUBMITTED', taskId });
+  await realtime.notifyUser(leaderUser.id, { type: 'notify', kind: 'SUBMITTED', taskId });
 
   assert.equal((await staffReceived).type, 'task.updated');
   assert.deepEqual(await leaderReceived, { type: 'notify', kind: 'SUBMITTED', taskId }); // không nhận task.updated
@@ -672,14 +673,14 @@ test(
     await sendChatAndWait(staffSocket, taskId);
 
     // Giả lập lỗi đúng lúc xóa chat (ví dụ mất kết nối database): transaction phải rollback.
-    const realPurgeChat = integrations.purgeChat;
-    integrations.purgeChat = async () => {
+    const realPurgeChat = realtime.purgeChat;
+    realtime.purgeChat = async () => {
       throw new Error('giả lập xóa chat thất bại');
     };
     try {
       assert.equal((await completeTask(leaderUser, taskId)).status, 500);
     } finally {
-      integrations.purgeChat = realPurgeChat;
+      realtime.purgeChat = realPurgeChat;
     }
 
     assert.equal(await countTaskMessages(taskId), 1);

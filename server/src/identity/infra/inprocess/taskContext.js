@@ -8,11 +8,24 @@
 // identity-service (GĐ2), file này được thay bằng adapter gọi HTTP sang task-service; lớp application
 // không phải sửa gì.
 //
-// Tạm thời đi qua integrations/index.js (GĐ1d sẽ bỏ file đó). Đọc integrations.X LÚC GỌI, không chép
-// hàm ra lúc nạp module, để test vẫn thay được bằng hàm giả như trước.
-import { integrations } from '../../../integrations/index.js';
+// Vì sao import() LÚC GỌI thay cho import tĩnh ở đầu file: phần nhiệm vụ cũng import identity (để lấy
+// requireAuth cho router của nó). Import tĩnh hai chiều là VÒNG import: khi nạp app, task/index.js chạy
+// trước lúc identity/index.js nạp xong, router nhiệm vụ gọi tasksRouter.use(requireAuth) mà requireAuth
+// chưa có giá trị -> ReferenceError. import() chỉ chạy khi có lời gọi (lúc đó mọi module đã nạp xong),
+// và trả Promise, đúng dáng một lời gọi sang service khác: GĐ2 thay bằng fetch() là vừa.
+const loadTaskModule = () => import('../../../task/index.js');
 
+/**
+ * Là một object có hàm gọi lúc chạy: test thay được taskContext.findOpenTasksAbove bằng hàm giả.
+ * @type {import('../../application/port/ports.js').TaskContext}
+ */
 export const taskContext = {
-  findOpenTasksAbove: (userId, level) => integrations.findOpenTasksAbove(userId, level),
-  disconnectUser: userId => integrations.disconnectUser(userId),
+  async findOpenTasksAbove(userId, level) {
+    const { identityHooks } = await loadTaskModule();
+    return identityHooks.findOpenTasksAbove(userId, level);
+  },
+  async disconnectUser(userId) {
+    const { identityHooks } = await loadTaskModule();
+    identityHooks.disconnectUser(userId);
+  },
 };

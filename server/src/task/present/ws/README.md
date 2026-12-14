@@ -40,7 +40,7 @@ messagePipeline.splice(messagePipeline.indexOf(validateFrameSchema), 0, rejectSp
 
 ## Hàm cho gói khác (M08-R08)
 
-Gói khác gọi qua `server/src/integrations/index.js`, riêng `lockRoom` và `unlockRoom` import thẳng từ `rooms.js`.
+Phần nhiệm vụ gọi các hàm này qua port `Realtime` (`task/wiring.js`); phần identity gọi `disconnectUser` qua `identityHooks` của `task/index.js`.
 
 | Hàm                                      | File                         | Người dùng | Việc                                                      |
 | ---------------------------------------- | ---------------------------- | ---------- | --------------------------------------------------------- |
