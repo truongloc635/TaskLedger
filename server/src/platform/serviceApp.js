@@ -1,10 +1,11 @@
 // Khung app Express dùng chung cho identity-, task-, ledger-service khi chạy TÁCH (GĐ2 microservice).
 //
 // Service đứng SAU gateway: gateway lo HTTPS, header bảo mật (helmet, CSP), giới hạn kích thước... Mỗi
-// service chỉ nghe HTTP thường trên 127.0.0.1 và lo phần của mình. Những việc vẫn làm lại ở đây:
-//   - trust proxy 'loopback': tin X-Forwarded-For CHỈ khi request đến từ chính máy này (gateway), để
-//     req.ip là IP thật của trình duyệt (giới hạn đăng nhập theo IP, nhật ký truy cập, vé WebSocket).
-//     Request từ nơi khác thì bỏ qua header đó, không ai giả IP được.
+// service chỉ nghe HTTP thường trên SERVICE_HOST (127.0.0.1; trong docker là 0.0.0.0 của container) và
+// lo phần của mình. Những việc vẫn làm lại ở đây:
+//   - trust proxy: tin X-Forwarded-For CHỈ khi request đến từ gateway (cùng máy, hoặc mạng docker khi
+//     TRUSTED_PROXY=private, xem trustedProxy.js), để req.ip là IP thật của trình duyệt (giới hạn đăng
+//     nhập theo IP, nhật ký truy cập, vé WebSocket). Request từ nơi khác thì bỏ qua header đó.
 //   - CSRF: gateway đã kiểm, service kiểm thêm lần nữa (cùng cookie, cùng header gateway chuyển nguyên).
 //   - GET /internal/health cho gateway hỏi tình trạng (có khóa nội bộ).
 import http from 'node:http';
@@ -14,6 +15,7 @@ import { csrf } from './csrf.js';
 import { errorHandler } from './http.js';
 import { requireInternalToken } from './internalHttp.js';
 import { config } from './config.js';
+import { expressTrustProxy } from './trustedProxy.js';
 
 /**
  * @param {object} options
@@ -24,7 +26,7 @@ import { config } from './config.js';
 export function makeServiceApp({ name, mountRoutes, checkHealth }) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  app.set('trust proxy', expressTrustProxy); // GĐ4: cùng máy hay mạng docker, xem trustedProxy.js
   app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
   app.use('/api', (_req, res, next) => {

@@ -77,6 +77,8 @@ npm run dev       # server và client trong cùng một cửa sổ
 
 Kiểm tra nhanh bằng dòng lệnh: `curl -k https://localhost:8443/api/v1/health` phải trả `"ok":true,"db":true`.
 
+Nhánh `feature/microservice` có thêm hai cách chạy: `npm run dev:services` (gateway + 3 service, mỗi phần một tiến trình) và `npm run services:up` (cả hệ trong docker, giao diện ở https://localhost:8443). Xem `docs/06 Kien truc microservice.md`.
+
 Mở https://localhost:5173. Tài khoản đăng nhập web của dữ liệu mẫu đều có mật khẩu `Matkhau@123`. Lần đăng nhập đầu, mỗi người quét QR bằng Google Authenticator, rồi đặt mật khẩu khóa (từ 12 ký tự). Ở bước này trình duyệt sinh hai cặp khóa: khóa mã hóa (ECDH) và khóa ký (ECDSA), bọc chung bằng mật khẩu khóa. Không cần cài ví hay tiện ích nào.
 
 ## 5. Bảo vệ lịch sử nhiệm vụ
@@ -97,23 +99,24 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 
 ## 6. Lệnh thường dùng
 
-| Lệnh                              | Việc                                                                                                                         |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`                     | Chạy toàn bộ hệ thống                                                                                                        |
-| `npm run dev:services`            | Chạy bản tách service (GĐ2): gateway HTTPS + identity, task, ledger mỗi phần một tiến trình (`server/src/gateway/README.md`) |
-| `npm run doctor`                  | Kiểm tra công cụ và cổng                                                                                                     |
-| `npm run db:up` / `db:down`       | Bật, tắt MySQL và chain Anvil                                                                                                |
-| `npm run db:reset`                | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                                                 |
-| `npm run db:shell`                | Vào dòng lệnh MySQL bằng tài khoản ứng dụng (thêm `-- --root` để vào bằng root)                                              |
-| `npm run db:password`             | Đặt lại mật khẩu `taskledger_app` theo `.env`                                                                                |
-| `npm run seed:admin`              | Tạo tài khoản `admin` từ `SEED_ADMIN_PASSWORD` khi không nạp dữ liệu mẫu; chạy lại không tạo trùng                           |
-| `npm run anchor:export`           | Xuất mốc neo của chuỗi nhật ký ra `anchors/` (đổi thư mục: `-- <thư mục>`)                                                   |
-| `npm run anchor:verify -- <file>` | So một mốc neo cũ với database; mã thoát 1 nếu không khớp                                                                    |
-| `npm run contracts:build`         | Biên dịch lại contract `AnchorRegistry` sau khi sửa `contracts/src/`                                                         |
-| `npm run certs`                   | Tạo lại chứng chỉ HTTPS                                                                                                      |
-| `npm test`                        | Chạy test mọi workspace                                                                                                      |
-| `npm run lint` / `npm run format` | Kiểm tra, định dạng mã                                                                                                       |
-| `npm run attack -- A4`            | Chạy kịch bản tấn công (gói M10)                                                                                             |
+| Lệnh                                                      | Việc                                                                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                             | Chạy toàn bộ hệ thống                                                                                                        |
+| `npm run dev:services`                                    | Chạy bản tách service (GĐ2): gateway HTTPS + identity, task, ledger mỗi phần một tiến trình (`server/src/gateway/README.md`) |
+| `npm run services:up` / `services:down` / `services:logs` | Chạy cả hệ trong docker (GĐ4): MySQL, Anvil, identity, task, ledger, gateway (`docs/06 Kien truc microservice.md`)           |
+| `npm run doctor`                                          | Kiểm tra công cụ và cổng                                                                                                     |
+| `npm run db:up` / `db:down`                               | Bật, tắt MySQL và chain Anvil                                                                                                |
+| `npm run db:reset`                                        | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                                                 |
+| `npm run db:shell`                                        | Vào MySQL bằng `identity_app` (thêm `-- --task` để vào bằng `task_app`, `-- --root` để vào bằng root)                        |
+| `npm run db:password`                                     | Đặt lại mật khẩu `identity_app`, `task_app` theo `.env`                                                                      |
+| `npm run seed:admin`                                      | Tạo tài khoản `admin` từ `SEED_ADMIN_PASSWORD` khi không nạp dữ liệu mẫu; chạy lại không tạo trùng                           |
+| `npm run anchor:export`                                   | Xuất mốc neo của chuỗi nhật ký ra `anchors/` (đổi thư mục: `-- <thư mục>`)                                                   |
+| `npm run anchor:verify -- <file>`                         | So một mốc neo cũ với database; mã thoát 1 nếu không khớp                                                                    |
+| `npm run contracts:build`                                 | Biên dịch lại contract `AnchorRegistry` sau khi sửa `contracts/src/`                                                         |
+| `npm run certs`                                           | Tạo lại chứng chỉ HTTPS                                                                                                      |
+| `npm test`                                                | Chạy test mọi workspace                                                                                                      |
+| `npm run lint` / `npm run format`                         | Kiểm tra, định dạng mã                                                                                                       |
+| `npm run attack -- A4`                                    | Chạy kịch bản tấn công (gói M10)                                                                                             |
 
 ## 7. Cấu trúc thư mục
 
@@ -165,6 +168,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 - `docs/03 Goi viec/`: 11 tài liệu giao việc M01 đến M11. M03 (smart contract) và M04 (tích hợp blockchain) không còn dùng ở bản tập trung.
 - `docs/04 Co so du lieu MySQL/`: bản sao bộ SQL trong `database/`.
 - `docs/05 Thiet ke ban tap trung.md`: vì sao bỏ blockchain, cái gì thay cái gì, các điểm khác tài liệu `.docx`.
+- `docs/06 Kien truc microservice.md`: các service, cách gọi nhau, mỗi service một database, chạy trong docker, hỏi đáp vấn đáp.
 - https://localhost:5173/prototype.html: bản mẫu giao diện, chuẩn cho gói M07.
 
 ### Điểm khác với tài liệu gói M01

@@ -23,6 +23,7 @@ import { openConnections, sendJson } from '../../infra/realtime/connections.js';
 import { leaveAllRooms } from '../../infra/realtime/rooms.js';
 import { wsTicketService } from '../../wiring.js';
 import { config } from '../../../platform/config.js';
+import { isTrustedProxyIp } from '../../../platform/trustedProxy.js';
 
 /** Từ chối ở bước bắt tay: viết thẳng một response HTTP vào socket rồi đóng. */
 function rejectUpgrade(socket, statusCode, statusText) {
@@ -46,9 +47,9 @@ export function attachWebSocket(server, options = {}) {
   /** IP của trình duyệt mở WebSocket (xem chú thích chỗ gọi). */
   function clientIpOfUpgrade(request) {
     const socketIp = request.socket.remoteAddress;
-    const isFromThisMachine = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socketIp);
     const forwardedFor = request.headers['x-forwarded-for'];
-    if (config.mode === 'services' && isFromThisMachine && typeof forwardedFor === 'string') {
+    // Cùng luật với req.ip của service (platform/trustedProxy.js), để IP lúc xin vé và lúc mở WS khớp.
+    if (config.mode === 'services' && isTrustedProxyIp(socketIp) && typeof forwardedFor === 'string') {
       return forwardedFor.split(',').at(-1).trim(); // gateway ghi đè header nên chỉ có một giá trị
     }
     return socketIp;
@@ -66,7 +67,7 @@ export function attachWebSocket(server, options = {}) {
 
       // IP phải khớp IP lúc xin vé (req.ip). Chạy chung một tiến trình: lấy từ kết nối TCP (app.js đặt
       // trust proxy = false). Chạy tách (GĐ2): kết nối đến từ gateway nên lấy IP gateway ghi vào
-      // X-Forwarded-For, đúng như req.ip của service (trust proxy 'loopback', platform/serviceApp.js).
+      // X-Forwarded-For, đúng như req.ip của service (platform/trustedProxy.js).
       const clientIp = clientIpOfUpgrade(request);
       const ticketOwner = await wsTicketService.consumeTicket(
         requestUrl.searchParams.get('ticket'),

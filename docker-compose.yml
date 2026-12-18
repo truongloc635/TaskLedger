@@ -1,7 +1,30 @@
 # TaskLedger · MySQL 8 và chain Anvil cho máy phát triển và máy demo
 # Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql   (hoặc anvil)
+# GĐ4: thêm --profile services để chạy luôn gateway + 3 service trong docker (npm run services:up).
+#      Không có --profile thì chỉ chạy MySQL và Anvil như cũ (npm run dev, npm run dev:services).
 # Lần đầu (volume trống), MySQL tự chạy lần lượt các file trong ./database theo thứ tự tên.
 # Muốn chạy lại từ đầu:  docker compose down -v   (XÓA TOÀN BỘ DỮ LIỆU)
+# GĐ4: biến môi trường chung của 4 tiến trình (khối x- là phần mở rộng, compose bỏ qua, chỉ để dùng lại
+# bằng <<: *service-env). KHÔNG dùng env_file: .env vì như thế mọi container đều nhận cả
+# MYSQL_ROOT_PASSWORD và mật khẩu DB của nhau.
+x-service-env: &service-env
+  TASKLEDGER_MODE: services
+  SERVICE_HOST: 0.0.0.0              # nghe trên mọi card mạng CỦA CONTAINER (mạng docker), không phải máy thật
+  TRUSTED_PROXY: private             # gateway gọi sang bằng IP mạng docker (platform/trustedProxy.js)
+  MYSQL_HOST: mysql
+  MYSQL_PORT: "3306"
+  MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+  IDENTITY_SERVICE_URL: http://identity:8601
+  TASK_SERVICE_URL: http://task:8602
+  LEDGER_SERVICE_URL: http://ledger:8603
+  SERVER_PORT: ${SERVER_PORT:-8443}
+  ALLOWED_ORIGINS: https://localhost:${SERVER_PORT:-8443}
+  JWT_SECRET: ${JWT_SECRET:?Hay dat JWT_SECRET trong file .env}
+  TOTP_ENC_KEY: ${TOTP_ENC_KEY:?Hay dat TOTP_ENC_KEY trong file .env}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Hay dat INTERNAL_SERVICE_TOKEN trong file .env}
+  DEMO_MODE: ${DEMO_MODE:-false}
+  LEDGER_ANCHOR_INTERVAL_MINUTES: ${LEDGER_ANCHOR_INTERVAL_MINUTES:-10}
+
 services:
   mysql:
     image: mysql:8.0
@@ -53,6 +76,125 @@ services:
       timeout: 3s
       retries: 20
 
+  # ===================== GĐ4 microservice: các service chạy trong docker =====================
+  # Chỉ bật khi có --profile services. Cả 4 dùng chung một image (Dockerfile), khác lệnh chạy.
+  # Chỉ gateway publish cổng ra máy; identity, task, ledger chỉ gọi được từ trong mạng của compose.
+
+  # Đặt mật khẩu thật cho identity_app, task_app (08_split_schemas.sql tạo với mật khẩu mẫu), giống
+  # npm run db:password nhưng chạy tự động: xong việc thì thoát, các service chờ nó xong mới chạy.
+  db-init:
+    image: mysql:8.0
+    profiles: [services]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+      IDENTITY_PASSWORD: ${MYSQL_IDENTITY_PASSWORD:?Hay dat MYSQL_IDENTITY_PASSWORD trong file .env}
+      TASK_PASSWORD: ${MYSQL_TASK_PASSWORD:?Hay dat MYSQL_TASK_PASSWORD trong file .env}
+    entrypoint: ["sh", "-c"]
+    # $$ để compose để nguyên dấu $ cho shell trong container tự thay (không lộ mật khẩu ra dòng lệnh compose)
+    command:
+      - >-
+        mysql -h mysql -uroot -e "ALTER USER 'identity_app'@'%' IDENTIFIED BY '$$IDENTITY_PASSWORD';
+        ALTER USER 'task_app'@'%' IDENTIFIED BY '$$TASK_PASSWORD'; FLUSH PRIVILEGES;"
+    restart: "no"
+
+  identity:
+    build: .
+    image: taskledger-server
+    profiles: [services]
+    init: true   # tiến trình init nhỏ làm PID 1, chuyển tín hiệu tắt cho node để container tắt nhanh
+    restart: unless-stopped
+    command: ["node", "server/src/identity/main.js"]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *service-env
+      # Chỉ identity có mật khẩu MySQL của identity: task, ledger, gateway không cầm được (đặc quyền tối thiểu)
+      MYSQL_IDENTITY_PASSWORD: ${MYSQL_IDENTITY_PASSWORD}
+    healthcheck:
+      test: ["CMD", "node", "server/scripts/healthcheck.js", "identity"]   # xem file đó
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  task:
+    image: taskledger-server
+    profiles: [services]
+    init: true
+    restart: unless-stopped
+    command: ["node", "server/src/task/main.js"]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      identity:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      MYSQL_TASK_PASSWORD: ${MYSQL_TASK_PASSWORD}
+    volumes:
+      - task-uploads:/app/server/uploads   # file đính kèm (bản mã), giữ lại khi tạo lại container
+      - task-keys:/app/server/keys         # khóa ký biên nhận của server
+    healthcheck:
+      test: ["CMD", "node", "server/scripts/healthcheck.js", "task"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  ledger:
+    image: taskledger-server
+    profiles: [services]
+    init: true
+    restart: unless-stopped
+    command: ["node", "server/src/ledger/main.js"]
+    depends_on:
+      anvil:
+        condition: service_healthy
+      task:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      LEDGER_RPC_URL: http://anvil:8545
+    volumes:
+      - ledger-keys:/app/server/keys       # khóa ví server và địa chỉ contract đã triển khai
+    healthcheck:
+      test: ["CMD", "node", "server/scripts/healthcheck.js", "ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  gateway:
+    image: taskledger-server
+    profiles: [services]
+    init: true
+    restart: unless-stopped
+    command: ["node", "server/src/gateway/main.js"]
+    depends_on:
+      identity:
+        condition: service_healthy
+      task:
+        condition: service_healthy
+      ledger:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+    ports:
+      # Cổng trong và ngoài phải giống nhau: CSP và ALLOWED_ORIGINS dùng số cổng này
+      - "127.0.0.1:${SERVER_PORT:-8443}:${SERVER_PORT:-8443}"
+    volumes:
+      - ./certs:/app/certs:ro   # chứng chỉ mkcert (npm run certs), chỉ đọc
+    healthcheck:
+      test: ["CMD", "node", "server/scripts/healthcheck.js", "gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
 volumes:
   mysql-data:
   anvil-data:
+  task-uploads:
+  task-keys:
+  ledger-keys:

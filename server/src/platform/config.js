@@ -33,7 +33,12 @@ function databaseConfig(name, defaultDatabase, defaultUser) {
     // MySQL 8 dùng caching_sha2_password: không có TLS thì client phải xin khóa RSA của server.
     // mysql2 3.x chặn việc này mặc định (chống MITM). Chỉ cho phép khi MySQL ở cùng máy (loopback),
     // vì khi đó không có đường mạng nào để kẻ tấn công chen vào. Máy chủ ở xa thì phải dùng TLS.
-    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost', '::1'].includes(process.env.MYSQL_HOST),
+    // GĐ4: trong docker compose MySQL là container khác (MYSQL_HOST=mysql) nhưng nằm trong mạng docker
+    // riêng, không ai ngoài các container của compose chen vào được, nên compose đặt
+    // MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL=true. Máy chủ MySQL thật ở xa thì vẫn phải dùng TLS.
+    allowPublicKeyRetrieval:
+      ['127.0.0.1', 'localhost', '::1'].includes(process.env.MYSQL_HOST) ||
+      process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
   };
 }
 
@@ -52,6 +57,12 @@ export const config = Object.freeze({
   // Khóa chung giữa các service: API /internal chỉ nhận lời gọi có đúng khóa này (header X-Internal-Token).
   internalToken: process.env.INTERNAL_SERVICE_TOKEN || '',
   serviceHost: process.env.SERVICE_HOST || '127.0.0.1',
+  // GĐ4: service tin X-Forwarded-For từ máy nào: 'loopback' (cùng máy) hay 'private' (mạng docker).
+  // Xem platform/trustedProxy.js.
+  trustedProxy: process.env.TRUSTED_PROXY === 'private' ? 'private' : 'loopback',
+  // GĐ4: thư mục bản build của client (client/dist). Có thì gateway phục vụ luôn giao diện ở cổng
+  // HTTPS, không cần Vite (chạy trong docker). Để trống thì như cũ: giao diện do Vite ở cổng 5173.
+  clientDistDir: process.env.CLIENT_DIST_DIR ? path.resolve(ROOT, process.env.CLIENT_DIST_DIR) : '',
   services: {
     identity: serviceAddress('IDENTITY', 8601),
     task: serviceAddress('TASK', 8602),

@@ -6,8 +6,10 @@
 //   - chặn CSRF ngay ở cửa (service kiểm thêm một lần nữa);
 //   - định tuyến theo bảng routes.js, chuyển tiếp REST và WebSocket (/ws -> task-service);
 //   - /api/v1/health: hỏi tình trạng từng service rồi gộp lại cho trang kiểm tra cài đặt.
+//   - GĐ4: phục vụ bản build của giao diện (client/dist) nếu có CLIENT_DIST_DIR.
 // Gateway KHÔNG biết nghiệp vụ, không đọc database, không kiểm ai đăng nhập (service tự hỏi identity,
 // xem platform/remoteAuth.js), không đọc body.
+import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -84,5 +86,19 @@ gatewayApp.use('/api', (req, res, next) => {
     next(error);
   }
 });
+
+// GĐ4: phục vụ giao diện đã build (client/dist) khi có CLIENT_DIST_DIR (bản chạy trong docker). Như vậy
+// trình duyệt chỉ cần một cổng HTTPS cho cả giao diện, API và WebSocket, không cần Vite ở cổng 5173.
+// Đặt SAU /api để đường dẫn API không bao giờ bị hiểu nhầm thành file tĩnh.
+if (config.clientDistDir) {
+  // index: false để mọi trang (kể cả "/") đi qua hàm bên dưới, gửi index.html với no-cache: bản build
+  // mới thì trình duyệt tải lại ngay. File trong assets/ có mã băm trong tên nên cho cache lâu.
+  gatewayApp.use(express.static(config.clientDistDir, { index: false, maxAge: '1y', immutable: true }));
+  // Client dùng BrowserRouter: /tasks/123 không phải file thật, trả index.html để React tự định tuyến.
+  gatewayApp.get('*', (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(config.clientDistDir, 'index.html'));
+  });
+}
 
 gatewayApp.use(errorHandler);

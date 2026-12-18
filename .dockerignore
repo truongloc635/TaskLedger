@@ -1,0 +1,27 @@
+# GĐ4: những gì KHÔNG gửi vào lúc build image (docker build chỉ thấy phần còn lại).
+# Bí mật: tuyệt đối không để lọt vào image (ai có image là đọc được).
+.env
+.env.*
+!.env.example
+certs/
+server/keys/
+attacks/.env.attack
+anchors/
+
+# Cài và build lại bên trong image, không chép từ máy (node_modules của Windows không chạy trên Linux)
+node_modules/
+**/node_modules/
+client/dist/
+
+# Dữ liệu lúc chạy, không cần cho image
+server/uploads/
+attacks/results/
+coverage/
+*.log
+
+# Không cần để chạy
+.git/
+.vscode/
+.idea/
+.run/
+docs/

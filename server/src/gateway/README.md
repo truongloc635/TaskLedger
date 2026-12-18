@@ -26,6 +26,8 @@ Việc kiểm đăng nhập do từng service tự làm: task-service và ledger
 npm run dev:services     # gateway + 3 service + client
 ```
 
+Chạy trong docker (GĐ4): `npm run services:up`. Khi đó gateway phục vụ luôn giao diện đã build (`CLIENT_DIST_DIR`) ở https://localhost:8443, đường dẫn không phải `/api` trả `index.html`. Xem `docs/06 Kien truc microservice.md` mục 6.
+
 Cần `INTERNAL_SERVICE_TOKEN` trong `.env` (`npm run env:init` tự sinh). `npm run dev` vẫn chạy bản gộp một tiến trình như cũ; test của bản gộp không đổi, test của bản tách nằm ở `server/test/services.test.js`.
 
 ## API nội bộ

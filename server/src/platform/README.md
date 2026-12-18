@@ -2,13 +2,14 @@
 
 Những thứ **mọi phần** của server đều cần mà không thuộc nghiệp vụ nào. Giống module `common-web` của chat-system.
 
-| File           | Có gì                                                                                                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config.js`    | Đọc `.env` ở thư mục gốc, thiếu biến bắt buộc thì dừng ngay                                                                                                          |
-| `pool.js`      | `createDatabase`: tạo kết nối MySQL (`query`, `withTransaction` kèm `afterCommit`, `ping`). GĐ2c: mỗi phần gọi với schema, tài khoản riêng trong `infra/mysql/db.js` |
-| `errors.js`    | `appError(loại, code, message)`: lỗi nghiệp vụ không gắn mã HTTP, dùng ở domain và application                                                                       |
-| `jwkSchema.js` | Schema zod khóa công khai P-256 dạng JWK, dùng chung                                                                                                                 |
-| `http.js`      | `httpError`, `asyncHandler`, `errorHandler`: mọi lỗi trả dạng `{ error: { code, message } }`                                                                         |
+| File              | Có gì                                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.js`       | Đọc `.env` ở thư mục gốc, thiếu biến bắt buộc thì dừng ngay                                                                                                          |
+| `pool.js`         | `createDatabase`: tạo kết nối MySQL (`query`, `withTransaction` kèm `afterCommit`, `ping`). GĐ2c: mỗi phần gọi với schema, tài khoản riêng trong `infra/mysql/db.js` |
+| `errors.js`       | `appError(loại, code, message)`: lỗi nghiệp vụ không gắn mã HTTP, dùng ở domain và application                                                                       |
+| `jwkSchema.js`    | Schema zod khóa công khai P-256 dạng JWK, dùng chung                                                                                                                 |
+| `trustedProxy.js` | GĐ4: service tin `X-Forwarded-For` từ gateway cùng máy (`loopback`) hay trong mạng docker (`private`)                                                                |
+| `http.js`         | `httpError`, `asyncHandler`, `errorHandler`: mọi lỗi trả dạng `{ error: { code, message } }`                                                                         |
 
 **Luật:** `platform/` không được import bất cứ thứ gì khác trong `server/src` (ESLint chặn). Nếu `platform` mà gọi ngược vào `auth` hay `tasks` thì nó không còn "dùng chung" được nữa: tách service ra là kéo theo cả phần kia.
 
@@ -26,6 +27,7 @@ Server đang được chia lại theo cách của chat-system, làm dần từng
 | 2a   | API nội bộ `/internal`, adapter `infra/http` song song `infra/inprocess` (xong)      |
 | 2b   | Tách tiến trình: gateway HTTPS + 3 service (`server/src/gateway`) (xong)             |
 | 2c   | Mỗi service một schema, một tài khoản MySQL (`database/08_split_schemas.sql`) (xong) |
+| 4    | Chạy cả hệ trong docker compose, tài liệu `docs/06 Kien truc microservice.md` (xong) |
 
 Mỗi phần (`identity/`, `task/`) có 4 lớp:
 
