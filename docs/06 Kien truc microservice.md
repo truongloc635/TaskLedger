@@ -10,7 +10,7 @@ các phần nói chuyện với nhau ra sao, chạy thế nào, và vì sao ch�
 | GĐ3       | Thêm phần `ledger`: neo đầu chuỗi nhật ký lên contract `AnchorRegistry` trên chain Anvil        | 044e400            |
 | GĐ2a-b    | API nội bộ `/internal`, adapter HTTP, gateway HTTPS, mỗi phần một tiến trình                    | 592607b            |
 | GĐ2c      | Mỗi service một database (schema và tài khoản MySQL riêng)                                     | 5e2142c            |
-| GĐ4       | Chạy cả hệ trong docker compose, tài liệu này                                                  | (commit GĐ4)       |
+| GĐ4       | Chạy cả hệ trong docker compose, tài liệu này                                                  | 8b16bed            |
 
 (GĐ3 làm trước GĐ2 vì ledger là phần mới: làm trong khối trước cho dễ test, rồi mới tách cùng lúc với hai phần kia.)
 
