@@ -1,7 +1,7 @@
 // task-service khi chạy TÁCH (GĐ2 microservice): nhiệm vụ, bài nộp, file đính kèm, nhật ký, chat
 // WebSocket, job báo quá hạn, và API nội bộ cho identity-, ledger-service.
 import { makeServiceApp } from '../platform/serviceApp.js';
-import { ping } from '../platform/pool.js';
+import { ping } from './infra/mysql/db.js';
 import {
   tasksRouter,
   archiveRouter,

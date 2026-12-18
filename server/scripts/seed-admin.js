@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { ROLE } from '@taskledger/shared';
-import { pool, query } from '../src/platform/pool.js';
+import { pool, query } from '../src/identity/infra/mysql/db.js'; // bảng users thuộc schema của identity (GĐ2c)
 import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
 
 const USERNAME = process.env.SEED_ADMIN_USERNAME || 'admin';

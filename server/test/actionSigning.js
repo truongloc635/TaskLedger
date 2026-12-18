@@ -11,7 +11,7 @@ import {
   computeSubmissionHash,
   ZERO_HASH,
 } from '@taskledger/shared';
-import { query } from '../src/platform/pool.js';
+import { query } from './db.js';
 
 /** Cặp khóa ký mới: khóa công khai dạng JWK (lưu vào users.signing_public_key) và khóa bí mật. */
 export function generateSigningKeyPair() {

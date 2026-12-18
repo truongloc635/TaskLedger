@@ -27,3 +27,6 @@ export { directoryService } from './wiring.js';
 
 // Ghi nhật ký truy cập cho phần nhiệm vụ (TASK_OPENED, SUBMISSION_OPENED): recordAccess(event, who, client)
 export { accessLog } from './wiring.js';
+
+// GĐ2c: kiểm kết nối tới schema của identity (trang kiểm tra cài đặt, log khởi động bản chạy chung)
+export { ping as pingIdentityDatabase } from './infra/mysql/db.js';

@@ -27,7 +27,7 @@ Object.assign(process.env, {
 });
 
 const { config } = await import('../src/platform/config.js');
-const { pool, ping, query } = await import('../src/platform/pool.js');
+const { pool, ping, query } = await import('./db.js');
 const { INTERNAL_TOKEN_HEADER } = await import('../src/platform/internalHttp.js');
 const { listenService } = await import('../src/platform/serviceApp.js');
 const { buildIdentityServiceApp } = await import('../src/identity/service.js');

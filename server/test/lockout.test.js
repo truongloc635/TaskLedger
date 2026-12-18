@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/platform/pool.js';
+import { pool, ping, query, identityDb } from './db.js';
 import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
 import { lockState } from '../src/identity/domain/lockout.js';
 
@@ -165,7 +165,7 @@ test(
     const u = await newUser();
     // Giả làm request sai thứ 5 ĐANG ghi khóa: giữ khóa dòng user trong một transaction chưa commit.
     // SELECT thường của bước kiểm đầu không bị chặn và chỉ thấy dữ liệu đã commit (chưa khóa).
-    const lockingConnection = await pool.getConnection();
+    const lockingConnection = await identityDb.pool.getConnection();
     try {
       await lockingConnection.beginTransaction();
       await lockingConnection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [u.id]);

@@ -6,16 +6,9 @@ import dotenv from 'dotenv';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
-const REQUIRED = [
-  'MYSQL_HOST',
-  'MYSQL_PORT',
-  'MYSQL_DATABASE',
-  'MYSQL_USER',
-  'MYSQL_PASSWORD',
-  'JWT_SECRET',
-  'TOTP_ENC_KEY',
-  'ALLOWED_ORIGINS',
-];
+// Mật khẩu MySQL của từng phần (MYSQL_IDENTITY_PASSWORD, MYSQL_TASK_PASSWORD) không nằm ở đây: chạy tách
+// thì tiến trình identity không cần mật khẩu của task. Mỗi phần tự kiểm khi tạo kết nối (platform/pool.js).
+const REQUIRED = ['MYSQL_HOST', 'MYSQL_PORT', 'JWT_SECRET', 'TOTP_ENC_KEY', 'ALLOWED_ORIGINS'];
 // Chạy tách service thì bắt buộc có khóa nội bộ: thiếu thì API /internal mở cho mọi tiến trình trên máy.
 if (process.env.TASKLEDGER_MODE === 'services') REQUIRED.push('INTERNAL_SERVICE_TOKEN');
 const missing = REQUIRED.filter(k => !process.env[k]);
@@ -26,6 +19,22 @@ if (missing.length) {
 if (!/^[0-9a-f]{64}$/i.test(process.env.TOTP_ENC_KEY)) {
   console.error('TOTP_ENC_KEY phải là 64 ký tự hex (32 byte).');
   process.exit(1);
+}
+
+// Kết nối MySQL của một phần. Cùng máy chủ MySQL (MYSQL_HOST, MYSQL_PORT), khác schema và tài khoản.
+function databaseConfig(name, defaultDatabase, defaultUser) {
+  return {
+    host: process.env.MYSQL_HOST,
+    port: Number(process.env.MYSQL_PORT),
+    database: process.env[`MYSQL_${name}_DATABASE`] || defaultDatabase,
+    user: process.env[`MYSQL_${name}_USER`] || defaultUser,
+    password: process.env[`MYSQL_${name}_PASSWORD`],
+    passwordEnvName: `MYSQL_${name}_PASSWORD`,
+    // MySQL 8 dùng caching_sha2_password: không có TLS thì client phải xin khóa RSA của server.
+    // mysql2 3.x chặn việc này mặc định (chống MITM). Chỉ cho phép khi MySQL ở cùng máy (loopback),
+    // vì khi đó không có đường mạng nào để kẻ tấn công chen vào. Máy chủ ở xa thì phải dùng TLS.
+    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost', '::1'].includes(process.env.MYSQL_HOST),
+  };
 }
 
 // GĐ2 microservice: cổng nội bộ của từng service (chỉ nghe trên SERVICE_HOST, mặc định 127.0.0.1).
@@ -75,15 +84,9 @@ export const config = Object.freeze({
   },
   jwtSecret: process.env.JWT_SECRET,
   totpEncKey: Buffer.from(process.env.TOTP_ENC_KEY, 'hex'),
-  mysql: {
-    host: process.env.MYSQL_HOST,
-    port: Number(process.env.MYSQL_PORT),
-    database: process.env.MYSQL_DATABASE,
-    user: process.env.MYSQL_USER,
-    password: process.env.MYSQL_PASSWORD,
-    // MySQL 8 dùng caching_sha2_password: không có TLS thì client phải xin khóa RSA của server.
-    // mysql2 3.x chặn việc này mặc định (chống MITM). Chỉ cho phép khi MySQL ở cùng máy (loopback),
-    // vì khi đó không có đường mạng nào để kẻ tấn công chen vào. Máy chủ ở xa thì phải dùng TLS.
-    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost', '::1'].includes(process.env.MYSQL_HOST),
+  // GĐ2c: mỗi phần một schema, một tài khoản MySQL (database/08_split_schemas.sql).
+  databases: {
+    identity: databaseConfig('IDENTITY', 'taskledger_identity', 'identity_app'),
+    task: databaseConfig('TASK', 'taskledger_task', 'task_app'),
   },
 });

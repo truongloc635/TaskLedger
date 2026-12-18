@@ -6,7 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import request from 'supertest';
 // App bọc sẵn token CSRF và IP riêng cho mỗi request (xem helpers.js)
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/platform/pool.js';
+import { pool, ping, query } from './db.js';
 import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
 import { signAccessToken } from '../src/identity/infra/security/tokens.js';
 

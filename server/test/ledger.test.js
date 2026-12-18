@@ -233,7 +233,7 @@ test('Chain tắt: báo LEDGER_UNAVAILABLE (503), không treo', async () => {
 // ---------- HTTP: /api/v1/admin/ledger, với MySQL thật ----------
 
 const { testApp } = await import('./helpers.js');
-const { pool, ping, query } = await import('../src/platform/pool.js');
+const { pool, ping, query } = await import('./db.js');
 const { createSession } = await import('../src/identity/infra/sessionStore.js');
 const { default: request } = await import('supertest');
 const { randomUUID } = await import('node:crypto');

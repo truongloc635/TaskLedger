@@ -11,7 +11,9 @@ import { attachWebSocket } from '../src/task/present/ws/server.js';
 import { hashTicket } from '../src/task/application/wsTicketService.js';
 import { wsTicketService } from '../src/task/index.js';
 import { config } from '../src/platform/config.js';
-import { pool, ping, query, withTransaction } from '../src/platform/pool.js';
+import { pool, ping, query, taskDb, testUserIds, placeholdersFor } from './db.js';
+
+const { withTransaction } = taskDb; // purgeChat chạy trong transaction của schema task (GĐ2c)
 import { purgeChat } from '../src/task/infra/realtime/chatClosing.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
 import { realtime } from '../src/task/wiring.js';
@@ -40,9 +42,11 @@ after(async () => {
   await new Promise(resolve => httpServer.close(resolve));
   if (isDatabaseUp) {
     // Xóa nhiệm vụ trước (task_members, messages tự xóa theo, ON DELETE CASCADE), rồi mới xóa tài khoản
-    await query('DELETE FROM tasks WHERE leader_id IN (SELECT id FROM users WHERE username LIKE ?)', [
-      'm08x\\_%',
-    ]);
+    // GĐ2c: users và tasks khác schema: lấy id tài khoản thử trước
+    const userIds = await testUserIds('m08x\\_%');
+    if (userIds.length > 0) {
+      await query('DELETE FROM tasks WHERE leader_id IN (' + placeholdersFor(userIds) + ')', userIds);
+    }
     await query('DELETE FROM users WHERE username LIKE ?', ['m08x\\_%']);
   }
   await pool.end();

@@ -4,7 +4,7 @@
 //
 // Hàm trả về dòng của bảng (tên cột snake_case). Đổi sang dạng trả cho client là việc của present.
 // Mọi câu SQL tham số hóa bằng dấu ?.
-import { query, withTransaction } from '../../../platform/pool.js';
+import { query, withTransaction } from './db.js';
 
 export async function findByUsername(username) {
   const rows = await query('SELECT * FROM users WHERE username = ?', [username]);

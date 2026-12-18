@@ -9,7 +9,7 @@
 //   ServerSigner                             -> infra/security/serverSigningKey.js
 //   FileStorage                              -> infra/storage/fileStorage.js
 //   UserDirectory, AccessLog                 -> infra/inprocess/identity.js (gọi sang phần identity)
-//   Transaction                              -> platform/pool.js withTransaction
+//   Transaction                              -> infra/mysql/db.js withTransaction (schema taskledger_task)
 //
 // Không câu SQL nào của phần nhiệm vụ đọc bảng của phần identity (users, retired_user_keys): cần tên,
 // vai trò, khóa của ai thì hỏi UserDirectory (GĐ1d). Nhờ vậy GĐ2 tách database được.

@@ -24,3 +24,6 @@ export { identityHooks } from './wiring.js';
 // Cho phần ledger (qua ledger/infra/inprocess/taskLog.js): đầu chuỗi, hash một dòng, kiểm chuỗi (A GĐ3)
 export { ledgerHooks } from './wiring.js';
 export { chainAnchorSchema } from './present/http/schemas.js';
+
+// GĐ2c: kiểm kết nối tới schema của task (trang kiểm tra cài đặt, log khởi động bản chạy chung)
+export { ping as pingTaskDatabase } from './infra/mysql/db.js';

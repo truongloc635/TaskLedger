@@ -19,7 +19,7 @@ import {
   buildActionStatement,
 } from '@taskledger/shared';
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/platform/pool.js';
+import { pool, ping, query, queryIn, testUserIds, placeholdersFor } from './db.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
 import { realtime } from '../src/task/wiring.js';
 import { config } from '../src/platform/config.js';
@@ -37,20 +37,21 @@ after(async () => {
     // đính kèm -> tài khoản. Xóa tài khoản trước thì khóa ngoại chặn lại.
     // Nhật ký task_events KHÔNG xóa được: tài khoản ứng dụng chỉ có quyền INSERT, SELECT trên bảng
     // này (đúng thiết kế). Dòng nhật ký của test ở lại, không ảnh hưởng gì vì mỗi nhiệm vụ một id riêng.
-    await query('DELETE FROM tasks WHERE leader_id IN (SELECT id FROM users WHERE username LIKE ?)', [
-      'm05x\\_%',
-    ]);
-    // File upload thật (GĐ8) nằm trên đĩa: xóa file trước, rồi mới xóa dòng trong database.
-    const uploadedRows = await query(
-      'SELECT storage_key FROM attachments WHERE owner_id IN (SELECT id FROM users WHERE username LIKE ?)',
-      ['m05x\\_%'],
-    );
-    for (const uploadedRow of uploadedRows) {
-      await unlink(path.join(config.uploadDir, uploadedRow.storage_key)).catch(() => {}); // file giả không có trên đĩa
+    // GĐ2c: users ở schema identity, tasks và attachments ở schema task: lấy id tài khoản thử trước.
+    const userIds = await testUserIds('m05x\\_%');
+    if (userIds.length > 0) {
+      const inUsers = `(${placeholdersFor(userIds)})`;
+      await query('DELETE FROM tasks WHERE leader_id IN ' + inUsers, userIds);
+      // File upload thật (GĐ8) nằm trên đĩa: xóa file trước, rồi mới xóa dòng trong database.
+      const uploadedRows = await query(
+        'SELECT storage_key FROM attachments WHERE owner_id IN ' + inUsers,
+        userIds,
+      );
+      for (const uploadedRow of uploadedRows) {
+        await unlink(path.join(config.uploadDir, uploadedRow.storage_key)).catch(() => {}); // file giả không có trên đĩa
+      }
+      await query('DELETE FROM attachments WHERE owner_id IN ' + inUsers, userIds);
     }
-    await query('DELETE FROM attachments WHERE owner_id IN (SELECT id FROM users WHERE username LIKE ?)', [
-      'm05x\\_%',
-    ]);
     await query('DELETE FROM users WHERE username LIKE ?', ['m05x\\_%']);
   }
   await pool.end();
@@ -1670,21 +1671,28 @@ test(
     };
     assert.equal((await postTask(leaderUser, taskBody)).status, 201);
 
-    // Quét MỌI cột kiểu chữ và JSON của MỌI bảng trong database. Tên bảng, tên cột lấy từ
-    // information_schema (không phải dữ liệu người dùng) nên ghép vào câu SQL được; giá trị cần tìm
-    // vẫn truyền bằng dấu ?. Đây là file test, không thuộc server/src nên không vi phạm M05-R13.
-    const columnRows = await query(
-      "SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')",
-    );
-    assert.ok(columnRows.length > 10, 'phải quét được các cột của database');
+    // Quét MỌI cột kiểu chữ và JSON của MỌI bảng trong CẢ HAI schema (GĐ2c: identity và task). Tên
+    // bảng, tên cột lấy từ information_schema (không phải dữ liệu người dùng) nên ghép vào câu SQL được;
+    // giá trị cần tìm vẫn truyền bằng dấu ?. Đây là file test, không thuộc server/src nên không vi
+    // phạm M05-R13.
     const tablesContainingSecret = [];
-    for (const { table_name: tableName, column_name: columnName } of columnRows) {
-      const [{ total }] = await query(
-        'SELECT COUNT(*) AS total FROM `' + tableName + '` WHERE CAST(`' + columnName + '` AS CHAR) LIKE ?',
-        ['%' + secretSentence + '%'],
+    let scannedColumnCount = 0;
+    for (const schema of ['identity', 'task']) {
+      const columnRows = await queryIn(
+        schema,
+        "SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')",
       );
-      if (Number(total) > 0) tablesContainingSecret.push(`${tableName}.${columnName}`);
+      scannedColumnCount += columnRows.length;
+      for (const { table_name: tableName, column_name: columnName } of columnRows) {
+        const [{ total }] = await queryIn(
+          schema,
+          'SELECT COUNT(*) AS total FROM `' + tableName + '` WHERE CAST(`' + columnName + '` AS CHAR) LIKE ?',
+          ['%' + secretSentence + '%'],
+        );
+        if (Number(total) > 0) tablesContainingSecret.push(`${tableName}.${columnName}`);
+      }
     }
+    assert.ok(scannedColumnCount > 10, 'phải quét được các cột của database');
 
     assert.deepEqual(tablesContainingSecret, []);
   },

@@ -8,8 +8,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../src/platform/config.js';
-import { pool } from '../src/platform/pool.js';
 import { chainAnchorSchema, auditService } from '../src/task/index.js';
+// Mốc neo chỉ đọc nhật ký nhiệm vụ: đóng đúng kết nối tới schema của task khi xong.
+import { pool } from '../src/task/infra/mysql/db.js';
 
 async function exportAnchor(outputDir = config.anchorDir) {
   const anchor = await auditService.createChainAnchor();

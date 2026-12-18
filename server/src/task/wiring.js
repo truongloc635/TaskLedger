@@ -2,7 +2,7 @@
 //
 // Đây là chỗ DUY NHẤT biết cả hai phía (giống identity/wiring.js). Muốn đổi một cài đặt, ví dụ GĐ2
 // thay userDirectory gọi hàm bằng bản gọi HTTP sang identity-service, thì chỉ sửa file này.
-import { withTransaction } from '../platform/pool.js';
+import { withTransaction } from './infra/mysql/db.js';
 import * as taskRepository from './infra/mysql/taskRepository.js';
 import * as submissionRepository from './infra/mysql/submissionRepository.js';
 import * as attachmentRepository from './infra/mysql/attachmentRepository.js';

@@ -1,6 +1,6 @@
 # server/src/task/infra/mysql
 
-Repository MySQL của phần nhiệm vụ (cài các port trong `application/port/ports.js`). Bảng `users`, `refresh_tokens`, `access_logs` thuộc phần identity (`identity/infra/mysql/`). Pool kết nối (`query`, `withTransaction`, `ping`) nằm ở `platform/pool.js`.
+Repository MySQL của phần nhiệm vụ (cài các port trong `application/port/ports.js`). Bảng `users`, `refresh_tokens`, `access_logs` thuộc phần identity (`identity/infra/mysql/`). Kết nối tới schema `taskledger_task` (`query`, `withTransaction`, `ping`) nằm ở `db.js` (GĐ2c), tạo bằng `platform/pool.js`.
 
 | File                                                                                        | Bảng                                                                                              | Gói |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --- |

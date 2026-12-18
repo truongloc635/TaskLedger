@@ -7,7 +7,7 @@ import express from 'express';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { testApp } from './helpers.js';
-import { pool, ping, query } from '../src/platform/pool.js';
+import { pool, ping, query } from './db.js';
 import { hashPassword } from '../src/identity/infra/security/passwordHasher.js';
 import { AUTH_RATE_LIMIT } from '../src/identity/present/http/rateLimit.js';
 

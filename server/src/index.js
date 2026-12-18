@@ -3,8 +3,8 @@ import https from 'node:https';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { app } from './app.js';
 import { config } from './platform/config.js';
-import { ping } from './platform/pool.js';
-import { attachWebSocket, startOverdueJob } from './task/index.js';
+import { attachWebSocket, startOverdueJob, pingTaskDatabase } from './task/index.js';
+import { pingIdentityDatabase } from './identity/index.js';
 import { startAnchorJob } from './ledger/index.js';
 
 if (!existsSync(config.certFile) || !existsSync(config.keyFile)) {
@@ -20,9 +20,11 @@ const server = https.createServer(
 attachWebSocket(server);
 
 server.listen(config.port, async () => {
-  const db = await ping();
+  const db = (await pingIdentityDatabase()) && (await pingTaskDatabase());
   console.log(`Server chạy tại https://localhost:${config.port}`);
-  console.log(`  MySQL: ${db ? 'OK' : 'LỖI (npm run db:up, kiểm tra MYSQL_PASSWORD, npm run db:password)'}`);
+  console.log(
+    `  MySQL: ${db ? 'OK' : 'LỖI (npm run db:up, kiểm tra MYSQL_IDENTITY_PASSWORD, MYSQL_TASK_PASSWORD, npm run db:password)'}`,
+  );
   console.log(`  Chế độ demo: ${config.demoMode ? 'BẬT' : 'tắt'}`);
   startOverdueJob(); // M05: báo nhiệm vụ quá hạn mỗi 5 phút
   // A GĐ3: neo đầu chuỗi nhật ký lên chain định kỳ (chain tắt thì chỉ ghi log, server vẫn chạy)

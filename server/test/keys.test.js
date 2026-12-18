@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, generateKeyPairSync } from 'node:crypto';
 import request from 'supertest';
 import { testApp as app } from './helpers.js';
-import { pool, ping, query } from '../src/platform/pool.js';
+import { pool, ping, query, queryIn } from './db.js';
 import { createSession } from '../src/identity/infra/sessionStore.js';
 
 const dbUp = await ping();
@@ -132,7 +132,8 @@ test('A GĐ9: server không nhận giữ khóa bí mật đã bọc, GET không 
   const body = (await getKeys(u).expect(200)).body;
   assert.deepEqual(Object.keys(body).sort(), ['publicKey', 'signingPublicKey']);
   // Cột enc_private_key đã bị xóa khỏi bảng (database/06): server không còn chỗ để giữ.
-  const columns = await query(
+  const columns = await queryIn(
+    'identity',
     "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'enc_private_key'",
   );
   assert.equal(columns.length, 0);

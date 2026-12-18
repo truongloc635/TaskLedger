@@ -1,6 +1,6 @@
 // Truy vấn bảng messages: tin chat ĐÃ MÃ HÓA (gói M08, mục 7.4).
 // Server chỉ lưu bản mã ct, iv cùng ts và nonce (hai thứ nằm trong AAD), không bao giờ có nội dung gốc.
-import { query } from '../../../platform/pool.js';
+import { query } from './db.js';
 
 /**
  * Lưu một tin. id do CLIENT sinh (UUID v4) và là khóa chính: client gửi lại cùng một tin (mạng chập
