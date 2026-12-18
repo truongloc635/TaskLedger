@@ -12,6 +12,7 @@ import {
   wsTicketRouter,
   serverKeyRouter,
 } from './task/index.js';
+import { ledgerAdminRouter } from './ledger/index.js';
 import { errorHandler } from './platform/http.js';
 import { config } from './platform/config.js';
 
@@ -62,6 +63,7 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/me', meRouter);
 app.use('/api/v1/admin', adminUsersRouter);
 app.use('/api/v1/admin', auditAdminRouter); // nhật ký nhiệm vụ (phần nhiệm vụ)
+app.use('/api/v1/admin', ledgerAdminRouter); // A GĐ3: neo mốc chuỗi nhật ký lên chain (phần ledger)
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05

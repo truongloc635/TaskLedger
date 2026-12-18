@@ -21,4 +21,6 @@ export { auditService, overdueService, wsTicketService, serverSigner } from './w
 
 // Cho phần identity (qua identity/infra/inprocess/taskContext.js): findOpenTasksAbove, disconnectUser
 export { identityHooks } from './wiring.js';
+// Cho phần ledger (qua ledger/infra/inprocess/taskLog.js): đầu chuỗi, hash một dòng, kiểm chuỗi (A GĐ3)
+export { ledgerHooks } from './wiring.js';
 export { chainAnchorSchema } from './present/http/schemas.js';

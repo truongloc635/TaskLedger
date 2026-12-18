@@ -8,7 +8,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 // Mỗi phần nghiệp vụ (bounded context) có 4 lớp domain, application, infra, present. Phụ thuộc chỉ
 // đi từ ngoài vào trong. ESLint kiểm luật này ở mỗi lần lint, để không ai lỡ tay import sai chiều
 // (giống chat-system grep tìm appcore import infra).
-const SERVER_CONTEXTS = ['identity', 'task'];
+const SERVER_CONTEXTS = ['identity', 'task', 'ledger'];
 const LAYERS = ['domain', 'application', 'infra', 'present'];
 // Thư viện của tầng ngoài: domain và application không được biết tới.
 const OUTER_PACKAGES = [
@@ -20,6 +20,7 @@ const OUTER_PACKAGES = [
   'cookie-parser',
   'jsonwebtoken',
   'argon2',
+  'ethers',
 ];
 
 function importRulesFor(context, layer, { allowOtherContexts = false } = {}) {

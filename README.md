@@ -92,6 +92,7 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 
 - **Biên nhận**: mỗi hành động thành công, server trả một biên nhận có chữ ký server. Trình duyệt cất lại; tab "Kiểm tra toàn vẹn" ở trang nhiệm vụ so biên nhận với nhật ký.
 - **Mốc neo**: Quản trị viên xuất định kỳ (`npm run anchor:export`, hoặc nút trên trang "Toàn vẹn nhật ký") và **cất file ngoài máy chủ**. Kiểm lại bằng `npm run anchor:verify -- <file>`.
+- **Neo lên chain (GĐ3 microservice)**: server tự ghi đầu chuỗi lên contract `AnchorRegistry` trên chain Anvil mỗi 10 phút (`LEDGER_ANCHOR_INTERVAL_MINUTES`), contract chỉ cho thêm. Trang "Toàn vẹn nhật ký" có nút "Neo ngay" và "Kiểm với chain". Xem `server/src/ledger/README.md`.
 - **Khóa ký của server** là file `server/keys/server-signing-key.pem`, tự sinh ở lần chạy đầu, không nằm trong MySQL và không lên Git. Mất file thì server sinh khóa mới và trình duyệt sẽ báo "khóa server đã đổi".
 
 ## 6. Lệnh thường dùng
@@ -100,13 +101,14 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 | --------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `npm run dev`                     | Chạy toàn bộ hệ thống                                                                              |
 | `npm run doctor`                  | Kiểm tra công cụ và cổng                                                                           |
-| `npm run db:up` / `db:down`       | Bật, tắt MySQL                                                                                     |
+| `npm run db:up` / `db:down`       | Bật, tắt MySQL và chain Anvil                                                                      |
 | `npm run db:reset`                | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                       |
 | `npm run db:shell`                | Vào dòng lệnh MySQL bằng tài khoản ứng dụng (thêm `-- --root` để vào bằng root)                    |
 | `npm run db:password`             | Đặt lại mật khẩu `taskledger_app` theo `.env`                                                      |
 | `npm run seed:admin`              | Tạo tài khoản `admin` từ `SEED_ADMIN_PASSWORD` khi không nạp dữ liệu mẫu; chạy lại không tạo trùng |
 | `npm run anchor:export`           | Xuất mốc neo của chuỗi nhật ký ra `anchors/` (đổi thư mục: `-- <thư mục>`)                         |
 | `npm run anchor:verify -- <file>` | So một mốc neo cũ với database; mã thoát 1 nếu không khớp                                          |
+| `npm run contracts:build`         | Biên dịch lại contract `AnchorRegistry` sau khi sửa `contracts/src/`                               |
 | `npm run certs`                   | Tạo lại chứng chỉ HTTPS                                                                            |
 | `npm test`                        | Chạy test mọi workspace                                                                            |
 | `npm run lint` / `npm run format` | Kiểm tra, định dạng mã                                                                             |
@@ -114,15 +116,16 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 
 ## 7. Cấu trúc thư mục
 
-| Thư mục     | Nội dung                                                                                                                                                                                                                            | Gói phụ trách      |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `database/` | 5 file SQL, README cách chạy                                                                                                                                                                                                        | M01, A GĐ5–GĐ6     |
-| `shared/`   | Dùng chung server và trình duyệt: canonicalJson, sha256Hex, hằng số, hash nhiệm vụ, máy trạng thái `taskStateMachine.js`, chuỗi hash `auditChain.js`, câu được ký `actionSignature.js` và `serverReceipts.js`, schema tin WebSocket | M01, M08, A        |
-| `server/`   | Express + ws, HTTPS cổng 8443: xác thực và quản trị tài khoản (`server/src/identity/README.md`), API nhiệm vụ, biên nhận, mốc neo (`server/src/task/README.md`), WebSocket chat (`server/src/task/present/ws/README.md`)            | M02, M05, M08, M09 |
-| `client/`   | React + Vite cổng 5173: các màn hình SC01–SC16 (`client/README.md`), thư viện mã hóa và ký (`client/src/crypto/README.md`), trang kiểm tra cài đặt `/kiem-tra`                                                                      | M06, M07           |
-| `attacks/`  | Khung chạy kịch bản, chặn đích ngoài localhost, ghi CSV                                                                                                                                                                             | M10                |
-| `scripts/`  | Script cài đặt và tiện ích                                                                                                                                                                                                          | M01                |
-| `docs/`     | Tài liệu thiết kế, hướng dẫn phân công, 11 tài liệu gói việc, thiết kế bản tập trung                                                                                                                                                |                    |
+| Thư mục      | Nội dung                                                                                                                                                                                                                            | Gói phụ trách      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `database/`  | 5 file SQL, README cách chạy                                                                                                                                                                                                        | M01, A GĐ5–GĐ6     |
+| `shared/`    | Dùng chung server và trình duyệt: canonicalJson, sha256Hex, hằng số, hash nhiệm vụ, máy trạng thái `taskStateMachine.js`, chuỗi hash `auditChain.js`, câu được ký `actionSignature.js` và `serverReceipts.js`, schema tin WebSocket | M01, M08, A        |
+| `server/`    | Express + ws, HTTPS cổng 8443: xác thực và quản trị tài khoản (`server/src/identity/README.md`), API nhiệm vụ, biên nhận, mốc neo (`server/src/task/README.md`), WebSocket chat (`server/src/task/present/ws/README.md`)            | M02, M05, M08, M09 |
+| `contracts/` | Contract `AnchorRegistry` (sổ mốc neo chỉ-thêm) và bản build (`contracts/README.md`)                                                                                                                                                | A GĐ3              |
+| `client/`    | React + Vite cổng 5173: các màn hình SC01–SC16 (`client/README.md`), thư viện mã hóa và ký (`client/src/crypto/README.md`), trang kiểm tra cài đặt `/kiem-tra`                                                                      | M06, M07           |
+| `attacks/`   | Khung chạy kịch bản, chặn đích ngoài localhost, ghi CSV                                                                                                                                                                             | M10                |
+| `scripts/`   | Script cài đặt và tiện ích                                                                                                                                                                                                          | M01                |
+| `docs/`      | Tài liệu thiết kế, hướng dẫn phân công, 11 tài liệu gói việc, thiết kế bản tập trung                                                                                                                                                |                    |
 
 Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 

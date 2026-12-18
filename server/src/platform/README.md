@@ -22,6 +22,7 @@ Server đang được chia lại theo cách của chat-system, làm dần từng
 | 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)          |
 | 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/` (xong)                   |
 | 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** (xong) |
+| 3    | Thêm phần `ledger/`: neo đầu chuỗi nhật ký lên chain Anvil (xong)        |
 
 Mỗi phần (`identity/`, `task/`) có 4 lớp:
 

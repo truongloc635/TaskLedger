@@ -76,3 +76,14 @@ export const identityHooks = {
   findOpenTasksAbove: (userId, level) => taskRepository.findOpenTasksAbove(userId, level),
   disconnectUser: userId => connections.disconnectUser(userId),
 };
+
+/**
+ * Những gì phần ledger cần hỏi phần nhiệm vụ (port TaskLog bên ledger, A GĐ3): đầu chuỗi nhật ký lúc
+ * này để neo, hash hiện tại của một dòng để so với mốc trên chain, và kiểm cả chuỗi hash (GĐ5).
+ * Chỉ có số dòng và hash, không có nội dung nhiệm vụ nào. GĐ2 thành API nội bộ của task-service.
+ */
+export const ledgerHooks = {
+  readChainHead: () => taskEventRepository.readChainHeadSnapshot(),
+  findEntryHash: eventId => taskEventRepository.findTaskEventEntryHash(eventId),
+  verifyLog: () => taskEventRepository.verifyTaskEventLog(),
+};

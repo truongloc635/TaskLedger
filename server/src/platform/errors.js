@@ -16,6 +16,7 @@ export const ERROR_KIND = Object.freeze({
   NOT_FOUND: 'NOT_FOUND', // không có, hoặc có mà không được biết là có (404)
   CONFLICT: 'CONFLICT', // trạng thái hiện tại không cho làm (409)
   LOCKED: 'LOCKED', // tài khoản đang bị khóa (423)
+  UNAVAILABLE: 'UNAVAILABLE', // dịch vụ bên ngoài (chain) đang không gọi được (503)
 });
 
 export class AppError extends Error {

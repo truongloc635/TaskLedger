@@ -10,6 +10,7 @@
   },
   "workspaces": [
     "shared",
+    "contracts",
     "server",
     "client",
     "attacks"
@@ -26,6 +27,7 @@
     "seed:admin": "npm run seed:admin -w server",
     "anchor:export": "npm run anchor:export -w server --",
     "anchor:verify": "npm run anchor:verify -w server --",
+    "contracts:build": "npm run build -w contracts",
     "dev": "concurrently --kill-others-on-fail -n server,client -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "lint": "eslint .",
     "format": "prettier --write .",

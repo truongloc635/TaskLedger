@@ -1,0 +1,16 @@
+{
+  "name": "@taskledger/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Contract AnchorRegistry: sổ ghi mốc neo của chuỗi nhật ký (A GĐ3 microservice)",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "solc": "0.8.28"
+  },
+  "exports": {
+    "./AnchorRegistry.json": "./build/AnchorRegistry.json"
+  }
+}

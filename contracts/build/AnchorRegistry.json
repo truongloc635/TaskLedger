@@ -1,0 +1,159 @@
+{
+  "contractName": "AnchorRegistry",
+  "compiler": "solc 0.8.28+commit.7893614a.Emscripten.clang",
+  "abi": [
+    {
+      "inputs": [],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "EmptyEntryHash",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "NotAnchorer",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint64",
+          "name": "previousLastEventId",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "lastEventId",
+          "type": "uint64"
+        }
+      ],
+      "name": "NotIncreasing",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "index",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint64",
+          "name": "lastEventId",
+          "type": "uint64"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint64",
+          "name": "eventCount",
+          "type": "uint64"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "entryHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "Anchored",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint64",
+          "name": "lastEventId",
+          "type": "uint64"
+        },
+        {
+          "internalType": "uint64",
+          "name": "eventCount",
+          "type": "uint64"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "entryHash",
+          "type": "bytes32"
+        }
+      ],
+      "name": "anchor",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "index",
+          "type": "uint256"
+        }
+      ],
+      "name": "anchorAt",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint64",
+              "name": "lastEventId",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "eventCount",
+              "type": "uint64"
+            },
+            {
+              "internalType": "uint64",
+              "name": "anchoredAt",
+              "type": "uint64"
+            },
+            {
+              "internalType": "bytes32",
+              "name": "entryHash",
+              "type": "bytes32"
+            }
+          ],
+          "internalType": "struct AnchorRegistry.Anchor",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "anchorCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "anchorer",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x60a0604052348015600f57600080fd5b50336080526080516104b36100356000396000818160d901526101c601526104b36000f3fe608060405234801561001057600080fd5b506004361061004c5760003560e01c8063169949601461005157806334f96c8c146100c357806384609921146100d4578063c4b3500814610113575b600080fd5b61006461005f3660046103ce565b610128565b6040516100ba9190600060808201905067ffffffffffffffff835116825267ffffffffffffffff602084015116602083015267ffffffffffffffff60408401511660408301526060830151606083015292915050565b60405180910390f35b6000546040519081526020016100ba565b6100fb7f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020016100ba565b610126610121366004610404565b6101bb565b005b6040805160808101825260008082526020820181905291810182905260608101919091526000828154811061015f5761015f610440565b6000918252602091829020604080516080810182526002909302909101805467ffffffffffffffff8082168552600160401b8204811695850195909552600160801b900490931690820152600190910154606082015292915050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146102045760405163d46c421560e01b815260040160405180910390fd5b806102225760405163603b8ebf60e11b815260040160405180910390fd5b60005480156102a357600080610239600184610456565b8154811061024957610249610440565b600091825260209091206002909102015467ffffffffffffffff9081169150851681106102a157604051635ac7d2f960e01b815267ffffffffffffffff80831660048301528616602482015260440160405180910390fd5b505b6040805160808101825267ffffffffffffffff868116808352868216602080850182815242851686880190815260608088018b815260008054600181018255908052985160029099027f290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e56381018054955194518a16600160801b0267ffffffffffffffff60801b19958b16600160401b026fffffffffffffffffffffffffffffffff199097169b909a169a909a1794909417929092169690961790965594517f290decd9548b62a8d60345a988386fc84ba6bc95484008f6362f93160ef3e5649095019490945584519182529281019290925291810184905282917f4aea2523645e403ef18b766b6ead926d186c60240bf2e02d4c0b81d00da8cb63910160405180910390a250505050565b6000602082840312156103e057600080fd5b5035919050565b803567ffffffffffffffff811681146103ff57600080fd5b919050565b60008060006060848603121561041957600080fd5b610422846103e7565b9250610430602085016103e7565b9150604084013590509250925092565b634e487b7160e01b600052603260045260246000fd5b8181038181111561047757634e487b7160e01b600052601160045260246000fd5b9291505056fea2646970667358221220a5c5332d940a5c21725557843102ec3204acd6a9b810e84983af7ac2dbed11c564736f6c634300081c0033"
+}

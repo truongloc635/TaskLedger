@@ -11,6 +11,7 @@ const STATUS_OF_KIND = Object.freeze({
   [ERROR_KIND.NOT_FOUND]: 404,
   [ERROR_KIND.CONFLICT]: 409,
   [ERROR_KIND.LOCKED]: 423,
+  [ERROR_KIND.UNAVAILABLE]: 503,
 });
 
 /** Mã HTTP của một lỗi đã biết (HttpError hoặc AppError); undefined nếu là lỗi lạ. */

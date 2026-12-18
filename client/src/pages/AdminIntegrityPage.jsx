@@ -5,12 +5,143 @@
 //      chủ: đó là bản sao duy nhất người có root trên database không sửa được.
 //   3. Nạp lại một mốc neo cũ: server so với dữ liệu hiện tại. Khớp nghĩa là mọi dòng tới mốc đó chưa
 //      bị đổi, kể cả khi ai đó đã tính lại cả chuỗi (điều phép kiểm 1 không bắt được).
+//   4. Neo lên blockchain (GĐ3 microservice): server ghi đầu chuỗi lên contract AnchorRegistry trên chain
+//      Anvil, tự động định kỳ hoặc khi bấm nút. Khác file mốc neo ở mục 2: không ai phải nhớ cất file,
+//      và mốc trên chain thì người nắm database không sửa được. Nút "Kiểm với chain" so MỌI mốc đã neo.
 //
 // Trang chỉ có số dòng và hash, không có nội dung nhiệm vụ nào (Quản trị viên không được xem nhiệm vụ).
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, apiErrorMessage } from '../api/client.js';
 import { saveBlobAsFile } from '../tasks/taskCrypto.js';
 import { formatDateTime, shorten } from '../labels.js';
+import { DataTable } from '../components/DataTable.jsx';
+
+const ANCHOR_COLUMNS = [
+  { key: 'index', label: 'Mốc', render: anchor => `#${anchor.index}` },
+  { key: 'lastEventId', label: 'Dòng cuối', render: anchor => `#${anchor.lastEventId}` },
+  { key: 'eventCount', label: 'Số dòng' },
+  {
+    key: 'entryHash',
+    label: 'Hash dòng cuối',
+    className: 'mono',
+    render: anchor => <span title={anchor.entryHash}>{shorten(anchor.entryHash, 10, 6)}</span>,
+  },
+  { key: 'blockNumber', label: 'Block' },
+  {
+    key: 'txHash',
+    label: 'Giao dịch',
+    className: 'mono',
+    render: anchor => <span title={anchor.txHash}>{shorten(anchor.txHash, 10, 6)}</span>,
+  },
+  {
+    key: 'anchoredAt',
+    label: 'Lúc neo',
+    render: anchor => (anchor.anchoredAt ? formatDateTime(anchor.anchoredAt) : ''),
+  },
+];
+
+/** Mục 4: trạng thái chain, nút neo ngay, nút kiểm với chain, bảng các mốc mới nhất. */
+function ChainAnchorCard() {
+  const [overview, setOverview] = useState(null);
+  const [overviewError, setOverviewError] = useState('');
+  const [anchorResult, setAnchorResult] = useState(null);
+  const [verifyResult, setVerifyResult] = useState(null);
+
+  const loadOverview = useCallback(async () => {
+    try {
+      const { data } = await api.get('/admin/ledger');
+      setOverview(data);
+      setOverviewError('');
+    } catch (error) {
+      setOverview(null);
+      setOverviewError(apiErrorMessage(error));
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  const anchorNow = async () => {
+    setAnchorResult({ phase: 'running' });
+    try {
+      const { data } = await api.post('/admin/ledger/anchor');
+      // "Không có dòng mới" không phải lỗi: hiện dạng thông báo bình thường
+      setAnchorResult({ ok: data.anchored || data.reason === 'NOTHING_NEW', message: data.message });
+      await loadOverview();
+    } catch (error) {
+      setAnchorResult({ ok: false, message: apiErrorMessage(error) });
+    }
+  };
+
+  const verifyWithChain = async () => {
+    setVerifyResult({ phase: 'running' });
+    try {
+      const { data } = await api.get('/admin/ledger/verify');
+      setVerifyResult({ ok: data.ok, message: data.message });
+    } catch (error) {
+      setVerifyResult({ ok: false, message: apiErrorMessage(error) });
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>4. Neo lên blockchain</h3>
+      <p className="small muted">
+        Server ghi đầu chuỗi lên contract trên chain Anvil
+        {overview?.anchorIntervalMinutes > 0
+          ? `, tự động mỗi ${overview.anchorIntervalMinutes} phút nếu có dòng mới`
+          : ''}
+        . Mốc đã ghi lên chain thì chỉ thêm được, không sửa hay xóa được, kể cả người nắm database.
+      </p>
+      {overviewError && (
+        <div className="note bad" role="alert">
+          {overviewError}
+        </div>
+      )}
+      {overview && (
+        <p className="small">
+          Chain {overview.chainId}, block {overview.blockNumber}. Contract{' '}
+          <span className="mono" title={overview.contractAddress}>
+            {shorten(overview.contractAddress, 8, 6)}
+          </span>
+          , {overview.anchorCount} mốc đã neo.
+        </p>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn"
+          onClick={anchorNow}
+          disabled={anchorResult?.phase === 'running'}
+        >
+          Neo ngay
+        </button>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={verifyWithChain}
+          disabled={verifyResult?.phase === 'running'}
+        >
+          Kiểm với chain
+        </button>
+      </div>
+      <ResultNote result={anchorResult} />
+      <ResultNote result={verifyResult} />
+      {overview && (
+        <div style={{ marginTop: 12 }}>
+          <DataTable
+            columns={ANCHOR_COLUMNS}
+            rows={overview.anchors}
+            rowKey={anchor => String(anchor.index)}
+            emptyText="Chưa có mốc nào trên chain."
+            caption="Các mốc neo mới nhất trên chain"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ResultNote({ result }) {
   if (!result) return null;
@@ -120,6 +251,8 @@ export function AdminIntegrityPage() {
         </label>
         <ResultNote result={anchorVerifyResult} />
       </div>
+
+      <ChainAnchorCard />
     </>
   );
 }

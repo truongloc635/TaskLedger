@@ -40,6 +40,19 @@ export const config = Object.freeze({
   ),
   // Thư mục mặc định của lệnh xuất mốc neo (npm run anchor:export -w server).
   anchorDir: path.resolve(ROOT, process.env.ANCHOR_DIR || 'anchors'),
+  // A GĐ3 microservice: neo mốc chuỗi nhật ký lên chain Anvil (docker compose, service anvil).
+  ledger: {
+    rpcUrl: process.env.LEDGER_RPC_URL || 'http://127.0.0.1:8545',
+    // Khóa ví server: chưa có file thì tự sinh, giống khóa ký ở trên. Không để trong MySQL.
+    walletKeyFile: path.resolve(ROOT, process.env.LEDGER_WALLET_KEY_FILE || 'server/keys/ledger-wallet.key'),
+    // Địa chỉ contract đã triển khai trên chain nào, để lần chạy sau dùng lại.
+    deploymentFile: path.resolve(
+      ROOT,
+      process.env.LEDGER_DEPLOYMENT_FILE || 'server/keys/ledger-deployment.json',
+    ),
+    // Bao nhiêu phút neo một lần (chỉ neo khi có dòng nhật ký mới). 0 là tắt job, chỉ neo bằng nút.
+    anchorIntervalMinutes: Number(process.env.LEDGER_ANCHOR_INTERVAL_MINUTES ?? 10),
+  },
   jwtSecret: process.env.JWT_SECRET,
   totpEncKey: Buffer.from(process.env.TOTP_ENC_KEY, 'hex'),
   mysql: {

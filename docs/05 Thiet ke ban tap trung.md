@@ -96,7 +96,7 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 
 | # | Tiêu chí | Test |
 | --- | --- | --- |
-| 1 | Không còn mã blockchain: không workspace `contracts`, không `ethers`, không trạng thái `PENDING_CHAIN` | `shared/test/constants.test.js`, build client không có `ethers` |
+| 1 | Không còn blockchain trong luồng nhiệm vụ: không trạng thái `PENDING_CHAIN`, trình duyệt không có ví, build client không có `ethers`. (GĐ3 microservice: `contracts/` và `ethers` quay lại CHỈ ở phần ledger của server, xem mục 9) | `shared/test/constants.test.js`, build client không có `ethers` |
 | 2 | Mỗi hành động đổi trạng thái và ghi đúng một dòng nhật ký trong cùng transaction | `server/test/tasks.test.js` (các test T1–T7) |
 | 3 | Luật chuyển trạng thái giống nhau ở server và giao diện | `shared/test/taskStateMachine.test.js` |
 | 4 | Tài khoản ứng dụng và cả root không sửa, xóa được nhật ký | `server/test/tasks.test.js` "Đầu chuỗi...", trigger kiểm bằng root (GĐ5) |
@@ -108,3 +108,22 @@ Mọi câu được băm hay được ký đều là JSON chuẩn hóa (`canonic
 | 10 | Khóa đã mở không nằm trong bộ nhớ bền của trình duyệt (từ GĐ9 chỉ bản bọc bằng mật khẩu khóa được cất, trong `deviceKeys.js`, có test chặn file đó chạm khóa đã mở) | `client/test/app/acceptance.test.js` |
 | 11 | GĐ9: server không nhận, không trả, không còn cột giữ khóa bí mật; máy mới không có gì để mở, máy đã tạo khóa mở được, khóa cũ bị nhận ra | `server/test/keys.test.js` "A GĐ9: ...", `client/test/app/deviceKeys.test.js`, `client/test/app/acceptance.test.js` |
 | 12 | GĐ10: cấp lại khóa thì tạo được khóa mới, hành động sau ký bằng khóa mới, dòng cũ vẫn kiểm đúng bằng khóa cũ; khóa cũ không sửa, xóa được | `server/test/tasks.test.js` "A GĐ10: ..."; trigger kiểm bằng root (GĐ10) |
+| 13 | GĐ3 microservice: neo đầu chuỗi lên contract chỉ-thêm; chỉ Quản trị viên neo và kiểm; viết lại một dòng đã neo (kể cả tính lại cả chuỗi) bị "Kiểm với chain" bắt; mốc không tăng bị contract từ chối; chain tắt thì báo 503, nhiệm vụ không ảnh hưởng | `server/test/ledger.test.js`, `client/test/pages/adminIntegrityLedger.test.jsx` |
+
+## 9. GĐ3 microservice: chain quay lại, chỉ làm nhân chứng cho mốc neo
+
+Mục 1 bỏ blockchain vì chain giữ **luật nghiệp vụ**: mỗi hành động phải chờ giao dịch, trình duyệt phải có ví. GĐ3 không đưa những thứ đó quay lại. Chain chỉ thay **chỗ cất file mốc neo** (GĐ7):
+
+| | File mốc neo (GĐ7) | Neo lên chain (GĐ3) |
+| --- | --- | --- |
+| Ai làm | Quản trị viên nhớ bấm, nhớ cất file ở máy khác | Server tự neo mỗi `LEDGER_ANCHOR_INTERVAL_MINUTES` phút (mặc định 10) nếu có dòng mới, kèm nút "Neo ngay" |
+| Ai sửa được | Ai cầm file (nhưng chữ ký server lộ việc sửa) | Không ai: contract chỉ cho thêm, `lastEventId` tăng dần |
+| Kiểm | Nạp từng file | "Kiểm với chain" so mọi mốc cùng lúc |
+| Luồng nhiệm vụ | Không đổi | Không đổi: hành động vẫn xong ngay trong một transaction; chain tắt thì chỉ việc neo báo 503 |
+
+- Contract `contracts/src/AnchorRegistry.sol`, biên dịch bằng `solc` bản npm, bản build được commit.
+- Chain **Anvil** chạy trong `docker-compose.yml` (service `anvil`, `--state` lưu ra volume).
+- Ví server là file `server/keys/ledger-wallet.key`, tự sinh như khóa ký biên nhận.
+- Code ở `server/src/ledger/` (4 lớp). Phần này không có bảng MySQL nào và chỉ hỏi phần nhiệm vụ qua `task/index.js` (`ledgerHooks`).
+- API mới: `GET /admin/ledger`, `POST /admin/ledger/anchor`, `GET /admin/ledger/verify`.
+- Giới hạn: Anvil vẫn chạy trên chính máy chủ (mục 1, ý 1 vẫn đúng). Người chiếm cả máy xóa trắng được chain, nhưng việc đó lộ ra (contract đổi địa chỉ, mất hết mốc) và họ không bịa được mốc cũ khớp với lịch sử đã sửa. Trỏ `LEDGER_RPC_URL` sang một chain do bên khác giữ là đủ để chống cả việc đó, code không đổi.

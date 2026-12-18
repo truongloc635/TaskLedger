@@ -1,5 +1,5 @@
-# TaskLedger · MySQL 8 cho máy phát triển và máy demo
-# Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql
+# TaskLedger · MySQL 8 và chain Anvil cho máy phát triển và máy demo
+# Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql   (hoặc anvil)
 # Lần đầu (volume trống), MySQL tự chạy lần lượt các file trong ./database theo thứ tự tên.
 # Muốn chạy lại từ đầu:  docker compose down -v   (XÓA TOÀN BỘ DỮ LIỆU)
 services:
@@ -26,5 +26,33 @@ services:
       timeout: 3s
       retries: 20
 
+  # A GĐ3 microservice: chain Anvil (Foundry) làm NHÂN CHỨNG cho mốc neo của chuỗi nhật ký.
+  # Server chỉ ghi lên đây (lastEventId, entryHash) qua contract AnchorRegistry, không có gì bí mật.
+  # --state: lưu trạng thái chain ra volume khi tắt và nạp lại khi bật, nên khởi động lại máy không
+  #   mất các mốc đã neo. --state-interval 30: cứ 30 giây ghi một lần, phòng khi container bị tắt ngang.
+  # Muốn chain trắng lại:  docker compose down -v   (xóa luôn MySQL), hoặc xóa riêng volume anvil-data.
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:stable
+    container_name: taskledger-anvil
+    restart: unless-stopped
+    user: root   # volume mới tạo thuộc root; image chạy bằng user foundry thì không ghi được state
+    entrypoint: ["anvil"]
+    command:
+      - --host=0.0.0.0
+      - --port=8545
+      - --chain-id=31337
+      - --state=/data/anvil-state.json
+      - --state-interval=30
+    ports:
+      - "127.0.0.1:8545:8545"   # chỉ mở cho máy local
+    volumes:
+      - anvil-data:/data
+    healthcheck:
+      test: ["CMD", "cast", "block-number", "--rpc-url", "http://127.0.0.1:8545"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   mysql-data:
+  anvil-data:
