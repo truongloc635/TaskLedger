@@ -5,7 +5,7 @@
 // Mỗi nhiệm vụ kèm chatDigest: dấu vân tay cuộc trò chuyện đã xóa, đối chiếu được với nhật ký task_events.
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../../infra/inprocess/identity.js';
+import { requireAuth, requireRole } from '../../infra/identity.js';
 import { asyncHandler } from '../../../platform/http.js';
 import { TASK_PAGE_SIZE } from '../../infra/mysql/taskRepository.js';
 import { taskService } from '../../wiring.js';

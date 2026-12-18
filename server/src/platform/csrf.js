@@ -1,3 +1,5 @@
+// GĐ2 microservice: chuyển từ identity/present/http sang platform vì gateway và mọi service đều kiểm
+// CSRF (gateway là cửa ngoài cùng; service kiểm thêm một lần nữa phòng khi bị gọi thẳng).
 // Chống CSRF kiểu double-submit (M02-R06, mục 10 tài liệu thiết kế).
 //
 // Khi mở phiên (đăng nhập đủ bước, refresh), server đặt cookie "csrf": giá trị ngẫu nhiên, KHÔNG
@@ -12,7 +14,7 @@
 // form HTML của trang khác không gửi được application/json, còn fetch từ trang khác bị chặn ở bước
 // preflight CORS (server không bật CORS).
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { httpError } from '../../../platform/http.js';
+import { httpError } from './http.js';
 
 export const CSRF_COOKIE = 'csrf';
 export const CSRF_HEADER = 'x-csrf-token';

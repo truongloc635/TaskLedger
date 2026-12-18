@@ -16,7 +16,7 @@ import { isSetupDone } from '../../domain/user.js';
 import { authService, accessLog } from '../../wiring.js';
 import { clientOf } from './client.js';
 
-export { csrf } from './csrf.js';
+export { csrf } from '../../../platform/csrf.js';
 
 /**
  * Ghi nhật ký truy cập từ một route (dùng chung cho mọi phần, M02-R14):
@@ -34,15 +34,30 @@ export const EXPECTED_USER_HEADER = 'x-taskledger-user';
  * có tác dụng ngay, không phải chờ access token 15 phút hết hạn.
  */
 export const requireSession = asyncHandler(async (req, _res, next) => {
+  const { user, sessionId } = await resolveSessionUser(
+    req.cookies?.[ACCESS_COOKIE],
+    req.get(EXPECTED_USER_HEADER),
+  );
+  req.sessionId = sessionId;
+  req.user = user;
+  next();
+});
+
+/**
+ * Ai đang gọi: kiểm token, đọc lại user, kiểm phiên còn sống, kiểm tab có đang hiện đúng người không.
+ * Tách thành hàm riêng (GĐ2) để API nội bộ POST /internal/authenticate dùng chung: khi chạy tách
+ * service, task-service và ledger-service hỏi identity-service qua API đó thay vì tự kiểm.
+ * @returns {Promise<{ user: { id, username, role, clearance, setupDone }, sessionId: string }>}
+ */
+export async function resolveSessionUser(accessToken, expectedUserId) {
   // Kiểm token, đọc lại user, kiểm phiên còn sống: việc của application (authService.authenticate)
-  const { user, sessionId } = await authService.authenticate(req.cookies?.[ACCESS_COOKIE]);
+  const { user, sessionId } = await authService.authenticate(accessToken);
   // Cookie phiên dùng chung cho MỌI tab của một trình duyệt. Tab 1 đang hiện Lãnh đạo, tab 2 đăng
   // nhập Nhân viên thì cookie bị ghi đè: request của tab 1 mang danh Nhân viên mà giao diện không
   // biết, nên bị 403 "không có quyền" hoặc tải nhầm danh sách của người khác. Client gửi kèm id người
   // dùng mà tab đang hiển thị; khác chủ cookie thì từ chối bằng mã riêng (409, không phải 401/403) để
   // client biết là "trình duyệt đã đổi tài khoản" và chuyển tab sang đúng người, không làm gì dưới
   // danh nghĩa người khác. Không có header (test, công cụ dòng lệnh) thì bỏ qua bước này.
-  const expectedUserId = req.get(EXPECTED_USER_HEADER);
   if (expectedUserId && expectedUserId !== user.id) {
     throw httpError(
       409,
@@ -50,30 +65,31 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
       'Trình duyệt này vừa đăng nhập tài khoản khác ở tab khác. Trang sẽ chuyển sang tài khoản đó.',
     );
   }
-  req.sessionId = sessionId;
-  req.user = {
-    id: user.id,
-    username: user.username,
-    role: user.role,
-    clearance: user.clearance,
-    setupDone: isSetupDone(user),
+  return {
+    sessionId,
+    user: {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      clearance: user.clearance,
+      setupDone: isSetupDone(user),
+    },
   };
-  next();
-});
+}
+
+/** Lỗi khi tài khoản chưa xong thiết lập mà gọi API nghiệp vụ (dùng chung cho requireAuth và API nội bộ). */
+export const setupRequiredError = () =>
+  httpError(
+    403,
+    'SETUP_REQUIRED',
+    'Bạn cần hoàn tất thiết lập tài khoản (đổi mật khẩu tạm, bật xác thực 2 bước) trước khi dùng chức năng này.',
+  );
 
 /** Bắt buộc đã đăng nhập VÀ đã đổi mật khẩu tạm, đã bật 2FA. Dùng cho mọi API nghiệp vụ. */
 export const requireAuth = (req, res, next) =>
   requireSession(req, res, err => {
     if (err) return next(err);
-    if (!req.user.setupDone) {
-      return next(
-        httpError(
-          403,
-          'SETUP_REQUIRED',
-          'Bạn cần hoàn tất thiết lập tài khoản (đổi mật khẩu tạm, bật xác thực 2 bước) trước khi dùng chức năng này.',
-        ),
-      );
-    }
+    if (!req.user.setupDone) return next(setupRequiredError());
     next();
   });
 

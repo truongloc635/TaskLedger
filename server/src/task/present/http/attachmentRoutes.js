@@ -19,7 +19,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../../infra/inprocess/identity.js';
+import { requireAuth, requireRole } from '../../infra/identity.js';
 import { asyncHandler, httpError } from '../../../platform/http.js';
 import { storageRoot } from '../../infra/storage/fileStorage.js';
 import { attachmentService } from '../../wiring.js';

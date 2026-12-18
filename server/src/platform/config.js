@@ -16,6 +16,8 @@ const REQUIRED = [
   'TOTP_ENC_KEY',
   'ALLOWED_ORIGINS',
 ];
+// Chạy tách service thì bắt buộc có khóa nội bộ: thiếu thì API /internal mở cho mọi tiến trình trên máy.
+if (process.env.TASKLEDGER_MODE === 'services') REQUIRED.push('INTERNAL_SERVICE_TOKEN');
 const missing = REQUIRED.filter(k => !process.env[k]);
 if (missing.length) {
   console.error('Thiếu biến trong .env: ' + missing.join(', ') + '. Chạy: npm run env:init');
@@ -26,8 +28,26 @@ if (!/^[0-9a-f]{64}$/i.test(process.env.TOTP_ENC_KEY)) {
   process.exit(1);
 }
 
+// GĐ2 microservice: cổng nội bộ của từng service (chỉ nghe trên SERVICE_HOST, mặc định 127.0.0.1).
+// URL có thể đặt riêng (GĐ4 chạy trong docker thì mỗi service một tên máy).
+function serviceAddress(name, defaultPort) {
+  const port = Number(process.env[`${name}_SERVICE_PORT`] || defaultPort);
+  return { port, url: process.env[`${name}_SERVICE_URL`] || `http://127.0.0.1:${port}` };
+}
+
 export const config = Object.freeze({
   port: Number(process.env.SERVER_PORT || 8443),
+  // GĐ2 microservice: 'monolith' (mặc định) = mọi phần chạy chung một tiến trình, gọi nhau bằng hàm;
+  // 'services' = gateway + identity/task/ledger mỗi phần một tiến trình, gọi nhau qua HTTP nội bộ.
+  mode: process.env.TASKLEDGER_MODE === 'services' ? 'services' : 'monolith',
+  // Khóa chung giữa các service: API /internal chỉ nhận lời gọi có đúng khóa này (header X-Internal-Token).
+  internalToken: process.env.INTERNAL_SERVICE_TOKEN || '',
+  serviceHost: process.env.SERVICE_HOST || '127.0.0.1',
+  services: {
+    identity: serviceAddress('IDENTITY', 8601),
+    task: serviceAddress('TASK', 8602),
+    ledger: serviceAddress('LEDGER', 8603),
+  },
   certFile: path.join(ROOT, 'certs', 'localhost.pem'),
   keyFile: path.join(ROOT, 'certs', 'localhost-key.pem'),
   allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()),

@@ -9,7 +9,7 @@
 // chạy xong, kết quả là "không khớp"), giống /task-events/verify.
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../../infra/inprocess/identity.js';
+import { requireAuth, requireRole } from '../../infra/adapters.js';
 import { asyncHandler } from '../../../platform/http.js';
 import { ledgerService } from '../../wiring.js';
 

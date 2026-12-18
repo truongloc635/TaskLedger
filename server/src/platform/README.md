@@ -16,13 +16,15 @@ Những thứ **mọi phần** của server đều cần mà không thuộc nghi
 
 Server đang được chia lại theo cách của chat-system, làm dần từng bước:
 
-| Bước | Việc                                                                     |
-| ---- | ------------------------------------------------------------------------ |
-| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc (xong)             |
-| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)          |
-| 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/` (xong)                   |
-| 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** (xong) |
-| 3    | Thêm phần `ledger/`: neo đầu chuỗi nhật ký lên chain Anvil (xong)        |
+| Bước | Việc                                                                            |
+| ---- | ------------------------------------------------------------------------------- |
+| 1a   | Tách `platform/`, đặt luật ESLint cho chiều phụ thuộc (xong)                    |
+| 1b   | Chuyển phần tài khoản, phiên, phân quyền vào `identity/` (xong)                 |
+| 1c   | Chuyển phần nhiệm vụ, nhật ký, chat vào `task/` (xong)                          |
+| 1d   | Bỏ `integrations/`: hai phần chỉ nói chuyện với nhau qua **port** (xong)        |
+| 3    | Thêm phần `ledger/`: neo đầu chuỗi nhật ký lên chain Anvil (xong)               |
+| 2a   | API nội bộ `/internal`, adapter `infra/http` song song `infra/inprocess` (xong) |
+| 2b   | Tách tiến trình: gateway HTTPS + 3 service (`server/src/gateway`) (xong)        |
 
 Mỗi phần (`identity/`, `task/`) có 4 lớp:
 
@@ -35,6 +37,8 @@ present/       cửa vào: route express, WebSocket, job chạy định kỳ
 ```
 
 Chiều phụ thuộc chỉ đi **từ ngoài vào trong**: `present → application → domain`, `infra → application/port`. Vì sao: luật nghiệp vụ (domain) là phần ít đổi nhất và quan trọng nhất. Nó không phụ thuộc gì thì test được mà không cần database, và đổi MySQL hay đổi cách gọi service khác không phải sửa luật.
+
+**Hai cách chạy (GĐ2):** `TASKLEDGER_MODE=monolith` (mặc định, `npm run dev`) chạy mọi phần trong một tiến trình, adapter `infra/inprocess` gọi hàm. `TASKLEDGER_MODE=services` (`npm run dev:services`) chạy gateway và mỗi phần một tiến trình, adapter `infra/http` gọi API nội bộ. Mỗi phần có một file chọn adapter (`task/infra/identity.js`, `identity/infra/taskContext.js`, `ledger/infra/adapters.js`); route và use case không biết mình đang chạy kiểu nào. Dùng chung cho bản tách: `internalHttp.js` (client và khóa nội bộ), `remoteAuth.js` (requireAuth hỏi identity), `serviceApp.js` (khung app của service), `csrf.js`.
 
 `identity/` và `task/` không được import thẳng của nhau. Cần gì của bên kia thì khai báo port, rồi cài bằng adapter trong `infra/inprocess/` (gọi hàm trong cùng process). Đến bước tách service (GĐ2) chỉ cần thay adapter đó bằng adapter gọi HTTP, code nghiệp vụ không đổi.
 

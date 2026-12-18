@@ -8,7 +8,7 @@
 // (identity/present/http/adminUsersRoutes.js), còn nhật ký nhiệm vụ thuộc phần nhiệm vụ (GĐ1c).
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../../infra/inprocess/identity.js';
+import { requireAuth, requireRole } from '../../infra/identity.js';
 import { asyncHandler } from '../../../platform/http.js';
 import { auditService } from '../../wiring.js';
 import { chainAnchorSchema } from './schemas.js';

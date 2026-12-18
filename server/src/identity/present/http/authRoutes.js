@@ -28,7 +28,7 @@ import {
   setSessionCookies,
   clearSessionCookies,
 } from './cookies.js';
-import { CSRF_COOKIE } from './csrf.js';
+import { CSRF_COOKIE } from '../../../platform/csrf.js';
 import { loginLimiter, totpVerifyLimiter, changePasswordLimiter } from './rateLimit.js';
 import { loginSchema, totpCodeSchema, changePasswordSchema } from './schemas.js';
 import { padTo } from './timing.js';

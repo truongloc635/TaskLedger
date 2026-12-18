@@ -14,7 +14,7 @@ import * as fileStorage from './infra/storage/fileStorage.js';
 import * as connections from './infra/realtime/connections.js';
 import * as rooms from './infra/realtime/rooms.js';
 import * as chatClosing from './infra/realtime/chatClosing.js';
-import { userDirectory, accessLog } from './infra/inprocess/identity.js';
+import { userDirectory, accessLog } from './infra/identity.js';
 import { makeTaskAccess } from './application/taskAccess.js';
 import { makeReceiptIssuer } from './application/receipts.js';
 import { makeTaskActionRunner } from './application/taskActionRunner.js';

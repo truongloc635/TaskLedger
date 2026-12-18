@@ -9,7 +9,7 @@ import * as sessionStore from './infra/sessionStore.js';
 import * as passwordHasher from './infra/security/passwordHasher.js';
 import * as tokens from './infra/security/tokens.js';
 import * as totp from './infra/security/totp.js';
-import { taskContext } from './infra/inprocess/taskContext.js';
+import { taskContext } from './infra/taskContext.js';
 import { makeAuthService } from './application/authService.js';
 import { makeAdminService } from './application/adminService.js';
 import { makeKeyService } from './application/keyService.js';

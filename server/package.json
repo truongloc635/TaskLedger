@@ -10,7 +10,11 @@
     "test": "node --test --test-concurrency=1",
     "seed:admin": "node scripts/seed-admin.js",
     "anchor:export": "node scripts/anchor.js export",
-    "anchor:verify": "node scripts/anchor.js verify"
+    "anchor:verify": "node scripts/anchor.js verify",
+    "start:gateway": "node src/gateway/main.js",
+    "start:identity": "node src/identity/main.js",
+    "start:task": "node src/task/main.js",
+    "start:ledger": "node src/ledger/main.js"
   },
   "dependencies": {
     "@taskledger/contracts": "*",

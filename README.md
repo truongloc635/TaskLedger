@@ -97,22 +97,23 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 
 ## 6. Lệnh thường dùng
 
-| Lệnh                              | Việc                                                                                               |
-| --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm run dev`                     | Chạy toàn bộ hệ thống                                                                              |
-| `npm run doctor`                  | Kiểm tra công cụ và cổng                                                                           |
-| `npm run db:up` / `db:down`       | Bật, tắt MySQL và chain Anvil                                                                      |
-| `npm run db:reset`                | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                       |
-| `npm run db:shell`                | Vào dòng lệnh MySQL bằng tài khoản ứng dụng (thêm `-- --root` để vào bằng root)                    |
-| `npm run db:password`             | Đặt lại mật khẩu `taskledger_app` theo `.env`                                                      |
-| `npm run seed:admin`              | Tạo tài khoản `admin` từ `SEED_ADMIN_PASSWORD` khi không nạp dữ liệu mẫu; chạy lại không tạo trùng |
-| `npm run anchor:export`           | Xuất mốc neo của chuỗi nhật ký ra `anchors/` (đổi thư mục: `-- <thư mục>`)                         |
-| `npm run anchor:verify -- <file>` | So một mốc neo cũ với database; mã thoát 1 nếu không khớp                                          |
-| `npm run contracts:build`         | Biên dịch lại contract `AnchorRegistry` sau khi sửa `contracts/src/`                               |
-| `npm run certs`                   | Tạo lại chứng chỉ HTTPS                                                                            |
-| `npm test`                        | Chạy test mọi workspace                                                                            |
-| `npm run lint` / `npm run format` | Kiểm tra, định dạng mã                                                                             |
-| `npm run attack -- A4`            | Chạy kịch bản tấn công (gói M10)                                                                   |
+| Lệnh                              | Việc                                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                     | Chạy toàn bộ hệ thống                                                                                                        |
+| `npm run dev:services`            | Chạy bản tách service (GĐ2): gateway HTTPS + identity, task, ledger mỗi phần một tiến trình (`server/src/gateway/README.md`) |
+| `npm run doctor`                  | Kiểm tra công cụ và cổng                                                                                                     |
+| `npm run db:up` / `db:down`       | Bật, tắt MySQL và chain Anvil                                                                                                |
+| `npm run db:reset`                | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                                                 |
+| `npm run db:shell`                | Vào dòng lệnh MySQL bằng tài khoản ứng dụng (thêm `-- --root` để vào bằng root)                                              |
+| `npm run db:password`             | Đặt lại mật khẩu `taskledger_app` theo `.env`                                                                                |
+| `npm run seed:admin`              | Tạo tài khoản `admin` từ `SEED_ADMIN_PASSWORD` khi không nạp dữ liệu mẫu; chạy lại không tạo trùng                           |
+| `npm run anchor:export`           | Xuất mốc neo của chuỗi nhật ký ra `anchors/` (đổi thư mục: `-- <thư mục>`)                                                   |
+| `npm run anchor:verify -- <file>` | So một mốc neo cũ với database; mã thoát 1 nếu không khớp                                                                    |
+| `npm run contracts:build`         | Biên dịch lại contract `AnchorRegistry` sau khi sửa `contracts/src/`                                                         |
+| `npm run certs`                   | Tạo lại chứng chỉ HTTPS                                                                                                      |
+| `npm test`                        | Chạy test mọi workspace                                                                                                      |
+| `npm run lint` / `npm run format` | Kiểm tra, định dạng mã                                                                                                       |
+| `npm run attack -- A4`            | Chạy kịch bản tấn công (gói M10)                                                                                             |
 
 ## 7. Cấu trúc thư mục
 

@@ -43,6 +43,17 @@ export function attachWebSocket(server, options = {}) {
     perMessageDeflate: false,
   });
 
+  /** IP của trình duyệt mở WebSocket (xem chú thích chỗ gọi). */
+  function clientIpOfUpgrade(request) {
+    const socketIp = request.socket.remoteAddress;
+    const isFromThisMachine = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socketIp);
+    const forwardedFor = request.headers['x-forwarded-for'];
+    if (config.mode === 'services' && isFromThisMachine && typeof forwardedFor === 'string') {
+      return forwardedFor.split(',').at(-1).trim(); // gateway ghi đè header nên chỉ có một giá trị
+    }
+    return socketIp;
+  }
+
   server.on('upgrade', async (request, socket, head) => {
     try {
       const requestUrl = new URL(request.url, 'http://localhost'); // chỉ để tách path và query
@@ -53,9 +64,10 @@ export function attachWebSocket(server, options = {}) {
         return rejectUpgrade(socket, 403, 'Forbidden');
       }
 
-      // IP lấy từ kết nối TCP, giống req.ip lúc xin vé (app.js đặt trust proxy = false),
-      // nên cùng một máy thì hai bên khớp nhau.
-      const clientIp = request.socket.remoteAddress;
+      // IP phải khớp IP lúc xin vé (req.ip). Chạy chung một tiến trình: lấy từ kết nối TCP (app.js đặt
+      // trust proxy = false). Chạy tách (GĐ2): kết nối đến từ gateway nên lấy IP gateway ghi vào
+      // X-Forwarded-For, đúng như req.ip của service (trust proxy 'loopback', platform/serviceApp.js).
+      const clientIp = clientIpOfUpgrade(request);
       const ticketOwner = await wsTicketService.consumeTicket(
         requestUrl.searchParams.get('ticket'),
         clientIp,

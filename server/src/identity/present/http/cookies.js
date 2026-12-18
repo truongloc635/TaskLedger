@@ -1,6 +1,6 @@
 // Tên và thuộc tính cookie phiên (mục 10.1). Mọi cookie phiên dùng chung bộ thuộc tính an toàn.
 import { ACCESS_TTL_SEC, PRE2FA_TTL_SEC, REFRESH_TTL_SEC } from '../../infra/security/tokens.js';
-import { CSRF_COOKIE, newCsrfToken } from './csrf.js';
+import { CSRF_COOKIE, newCsrfToken } from '../../../platform/csrf.js';
 
 export const ACCESS_COOKIE = 'tl_at';
 // Cookie phiên tạm chỉ gửi kèm request tới /api/v1/auth/..., không đi theo API nghiệp vụ.

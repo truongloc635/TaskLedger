@@ -27,7 +27,7 @@
 // này chỉ còn: kiểm hình dạng body (zod), gọi use case, chọn trường trả ra (taskViews.js).
 import { Router } from 'express';
 import { ROLE } from '@taskledger/shared';
-import { requireAuth, requireRole } from '../../infra/inprocess/identity.js';
+import { requireAuth, requireRole } from '../../infra/identity.js';
 import { asyncHandler } from '../../../platform/http.js';
 import { TASK_PAGE_SIZE } from '../../infra/mysql/taskRepository.js';
 import { seesOnlyClosedSummary } from '../../domain/policy.js';

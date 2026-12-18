@@ -29,6 +29,7 @@
     "anchor:verify": "npm run anchor:verify -w server --",
     "contracts:build": "npm run build -w contracts",
     "dev": "concurrently --kill-others-on-fail -n server,client -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:services": "concurrently --kill-others-on-fail -n gateway,identity,task,ledger,client -c magenta,blue,cyan,yellow,green \"npm run start:gateway -w server\" \"npm run start:identity -w server\" \"npm run start:task -w server\" \"npm run start:ledger -w server\" \"npm run dev -w client\"",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

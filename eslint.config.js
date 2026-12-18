@@ -111,6 +111,23 @@ export default [
     },
   },
   ...serverLayerConfigs,
+  // GĐ2: gateway chỉ chuyển tiếp, không được biết nghiệp vụ của phần nào (chỉ dùng platform/).
+  {
+    files: ['server/src/gateway/**/*.js'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^|/)(identity|task|ledger)/',
+              message: 'Gateway không được import code của service. Chỉ dùng platform/ và bảng routes.js.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     files: ['client/**/*.{js,jsx}'],
     plugins: { react, 'react-hooks': reactHooks },
