@@ -38,10 +38,17 @@ function ErrorNote({ message }) {
 }
 
 /** Bước 1: đổi mật khẩu tạm. Chưa bật 2FA nên server không đòi mã. */
-function ChangeTemporaryPasswordStep({ user, totalSteps, onDone }) {
+/**
+ * Bước 1. needsTotpCode: tài khoản ĐÃ bật 2FA từ trước, tức là Quản trị viên vừa cấp lại mật khẩu tạm
+ * cho một tài khoản cũ (cấp lại mật khẩu không tắt 2FA). Khi đó server bắt buộc kèm mã 2FA lúc đổi mật
+ * khẩu (POST /auth/password trả 400 TOTP_REQUIRED nếu thiếu), nên form phải có ô nhập mã. Tài khoản mới
+ * tạo thì chưa có 2FA (bước 2 mới bật), không hiện ô này.
+ */
+function ChangeTemporaryPasswordStep({ user, totalSteps, needsTotpCode, onDone }) {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const problems = newPassword ? passwordProblems(newPassword, user.username) : [];
@@ -52,9 +59,14 @@ function ChangeTemporaryPasswordStep({ user, totalSteps, onDone }) {
     if (passwordProblems(newPassword, user.username).length)
       return setErrorMessage('Mật khẩu mới chưa đạt yêu cầu.');
     if (newPassword !== confirmPassword) return setErrorMessage('Hai lần nhập mật khẩu mới không khớp.');
+    if (needsTotpCode && !/^\d{6}$/.test(totpCode)) return setErrorMessage('Mã 2FA gồm đúng 6 chữ số.');
     setIsBusy(true);
     try {
-      await api.post('/auth/password', { oldPassword, newPassword });
+      // Chỉ gửi code khi tài khoản đã có 2FA: schema của server không nhận chuỗi rỗng
+      await api.post(
+        '/auth/password',
+        needsTotpCode ? { oldPassword, newPassword, code: totpCode } : { oldPassword, newPassword },
+      );
       await onDone();
     } catch (error) {
       setErrorMessage(apiErrorMessage(error));
@@ -111,6 +123,24 @@ function ChangeTemporaryPasswordStep({ user, totalSteps, onDone }) {
         onChange={event => setConfirmPassword(event.target.value)}
         autoComplete="new-password"
       />
+      {needsTotpCode && (
+        <>
+          <label className="f" htmlFor="setup-totp-code">
+            Mã 2FA
+          </label>
+          <input
+            id="setup-totp-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={totpCode}
+            onChange={event => setTotpCode(event.target.value.replace(/\D/g, ''))}
+          />
+          <div className="small muted" style={{ marginTop: 4 }}>
+            Tài khoản đã bật xác thực 2 bước: nhập mã 6 số đang hiện trong ứng dụng xác thực.
+          </div>
+        </>
+      )}
       <ErrorNote message={errorMessage} />
       <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={isBusy}>
         {isBusy ? 'Đang lưu…' : 'Đổi mật khẩu'}
@@ -326,7 +356,14 @@ export function SetupPage() {
 
   let currentStep;
   if (setup.mustChangePassword)
-    currentStep = <ChangeTemporaryPasswordStep user={user} totalSteps={totalSteps} onDone={handleStepDone} />;
+    currentStep = (
+      <ChangeTemporaryPasswordStep
+        user={user}
+        totalSteps={totalSteps}
+        needsTotpCode={setup.totpEnabled}
+        onDone={handleStepDone}
+      />
+    );
   else if (!setup.totpEnabled)
     currentStep = <EnableTotpStep totalSteps={totalSteps} onDone={handleStepDone} />;
   else if (needsEncryptionKeys(user) && !user.hasKeys)
