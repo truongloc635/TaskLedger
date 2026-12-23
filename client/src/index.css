@@ -1,5 +1,6 @@
 /* Giao diện 2.0: điểm vào CSS. Thứ tự quan trọng:
-   1. Font tự host (npm @fontsource, material-symbols): KHÔNG gọi fonts.googleapis.com như bản mẫu, vì
+   1. Font tự host (npm @fontsource; icon là bản đã cắt gọn, xem scripts/subset-icons.py): KHÔNG gọi
+      fonts.googleapis.com như bản mẫu, vì
       CSP style-src 'self' chặn CSS của Google, và gọi ra ngoài thì lộ cho bên thứ ba biết ai đang mở trang.
    2. Tailwind: base (reset trình duyệt), components, utilities. Màu, cỡ chữ ở tailwind.config.js.
    Đây là file CSS duy nhất của giao diện; styles.css của bản mẫu cũ đã bỏ khi chuyển xong cả 15 màn. */
@@ -9,7 +10,6 @@
 @import '@fontsource/be-vietnam-pro/700.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
-@import 'material-symbols/outlined.css';
 
 @tailwind base;
 @tailwind components;
@@ -21,10 +21,28 @@
   }
 }
 
+/* Font icon ĐÃ CẮT GỌN (khoảng 7 KB thay vì 4 MB của bản đầy đủ): chỉ còn các icon giao diện dùng, hiện
+   bằng mã Unicode (components/iconCodepoints.json) chứ không bằng ligature. Thêm icon mới thì chạy lại
+   python scripts/subset-icons.py. font-weight 400: script đã ghim độ đậm 400, chỉ giữ trục FILL. */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block; /* chưa tải xong thì để trống, không hiện tạm ô vuông lạ */
+  src: url('./assets/material-symbols-subset.woff2') format('woff2');
+}
+
 @layer components {
-  /* Icon Material Symbols: chép từ <style> của bản mẫu. width/height 1em giữ chỗ trước khi font tải
+  /* Icon Material Symbols: chép từ <style> của bản mẫu và từ CSS của gói material-symbols. width/height 1em giữ chỗ trước khi font tải
      xong, nên chữ "lock", "person" không nhảy lung tung lúc trang mới mở. */
   .material-symbols-outlined {
+    font-family: 'Material Symbols Outlined';
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    letter-spacing: normal;
+    text-transform: none;
+    -webkit-font-smoothing: antialiased;
     display: inline-block;
     width: 1em;
     height: 1em;
