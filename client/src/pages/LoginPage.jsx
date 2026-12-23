@@ -1,4 +1,4 @@
-// SC01 Đăng nhập và SC02 Nhập mã 2FA (M07-R03, M02).
+// SC01 Đăng nhập và SC02 Nhập mã 2FA (M07-R03, M02). Giao diện 2.0: theo bản mẫu mới sc_01, sc_02.
 //
 // Luồng: POST /auth/login trả next = TOTP (đã bật 2FA, hiện SC02), SETUP (tài khoản mới, sang SC03),
 // hoặc DONE. Sau SC02, server đặt cookie phiên thật; giao diện hỏi lại /auth/me rồi đi tiếp theo chốt
@@ -10,7 +10,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession, requiredGatePath, homePathFor } from '../session.jsx';
-import { AuthShell } from './AuthShell.jsx';
+import { AuthShell, AuthError } from './AuthShell.jsx';
+import { Icon } from '../components/Icon.jsx';
 
 const MAX_FAILED_ATTEMPTS = 5; // mục 10.2: sai 5 lần liên tiếp thì khóa 15 phút
 
@@ -40,6 +41,7 @@ export function LoginPage() {
   const [lockSeconds, setLockSeconds] = useState(0);
   const [failedTotpCount, setFailedTotpCount] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const lockSecondsLeft = useCountdown(lockSeconds);
 
   // Đã đăng nhập mà mở lại trang này thì đi thẳng tới chỗ phải tới.
@@ -99,86 +101,140 @@ export function LoginPage() {
     }
   };
 
-  const errorBox = errorMessage && (
-    <div className="note bad" role="alert" style={{ marginTop: 12 }}>
-      {errorMessage}
-      {lockSecondsLeft > 0 && <div>Còn {formatCountdown(lockSecondsLeft)}.</div>}
-    </div>
+  // Đồng hồ khóa tạm hiện bên phải hộp lỗi, như bản mẫu ("Khóa tạm: 14:32").
+  const lockBadge = lockSecondsLeft > 0 && (
+    <span className="shrink-0 rounded-full border border-crimson-border bg-surface px-sm py-xs font-mono text-mono-sm tabular-nums text-crimson-dark">
+      Còn {formatCountdown(lockSecondsLeft)}.
+    </span>
   );
+  const errorBox = <AuthError message={errorMessage} extra={lockBadge} />;
+
+  if (stage === 'password') {
+    return (
+      <AuthShell>
+        <header className="flex flex-col gap-xs">
+          <p className="font-label text-label-md uppercase tracking-wider text-emerald-dark">
+            Chào mừng trở lại
+          </p>
+          <h1 className="font-headline text-headline-lg text-on-surface">Đăng nhập</h1>
+        </header>
+        {errorBox}
+        <form onSubmit={submitPassword} noValidate className="flex flex-col gap-lg">
+          <div className="flex flex-col gap-xs">
+            <label className="field-label" htmlFor="login-username">
+              Tên đăng nhập
+            </label>
+            <div className="relative flex items-center">
+              <Icon
+                name="person"
+                className="pointer-events-none absolute left-md text-headline-md text-on-surface-secondary"
+              />
+              <input
+                id="login-username"
+                className="input-field pl-2xl pr-md"
+                value={username}
+                onChange={event => setUsername(event.target.value)}
+                autoComplete="username"
+                autoFocus
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-xs">
+            <label className="field-label" htmlFor="login-password">
+              Mật khẩu
+            </label>
+            <div className="relative flex items-center">
+              <Icon
+                name="lock"
+                className="pointer-events-none absolute left-md text-headline-md text-on-surface-secondary"
+              />
+              <input
+                id="login-password"
+                className="input-field pl-2xl pr-2xl"
+                type={isPasswordVisible ? 'text' : 'password'}
+                value={password}
+                onChange={event => setPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                onClick={() => setIsPasswordVisible(visible => !visible)}
+                aria-label={isPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                className="absolute right-sm rounded p-xs text-on-surface-secondary transition-colors hover:text-on-surface"
+              >
+                <Icon
+                  name={isPasswordVisible ? 'visibility_off' : 'visibility'}
+                  className="text-headline-md"
+                />
+              </button>
+            </div>
+          </div>
+          <button className="btn-primary w-full" disabled={isBusy || lockSecondsLeft > 0}>
+            {isBusy ? 'Đang kiểm tra…' : 'Tiếp tục'}
+            {!isBusy && <Icon name="arrow_forward" className="text-headline-md" />}
+          </button>
+        </form>
+        <footer className="flex items-center justify-center gap-xs border-t border-outline pt-md text-on-surface-secondary">
+          <Icon name="lock" className="text-body-md" />
+          <span className="font-label text-label-md">Kết nối bảo mật HTTPS · Yêu cầu xác thực 2 lớp</span>
+        </footer>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell>
-      {stage === 'password' ? (
-        <form onSubmit={submitPassword} noValidate>
-          <h1 style={{ fontSize: 30 }}>Đăng nhập</h1>
-          <label className="f" htmlFor="login-username">
-            Tên đăng nhập
-          </label>
-          <input
-            id="login-username"
-            value={username}
-            onChange={event => setUsername(event.target.value)}
-            autoComplete="username"
-            autoFocus
-          />
-          <label className="f" htmlFor="login-password">
-            Mật khẩu
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            value={password}
-            onChange={event => setPassword(event.target.value)}
-            autoComplete="current-password"
-          />
-          {errorBox}
-          <button
-            className="btn"
-            style={{ width: '100%', marginTop: 16 }}
-            disabled={isBusy || lockSecondsLeft > 0}
-          >
-            {isBusy ? 'Đang kiểm tra…' : 'Tiếp tục'}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={submitTotp} noValidate>
-          <h1 style={{ fontSize: 30 }}>Xác thực 2 lớp</h1>
-          <p className="muted" style={{ marginTop: 8 }}>
-            Nhập mã 6 số trong ứng dụng Google Authenticator của <b>{username.trim()}</b>.
+      <header className="flex flex-col items-center gap-md text-center">
+        <span className="inline-flex h-14 w-14 items-center justify-center rounded-full border border-emerald-border bg-emerald-surface text-emerald-dark">
+          <Icon name="shield_lock" filled className="text-headline-lg" />
+        </span>
+        <div className="flex flex-col gap-xs">
+          <h1 className="font-headline text-headline-lg text-on-surface">Xác thực 2 lớp</h1>
+          <p className="text-pretty font-body text-body-md text-on-surface-secondary">
+            Nhập mã 6 số trong ứng dụng Google Authenticator của{' '}
+            <b className="font-title text-on-surface">{username.trim()}</b>.
           </p>
-          <input
-            className="otp"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={totpCode}
-            onChange={event => setTotpCode(event.target.value.replace(/\D/g, ''))}
-            autoFocus
-            aria-label="Mã 2FA"
-          />
-          <div className="small muted" style={{ marginTop: 6 }}>
+        </div>
+      </header>
+      <form onSubmit={submitTotp} noValidate className="flex flex-col gap-xl">
+        {/* Một ô nhập 6 số (không tách 6 ô như bản mẫu): dán mã từ ứng dụng hay để trình duyệt tự điền
+            (autocomplete one-time-code) đều chạy đúng, tách ô thì phải tự xử lý chuyển ô, dán, xóa lùi. */}
+        <input
+          className="h-14 w-full rounded border border-outline-strong bg-surface-canvas text-center font-mono text-headline-lg tracking-[0.5em] text-on-surface tabular-nums focus:border-emerald-dark focus:ring-2 focus:ring-emerald-dark"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={totpCode}
+          onChange={event => setTotpCode(event.target.value.replace(/\D/g, ''))}
+          autoFocus
+          aria-label="Mã 2FA"
+        />
+        <div className="flex items-center gap-sm rounded-sm border border-outline bg-surface-subtle px-md py-sm">
+          <Icon name="info" className="shrink-0 text-headline-md text-on-surface-secondary" />
+          <p className="font-body text-body-sm text-on-surface-secondary">
             {failedTotpCount > 0
               ? `Đã sai ${failedTotpCount} lần. Sai ${MAX_FAILED_ATTEMPTS} lần liên tiếp (tính cả mật khẩu) thì tài khoản bị khóa 15 phút.`
               : `Sai ${MAX_FAILED_ATTEMPTS} lần liên tiếp thì tài khoản bị khóa 15 phút.`}
-          </div>
-          {errorBox}
-          <div className="row" style={{ marginTop: 16 }}>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                setStage('password');
-                setErrorMessage('');
-              }}
-            >
-              Quay lại
-            </button>
-            <button className="btn" style={{ flex: 1 }} disabled={isBusy}>
-              {isBusy ? 'Đang kiểm tra…' : 'Xác nhận'}
-            </button>
-          </div>
-        </form>
-      )}
+          </p>
+        </div>
+        {errorBox}
+        <div className="grid grid-cols-2 gap-md">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setStage('password');
+              setErrorMessage('');
+            }}
+          >
+            <Icon name="arrow_back" className="text-headline-md" />
+            Quay lại
+          </button>
+          <button className="btn-primary" disabled={isBusy}>
+            {isBusy ? 'Đang kiểm tra…' : 'Xác nhận'}
+          </button>
+        </div>
+      </form>
     </AuthShell>
   );
 }

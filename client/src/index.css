@@ -1,0 +1,62 @@
+/* Giao diện 2.0: điểm vào CSS. Thứ tự quan trọng:
+   1. Font tự host (npm @fontsource, material-symbols): KHÔNG gọi fonts.googleapis.com như bản mẫu, vì
+      CSP style-src 'self' chặn CSS của Google, và gọi ra ngoài thì lộ cho bên thứ ba biết ai đang mở trang.
+   2. Tailwind: base (reset trình duyệt), components, utilities. Màu, cỡ chữ ở tailwind.config.js.
+   styles.css cũ vẫn được nạp sau file này (main.jsx) cho các màn chưa chuyển sang giao diện mới; chuyển
+   xong màn nào thì bỏ phần CSS cũ của màn đó. */
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import 'material-symbols/outlined.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-surface-canvas font-body text-on-surface antialiased;
+  }
+}
+
+@layer components {
+  /* Icon Material Symbols: chép từ <style> của bản mẫu. width/height 1em giữ chỗ trước khi font tải
+     xong, nên chữ "lock", "person" không nhảy lung tung lúc trang mới mở. */
+  .material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+  }
+  /* Icon tô đặc. Bản mẫu viết style="font-variation-settings: 'FILL' 1" trong HTML; ở đây đổi thành class
+     cho gọn, khỏi lặp lại ở mọi chỗ. */
+  .icon-fill {
+    font-variation-settings: 'FILL' 1;
+  }
+
+  /* Các kiểu nút, ô nhập dùng lại nhiều lần (bản mẫu lặp nguyên chuỗi class ở mọi màn). Gom lại đây để
+     đổi một chỗ là đổi hết, và JSX đỡ dài. */
+  .btn-primary {
+    @apply inline-flex h-11 items-center justify-center gap-sm rounded bg-primary px-lg font-label text-label-lg text-on-primary transition-colors duration-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-secondary {
+    @apply inline-flex h-11 items-center justify-center gap-sm rounded border border-outline-strong bg-surface px-lg font-label text-label-lg text-on-surface transition-colors duration-state-change hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .input-field {
+    @apply h-11 w-full rounded-sm border border-outline-strong bg-surface font-body text-body-md text-on-surface placeholder:text-on-surface-secondary focus:border-primary focus:ring-1 focus:ring-primary;
+  }
+  .field-label {
+    @apply font-title text-title-sm text-on-surface;
+  }
+  .card {
+    @apply rounded-lg border border-outline bg-surface;
+  }
+}

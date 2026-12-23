@@ -2,7 +2,8 @@
    M07-R01: "Giữ nguyên màu, chữ (Schibsted Grotesk) và bố cục của bản mẫu". Sửa giao diện thì sửa ở
    đây, không rải style lẻ trong component. Phần thêm của M07 nằm ở cuối file. */
 :root {
-  color-scheme: light dark;
+  /* Giao diện 2.0: chỉ nền sáng (user chọn bỏ chế độ tối), light-dark() bên dưới luôn lấy màu sáng. */
+  color-scheme: light;
   --bg: light-dark(#e7e4df, #171513);
   --panel: light-dark(#fff, #211e1b);
   --ink: light-dark(#141210, #efeae3);
@@ -31,12 +32,9 @@
 }
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font:
-    15px/1.55 'Schibsted Grotesk',
-    system-ui,
-    sans-serif;
+  /* Giao diện 2.0: nền và chữ lấy từ index.css (Tailwind), ở đây chỉ giữ cỡ chữ cho các màn cũ. */
+  font-size: 15px;
+  line-height: 1.55;
   overflow-x: clip;
 }
 h1 {
