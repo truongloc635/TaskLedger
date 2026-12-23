@@ -27,7 +27,9 @@ const healthClients = Object.fromEntries(
 
 export const gatewayApp = express();
 gatewayApp.disable('x-powered-by');
-gatewayApp.set('trust proxy', false); // gateway là cửa ngoài cùng: IP là IP của kết nối TCP
+// Express không tự đọc X-Forwarded-For ở gateway: IP thật do clientIp.js xác định (chỉ tin Caddy khi
+// có GATEWAY_TRUSTED_PROXY), gateway cũng không dùng req.ip vào việc gì khác.
+gatewayApp.set('trust proxy', false);
 
 gatewayApp.use(
   helmet({

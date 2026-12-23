@@ -1,0 +1,18 @@
+# Deploy VPS: cấu hình Caddy đứng trước gateway (docker compose --profile deploy).
+#
+# {$DOMAIN} lấy từ biến môi trường DOMAIN (đặt trong .env). Chỉ cần viết tên miền là Caddy tự:
+#   - xin chứng chỉ Let's Encrypt và tự gia hạn trước khi hết hạn;
+#   - chuyển http:// sang https://;
+#   - chuyển cả WebSocket (/ws) mà không cần cấu hình thêm.
+#
+# X-Forwarded-For: Caddy BỎ header này nếu trình duyệt tự gửi lên (trình duyệt không phải proxy được
+# tin) rồi ghi IP thật của trình duyệt. Gateway đọc IP cuối của header (gateway/clientIp.js).
+{$DOMAIN} {
+	reverse_proxy https://gateway:8443 {
+		transport http {
+			# Gateway dùng chứng chỉ tự ký (certs/), chỉ Caddy nói chuyện với nó trong mạng docker riêng,
+			# nên bỏ kiểm chứng chỉ ở chặng này. Chặng trình duyệt -> Caddy vẫn là chứng chỉ thật.
+			tls_insecure_skip_verify
+		}
+	}
+}

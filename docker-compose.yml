@@ -1,6 +1,8 @@
 # TaskLedger · MySQL 8 và chain Anvil cho máy phát triển và máy demo
 # Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql   (hoặc anvil)
 # GĐ4: thêm --profile services để chạy luôn gateway + 3 service trong docker (npm run services:up).
+# Deploy VPS: thêm --profile deploy để có Caddy (HTTPS thật) đứng trước gateway (npm run deploy:up),
+#      xem docs/07 Deploy VPS.md.
 #      Không có --profile thì chỉ chạy MySQL và Anvil như cũ (npm run dev, npm run dev:services).
 # Lần đầu (volume trống), MySQL tự chạy lần lượt các file trong ./database theo thứ tự tên.
 # Muốn chạy lại từ đầu:  docker compose down -v   (XÓA TOÀN BỘ DỮ LIỆU)
@@ -18,7 +20,10 @@ x-service-env: &service-env
   TASK_SERVICE_URL: http://task:8602
   LEDGER_SERVICE_URL: http://ledger:8603
   SERVER_PORT: ${SERVER_PORT:-8443}
-  ALLOWED_ORIGINS: https://localhost:${SERVER_PORT:-8443}
+  # Deploy VPS: PUBLIC_ORIGIN=https://<tên miền> trong .env. Để trống thì như chạy ở máy (localhost).
+  ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-https://localhost:${SERVER_PORT:-8443}}
+  # Deploy VPS: private = gateway tin X-Forwarded-For do Caddy (container cùng mạng) ghi. Mặc định none.
+  GATEWAY_TRUSTED_PROXY: ${GATEWAY_TRUSTED_PROXY:-none}
   JWT_SECRET: ${JWT_SECRET:?Hay dat JWT_SECRET trong file .env}
   TOTP_ENC_KEY: ${TOTP_ENC_KEY:?Hay dat TOTP_ENC_KEY trong file .env}
   INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Hay dat INTERNAL_SERVICE_TOKEN trong file .env}
@@ -192,7 +197,34 @@ services:
       retries: 30
       start_period: 5s
 
+  # ===================== Deploy VPS: Caddy lo HTTPS thật =====================
+  # Chỉ bật khi có --profile deploy (cùng --profile services). Caddy tự xin chứng chỉ Let's Encrypt cho
+  # DOMAIN rồi chuyển mọi request (kể cả WebSocket) vào gateway. Vì sao cần Caddy: gateway chỉ có chứng
+  # chỉ tự ký (trình duyệt người khác báo không an toàn); tự viết code xin, gia hạn chứng chỉ thì dài và
+  # dễ sai, Caddy làm sẵn việc đó. Chỉ Caddy mở cổng 80, 443 ra Internet; gateway vẫn chỉ nghe 127.0.0.1.
+  caddy:
+    image: caddy:2
+    profiles: [deploy]
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      # Không dùng ${DOMAIN:?...}: compose kiểm biến của MỌI service kể cả profile không bật, sẽ làm hỏng
+      # npm run services:up ở máy. Quên đặt DOMAIN thì Caddy báo lỗi lúc khởi động (deploy:logs).
+      DOMAIN: ${DOMAIN:-}
+    ports:
+      - "80:80"         # Let's Encrypt kiểm tên miền qua cổng 80, rồi Caddy chuyển http sang https
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data       # chứng chỉ đã xin: mất là phải xin lại (Let's Encrypt giới hạn số lần)
+      - caddy-config:/config
+
 volumes:
+  caddy-data:
+  caddy-config:
   mysql-data:
   anvil-data:
   task-uploads:

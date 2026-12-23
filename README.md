@@ -104,6 +104,7 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 | `npm run dev`                                             | Chạy toàn bộ hệ thống                                                                                                        |
 | `npm run dev:services`                                    | Chạy bản tách service (GĐ2): gateway HTTPS + identity, task, ledger mỗi phần một tiến trình (`server/src/gateway/README.md`) |
 | `npm run services:up` / `services:down` / `services:logs` | Chạy cả hệ trong docker (GĐ4): MySQL, Anvil, identity, task, ledger, gateway (`docs/06 Kien truc microservice.md`)           |
+| `npm run deploy:up` / `deploy:down` / `deploy:logs` | Như services nhưng thêm Caddy (HTTPS thật) đứng trước gateway, dùng trên VPS (`docs/07 Deploy VPS.md`) |
 | `npm run doctor`                                          | Kiểm tra công cụ và cổng                                                                                                     |
 | `npm run db:up` / `db:down`                               | Bật, tắt MySQL và chain Anvil                                                                                                |
 | `npm run db:reset`                                        | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                                                 |
@@ -169,6 +170,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 - `docs/04 Co so du lieu MySQL/`: bản sao bộ SQL trong `database/`.
 - `docs/05 Thiet ke ban tap trung.md`: vì sao bỏ blockchain, cái gì thay cái gì, các điểm khác tài liệu `.docx`.
 - `docs/06 Kien truc microservice.md`: các service, cách gọi nhau, mỗi service một database, chạy trong docker, hỏi đáp vấn đáp.
+- `docs/07 Deploy VPS.md`: đưa lên VPS (Azure), Caddy lo HTTPS, xóa tài khoản demo, cập nhật, backup, sự cố hay gặp.
 - https://localhost:5173/prototype.html: bản mẫu giao diện, chuẩn cho gói M07.
 
 ### Điểm khác với tài liệu gói M01

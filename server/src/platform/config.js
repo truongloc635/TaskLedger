@@ -60,6 +60,12 @@ export const config = Object.freeze({
   // GĐ4: service tin X-Forwarded-For từ máy nào: 'loopback' (cùng máy) hay 'private' (mạng docker).
   // Xem platform/trustedProxy.js.
   trustedProxy: process.env.TRUSTED_PROXY === 'private' ? 'private' : 'loopback',
+  // Deploy VPS: GATEWAY tin X-Forwarded-For từ proxy đứng trước nó (Caddy lo HTTPS thật) hay không.
+  // 'none' (mặc định): gateway là cửa ngoài cùng, như chạy ở máy. 'loopback' / 'private': có Caddy
+  // cùng máy / trong mạng docker. Xem gateway/clientIp.js.
+  gatewayTrustedProxy: ['loopback', 'private'].includes(process.env.GATEWAY_TRUSTED_PROXY)
+    ? process.env.GATEWAY_TRUSTED_PROXY
+    : 'none',
   // GĐ4: thư mục bản build của client (client/dist). Có thì gateway phục vụ luôn giao diện ở cổng
   // HTTPS, không cần Vite (chạy trong docker). Để trống thì như cũ: giao diện do Vite ở cổng 5173.
   clientDistDir: process.env.CLIENT_DIST_DIR ? path.resolve(ROOT, process.env.CLIENT_DIST_DIR) : '',

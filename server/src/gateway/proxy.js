@@ -2,13 +2,15 @@
 // thư viện proxy: chỉ cần chừng này dòng, và đọc được từng bước gateway làm gì với request.
 //
 // Header được sửa:
-//   - X-Forwarded-For: GHI ĐÈ bằng IP của kết nối tới gateway. Không nối thêm vào giá trị trình duyệt
-//     gửi, vì giá trị đó ai cũng tự đặt được (giả IP để né giới hạn đăng nhập).
+//   - X-Forwarded-For: GHI ĐÈ bằng IP của trình duyệt (clientIp.js: IP kết nối, hoặc IP do Caddy ghi khi
+//     deploy VPS). Không nối thêm vào giá trị trình duyệt gửi, vì giá trị đó ai cũng tự đặt được (giả IP
+//     để né giới hạn đăng nhập).
 //   - X-Forwarded-Proto: https (service biết request gốc là HTTPS).
 //   - Bỏ header "hop-by-hop" (Connection, Keep-Alive...): chúng chỉ có nghĩa cho một chặng kết nối.
 // Body đi thẳng theo luồng (pipe), gateway không đọc, không giới hạn: service tự giới hạn (64 KB JSON,
 // file đính kèm theo multer).
 import http from 'node:http';
+import { clientIpOf } from './clientIp.js';
 
 const HOP_BY_HOP_HEADERS = [
   'connection',
@@ -23,7 +25,7 @@ const HOP_BY_HOP_HEADERS = [
 function forwardedHeaders(req) {
   const headers = { ...req.headers };
   for (const name of HOP_BY_HOP_HEADERS) delete headers[name];
-  headers['x-forwarded-for'] = req.socket.remoteAddress;
+  headers['x-forwarded-for'] = clientIpOf(req);
   headers['x-forwarded-proto'] = 'https';
   return headers;
 }
@@ -71,7 +73,7 @@ export function proxyUpgrade(req, clientSocket, head, targetUrl) {
   const target = new URL(targetUrl);
   const headers = {
     ...req.headers,
-    'x-forwarded-for': req.socket.remoteAddress,
+    'x-forwarded-for': clientIpOf(req),
     'x-forwarded-proto': 'https',
   };
   const proxyReq = http.request({
