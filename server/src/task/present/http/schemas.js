@@ -131,6 +131,25 @@ export const listTasksQuerySchema = z
   })
   .strict();
 
+// ---------- GET /tasks/deadlines?from=&to= (lịch hạn chót, SC06B) ----------
+
+const DEADLINE_RANGE_MAX_DAYS = 62; // đủ cho lịch một tháng kèm vài ngày tháng trước, tháng sau
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+// from, to là thời điểm ISO ("2026-12-01T00:00:00.000Z"). z.coerce.date đổi chuỗi thành Date; chuỗi
+// không phải ngày thì ra Invalid Date và bị .refine dưới chặn. Giới hạn độ dài khoảng ngày để một yêu
+// cầu không bắt database quét hết mọi nhiệm vụ.
+export const listDeadlinesQuerySchema = z
+  .object({ from: z.coerce.date(), to: z.coerce.date() })
+  .strict()
+  .refine(range => !Number.isNaN(range.from.getTime()) && !Number.isNaN(range.to.getTime()), {
+    message: 'Ngày không hợp lệ',
+  })
+  .refine(range => range.to > range.from, { message: 'Ngày kết thúc phải sau ngày bắt đầu' })
+  .refine(range => range.to - range.from <= DEADLINE_RANGE_MAX_DAYS * MS_PER_DAY, {
+    message: `Khoảng ngày tối đa ${DEADLINE_RANGE_MAX_DAYS} ngày`,
+  });
+
 // ---------- Các hành động trên nhiệm vụ (GĐ5, M05-R07) ----------
 
 export const MAX_REASON_BYTES = 2 * 1024; // lý do "không làm được", lý do làm lại: tối đa 2 KB

@@ -1800,3 +1800,85 @@ test('A GĐ10: tài khoản ứng dụng không sửa, không xóa được khó
   );
   await assert.rejects(query('DELETE FROM retired_user_keys WHERE user_id = ?', [staffUser.id]), /denied/i);
 });
+
+// ---------- Giao diện 2.0, SC06B: số liệu tổng quan và lịch hạn chót ----------
+
+const getStats = user => request(app).get('/api/v1/tasks/stats').set('Cookie', user.cookie);
+const getDeadlines = (user, from, to) =>
+  request(app)
+    .get('/api/v1/tasks/deadlines')
+    .query({ from: from.toISOString(), to: to.toISOString() })
+    .set('Cookie', user.cookie);
+const daysFromNow = days => new Date(Date.now() + days * 24 * 3600 * 1000);
+
+test('Tổng quan: đếm theo trạng thái, cấp mật, quá hạn; chỉ việc của chính mình', { skip }, async () => {
+  const leaderUser = await createLeader();
+  const staffUser = await createTestUser({ clearance: 3 });
+  const outsiderStaff = await createTestUser({ clearance: 3 });
+  const taskIds = [];
+  for (const classification of [1, 2, 3]) {
+    const taskBody = buildTaskBody({ staffUsers: [staffUser], classification });
+    assert.equal((await postTask(leaderUser, taskBody)).status, 201);
+    taskIds.push(taskBody.id);
+  }
+  await setTaskStatus(taskIds[0], 'IN_PROGRESS');
+  await setTaskStatus(taskIds[2], 'COMPLETED'); // hoàn thành trước hạn chót: đúng hạn
+  // Đẩy hạn chót của việc đang làm về quá khứ: thành quá hạn.
+  await query('UPDATE tasks SET deadline = ? WHERE id = ?', [daysFromNow(-1), taskIds[0]]);
+
+  const leaderStats = (await getStats(leaderUser)).body;
+  assert.equal(leaderStats.total, 3);
+  assert.deepEqual(leaderStats.byStatus, {
+    ASSIGNED: 1,
+    IN_PROGRESS: 1,
+    SUBMITTED: 0,
+    COMPLETED: 1,
+    CANCELLED: 0,
+  });
+  assert.deepEqual(leaderStats.byClassification, { 1: 1, 2: 1, 3: 0 }); // chỉ đếm việc đang mở
+  assert.equal(leaderStats.overdue, 1);
+  assert.equal(leaderStats.completed, 1);
+  assert.equal(leaderStats.completedOnTime, 1);
+
+  const staffStats = (await getStats(staffUser)).body;
+  assert.equal(staffStats.total, 3);
+  // BR-07: Nhân viên không được biết hạn chót của việc đã kết thúc, nên không có tỉ lệ đúng hạn.
+  assert.equal(staffStats.completedOnTime, undefined);
+
+  assert.equal((await getStats(outsiderStaff)).body.total, 0);
+});
+
+test('Lịch hạn chót: chỉ việc đang mở trong khoảng ngày, kèm keyWrap của người xem', { skip }, async () => {
+  const { leaderUser, staffUsers, taskBody } = await createAssignedTask(); // hạn chót 1 ngày sau
+  const closedTaskBody = buildTaskBody({ staffUsers: [staffUsers[0]] });
+  await postTask(leaderUser, closedTaskBody);
+  await setTaskStatus(closedTaskBody.id, 'CANCELLED');
+
+  const leaderCalendar = await getDeadlines(leaderUser, daysFromNow(-1), daysFromNow(7));
+  assert.equal(leaderCalendar.status, 200);
+  assert.deepEqual(
+    leaderCalendar.body.items.map(item => item.id),
+    [taskBody.id],
+  );
+  assert.deepEqual(leaderCalendar.body.items[0].keyWrap, taskBody.leaderKeyWrap);
+
+  const staffCalendar = await getDeadlines(staffUsers[1], daysFromNow(-1), daysFromNow(7));
+  assert.deepEqual(staffCalendar.body.items[0].keyWrap, taskBody.members[1].keyWrap);
+
+  // Ngoài khoảng ngày thì không có.
+  assert.equal((await getDeadlines(leaderUser, daysFromNow(3), daysFromNow(10))).body.items.length, 0);
+});
+
+test('Lịch hạn chót: khoảng ngày sai hoặc quá 62 ngày bị 400; Quản trị viên bị 403', { skip }, async () => {
+  const leaderUser = await createLeader();
+  assert.equal((await getDeadlines(leaderUser, daysFromNow(5), daysFromNow(1))).status, 400);
+  assert.equal((await getDeadlines(leaderUser, daysFromNow(0), daysFromNow(70))).status, 400);
+  const invalidDate = await request(app)
+    .get('/api/v1/tasks/deadlines?from=khong-phai-ngay&to=2026-12-31T00:00:00Z')
+    .set('Cookie', leaderUser.cookie);
+  assert.equal(invalidDate.status, 400);
+
+  const adminUser = await createTestUser({ role: 'ADMIN', clearance: null, hasPublicKey: false });
+  assert.equal((await getStats(adminUser)).status, 403);
+  assert.equal((await getDeadlines(adminUser, daysFromNow(0), daysFromNow(7))).status, 403);
+});

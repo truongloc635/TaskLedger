@@ -145,6 +145,70 @@ export async function listTasksForStaff({ userId, clearance, status, page }) {
   return { taskRows, total: Number(total) };
 }
 
+// ---------- Tổng quan và lịch hạn chót (giao diện 2.0, SC06B) ----------
+
+/**
+ * Phạm vi nhiệm vụ một người được thấy, CÙNG điều kiện với hai hàm danh sách ở trên (R-ACL-02):
+ *   - scope.leaderId: Lãnh đạo, chỉ việc mình tạo; khóa để giải tiêu đề là leader_key_wrap;
+ *   - scope.userId + scope.clearance: Nhân viên, là thành viên và đủ cấp mật; khóa là của chính họ.
+ * Viết một chỗ dùng chung cho cả đếm lẫn lịch, để hai màn không bao giờ lệch quyền với nhau.
+ */
+function scopeSql(scope) {
+  if (scope.leaderId) {
+    return {
+      fromClause: 'FROM tasks WHERE tasks.leader_id = ?',
+      params: [scope.leaderId],
+      keyWrapColumn: 'tasks.leader_key_wrap',
+    };
+  }
+  return {
+    fromClause:
+      'FROM tasks JOIN task_members ON task_members.task_id = tasks.id AND task_members.user_id = ? ' +
+      'WHERE tasks.classification <= ?',
+    params: [scope.userId, scope.clearance],
+    keyWrapColumn: 'task_members.key_wrap',
+  };
+}
+
+/**
+ * Đếm nhiệm vụ theo (trạng thái, cấp mật), kèm số quá hạn và số hoàn thành đúng hạn trong mỗi nhóm.
+ * Chỉ đọc các cột KHÔNG mã hóa (status, classification, deadline, closed_at): server đếm được mà không
+ * cần đọc nội dung nhiệm vụ. Quá hạn so với UTC_TIMESTAMP của database, như findOverdueTasks bên dưới.
+ */
+export function countTasksByGroup(scope) {
+  const { fromClause, params } = scopeSql(scope);
+  return query(
+    'SELECT tasks.status, tasks.classification, COUNT(*) AS total, ' +
+      "SUM(tasks.status NOT IN ('COMPLETED', 'CANCELLED') AND tasks.deadline < UTC_TIMESTAMP(3)) AS overdue, " +
+      "SUM(tasks.status = 'COMPLETED' AND tasks.closed_at <= tasks.deadline) AS on_time " +
+      fromClause +
+      ' GROUP BY tasks.status, tasks.classification',
+    params,
+  );
+}
+
+/** Lịch hạn chót: tối đa 200 việc, đủ cho một tháng; nhiều hơn thì người dùng thu hẹp khoảng ngày. */
+export const DEADLINE_LIST_LIMIT = 200;
+
+/**
+ * Nhiệm vụ CHƯA KẾT THÚC có hạn chót trong [from, to). Việc đã kết thúc không cần lên lịch, và Nhân
+ * viên cũng không còn được xem cấp mật, hạn chót của việc đã kết thúc (BR-07).
+ */
+export function listOpenTasksByDeadline(scope, { from, to }) {
+  const { fromClause, params, keyWrapColumn } = scopeSql(scope);
+  return query(
+    'SELECT ' +
+      LIST_COLUMNS +
+      ', ' +
+      keyWrapColumn +
+      ' AS key_wrap ' +
+      fromClause +
+      " AND tasks.status NOT IN ('COMPLETED', 'CANCELLED') AND tasks.deadline >= ? AND tasks.deadline < ?" +
+      ' ORDER BY tasks.deadline, tasks.id LIMIT ?',
+    [...params, from, to, String(DEADLINE_LIST_LIMIT)],
+  );
+}
+
 // ---------- Dùng cho M02: chặn hạ cấp mật (M05-R12, R-ACL-04) ----------
 
 /**

@@ -22,10 +22,14 @@ const MODULES_BY_ROLE = {
     },
   ],
   LEADER: [
+    { to: '/tong-quan', match: '/tong-quan', icon: 'calendar_month', label: 'Tổng quan' },
     { to: '/nhiem-vu', match: '/nhiem-vu', icon: 'check_box', label: 'Nhiệm vụ' },
     { to: '/kho-luu-tru', match: '/kho-luu-tru', icon: 'inventory_2', label: 'Kho lưu trữ' },
   ],
-  STAFF: [{ to: '/nhiem-vu', match: '/nhiem-vu', icon: 'check_box', label: 'Nhiệm vụ' }],
+  STAFF: [
+    { to: '/tong-quan', match: '/tong-quan', icon: 'calendar_month', label: 'Tổng quan' },
+    { to: '/nhiem-vu', match: '/nhiem-vu', icon: 'check_box', label: 'Nhiệm vụ' },
+  ],
 };
 
 /** Mục ở thanh bên, theo vai trò (giữ đúng các trang như menu cũ). */
@@ -43,6 +47,7 @@ const SIDEBAR_BY_ROLE = {
   LEADER: {
     title: 'Quản lý nhiệm vụ',
     items: [
+      { to: '/tong-quan', icon: 'calendar_month', label: 'Tổng quan & lịch' },
       { to: '/nhiem-vu', icon: 'inbox', label: 'Nhiệm vụ', end: true },
       { to: '/kho-luu-tru', icon: 'inventory_2', label: 'Kho lưu trữ' },
       { to: '/ho-so', icon: 'person', label: 'Hồ sơ' },
@@ -51,6 +56,7 @@ const SIDEBAR_BY_ROLE = {
   STAFF: {
     title: 'Nhiệm vụ của tôi',
     items: [
+      { to: '/tong-quan', icon: 'calendar_month', label: 'Tổng quan & lịch' },
       { to: '/nhiem-vu', icon: 'inbox', label: 'Nhiệm vụ', end: true },
       { to: '/ho-so', icon: 'person', label: 'Hồ sơ' },
     ],

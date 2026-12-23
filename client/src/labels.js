@@ -42,11 +42,17 @@ export const ZERO_HASH_TEXT = '0x' + '0'.repeat(64);
 export const isClosedStatus = status => status === 'COMPLETED' || status === 'CANCELLED';
 
 /**
- * Quá hạn: chưa kết thúc mà đã qua hạn chót (BR-03: chỉ là nhãn, không tự đổi trạng thái).
- * deadline từ server tính bằng GIÂY (cùng đơn vị với contract), Date.now() tính bằng mili giây.
+ * Hạn chót ra mili giây. Server trả deadline dạng chuỗi ISO (cột DATETIME của MySQL, ví dụ
+ * "2026-12-24T10:00:00.000Z"), còn form giao việc và formHash dùng số GIÂY (body.deadline). Nhận cả
+ * hai dạng ở một chỗ này: trước đây giao diện nhân thẳng chuỗi ISO với 1000 ra NaN, hạn chót hiện
+ * "Invalid Date" và cờ Quá hạn không bao giờ bật.
  */
+export const deadlineToMs = deadline =>
+  typeof deadline === 'number' ? deadline * 1000 : Date.parse(deadline);
+
+/** Quá hạn: chưa kết thúc mà đã qua hạn chót (BR-03: chỉ là nhãn, không tự đổi trạng thái). */
 export const isOverdue = (task, nowMs = Date.now()) =>
-  !isClosedStatus(task.status) && task.deadline * 1000 < nowMs;
+  !isClosedStatus(task.status) && deadlineToMs(task.deadline) < nowMs;
 
 /** Ngày giờ kiểu Việt Nam: 15/12/2026 09:30. Nhận Date, chuỗi ISO hay số mili giây. */
 export const formatDateTime = value =>
@@ -61,7 +67,7 @@ export const formatDateTime = value =>
       });
 
 /** Hạn chót (giây Unix) ra chuỗi ngày giờ. */
-export const formatDeadline = deadlineSeconds => formatDateTime(deadlineSeconds * 1000);
+export const formatDeadline = deadline => formatDateTime(deadlineToMs(deadline));
 
 /** Rút gọn chuỗi dài (ví, hash): 0x7099…79c8. */
 export const shorten = (text, headLength = 6, tailLength = 4) =>

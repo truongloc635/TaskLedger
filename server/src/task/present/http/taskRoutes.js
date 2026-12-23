@@ -33,7 +33,7 @@ import { TASK_PAGE_SIZE } from '../../infra/mysql/taskRepository.js';
 import { seesOnlyClosedSummary } from '../../domain/policy.js';
 import { taskService } from '../../wiring.js';
 import { taskActionsRouter } from './taskActionRoutes.js';
-import { createTaskSchema, listTasksQuerySchema } from './schemas.js';
+import { createTaskSchema, listTasksQuerySchema, listDeadlinesQuerySchema } from './schemas.js';
 import { clientOf } from './client.js';
 import {
   toTaskResponse,
@@ -83,6 +83,30 @@ tasksRouter.get(
       return { ...toTaskListItem(taskRow), keyWrap };
     });
     res.json({ items, total, page, pageSize: TASK_PAGE_SIZE });
+  }),
+);
+
+// ---------- GET /tasks/stats và GET /tasks/deadlines: trang Tổng quan (giao diện 2.0, SC06B) ----------
+//
+// PHẢI khai báo TRƯỚC route '/:id': Express so route theo thứ tự khai báo, để sau thì "/stats" bị hiểu
+// là nhiệm vụ có id "stats" và trả 404.
+// Quản trị viên không có trang này (R-ACL-06), như danh sách nhiệm vụ.
+tasksRouter.get(
+  '/stats',
+  requireRole(ROLE.LEADER, ROLE.STAFF),
+  asyncHandler(async (req, res) => {
+    res.json(await taskService.getTaskStats(req.user));
+  }),
+);
+
+tasksRouter.get(
+  '/deadlines',
+  requireRole(ROLE.LEADER, ROLE.STAFF),
+  asyncHandler(async (req, res) => {
+    const { from, to } = listDeadlinesQuerySchema.parse(req.query);
+    const taskRows = await taskService.listDeadlines(req.user, { from, to });
+    // Mỗi dòng kèm khóa của CHÍNH người xem để trình duyệt giải tiêu đề, như danh sách nhiệm vụ.
+    res.json({ items: taskRows.map(taskRow => ({ ...toTaskListItem(taskRow), keyWrap: taskRow.key_wrap })) });
   }),
 );
 

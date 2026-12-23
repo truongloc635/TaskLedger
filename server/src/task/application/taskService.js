@@ -161,6 +161,51 @@ export function makeTaskService(deps) {
       : tasks.listTasksForStaff({ userId: viewer.id, clearance: viewer.clearance, status, page });
   }
 
+  /** Phạm vi nhiệm vụ của người xem, cùng luật với listTasks (Lãnh đạo: việc mình tạo; Nhân viên: việc mình tham gia). */
+  const scopeOf = viewer =>
+    viewer.role === ROLE.LEADER
+      ? { leaderId: viewer.id }
+      : { userId: viewer.id, clearance: viewer.clearance };
+
+  /**
+   * Số liệu cho trang Tổng quan (SC06B). Gộp các nhóm (trạng thái, cấp mật) database trả về thành:
+   *   byStatus: số việc theo từng trạng thái;
+   *   byClassification: số việc ĐANG MỞ theo cấp mật (việc đã kết thúc thì Nhân viên không còn được
+   *     biết cấp mật, BR-07, nên không đếm cho ai cả cho thống nhất);
+   *   overdue: việc chưa kết thúc mà quá hạn;
+   *   completed, completedOnTime: chỉ trả cho Lãnh đạo (tỉ lệ đúng hạn là việc của người giao; Nhân
+   *     viên không được xem hạn chót của việc đã kết thúc).
+   */
+  async function getTaskStats(viewer) {
+    const groupRows = await tasks.countTasksByGroup(scopeOf(viewer));
+    const stats = {
+      total: 0,
+      byStatus: { ASSIGNED: 0, IN_PROGRESS: 0, SUBMITTED: 0, COMPLETED: 0, CANCELLED: 0 },
+      byClassification: { 1: 0, 2: 0, 3: 0 },
+      overdue: 0,
+    };
+    let completedOnTime = 0;
+    for (const groupRow of groupRows) {
+      const groupTotal = Number(groupRow.total);
+      stats.total += groupTotal;
+      stats.byStatus[groupRow.status] += groupTotal;
+      const isOpen = groupRow.status !== 'COMPLETED' && groupRow.status !== 'CANCELLED';
+      if (isOpen) stats.byClassification[groupRow.classification] += groupTotal;
+      stats.overdue += Number(groupRow.overdue ?? 0);
+      completedOnTime += Number(groupRow.on_time ?? 0);
+    }
+    if (viewer.role === ROLE.LEADER) {
+      stats.completed = stats.byStatus.COMPLETED;
+      stats.completedOnTime = completedOnTime;
+    }
+    return stats;
+  }
+
+  /** Lịch hạn chót: việc chưa kết thúc có hạn chót trong [from, to). */
+  function listDeadlines(viewer, { from, to }) {
+    return tasks.listOpenTasksByDeadline(scopeOf(viewer), { from, to });
+  }
+
   /**
    * Chi tiết một nhiệm vụ (M05-R06). Ghi nhật ký TASK_OPENED TRƯỚC khi trả dữ liệu: ghi lỗi thì cả
    * yêu cầu lỗi, nên không ai đọc được nhiệm vụ mật mà không để lại dấu vết.
@@ -358,6 +403,8 @@ export function makeTaskService(deps) {
   return {
     createTask,
     listTasks,
+    getTaskStats,
+    listDeadlines,
     openTask,
     loadTaskDetails,
     listSubmissions,

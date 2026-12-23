@@ -13,7 +13,14 @@ import { Stamp, Pill, Flag } from '../components/Badges.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { Notice } from '../components/Notice.jsx';
 import { FilterTabs, Pagination } from '../components/ListControls.jsx';
-import { CLEARANCE_LABEL, formatDateTime, formatDeadline, isClosedStatus, isOverdue } from '../labels.js';
+import {
+  CLEARANCE_LABEL,
+  deadlineToMs,
+  formatDateTime,
+  formatDeadline,
+  isClosedStatus,
+  isOverdue,
+} from '../labels.js';
 import { decryptTitleSafely } from '../tasks/taskCrypto.js';
 
 // Bộ lọc gửi lên server (status) hoặc lọc tại chỗ (có phản hồi, quá hạn: server không có cột này).
@@ -67,7 +74,7 @@ export function TaskListPage() {
   const openTasks = listData.items.filter(task => !isClosedStatus(task.status));
   const closedTasks = listData.items.filter(task => isClosedStatus(task.status));
   const visibleRows = (activeFilter.matches ? openTasks.filter(activeFilter.matches) : openTasks).sort(
-    (first, second) => first.deadline - second.deadline,
+    (first, second) => deadlineToMs(first.deadline) - deadlineToMs(second.deadline),
   );
   const pageCount = Math.max(1, Math.ceil(listData.total / listData.pageSize));
 

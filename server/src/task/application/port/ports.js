@@ -27,6 +27,8 @@
  * @property {(options: object) => Promise<{taskRows: object[], total: number}>} listTasksForLeader
  * @property {(options: object) => Promise<{taskRows: object[], total: number}>} listTasksForStaff
  * @property {(options: object) => Promise<{taskRows: object[], total: number}>} listArchivedTasks
+ * @property {(scope: object) => Promise<object[]>} countTasksByGroup  đếm theo trạng thái, cấp mật (SC06B)
+ * @property {(scope: object, range: {from: Date, to: Date}) => Promise<object[]>} listOpenTasksByDeadline
  * @property {(connection: object, taskId: string) => Promise<{id: string, status: string}|null>} lockTaskRow
  * @property {(connection: object, feedback: object) => Promise<number>} insertFeedback
  * @property {Function} updateTaskStatus

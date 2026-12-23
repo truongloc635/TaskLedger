@@ -2,7 +2,7 @@
 //
 // Đường dẫn tiếng Việt không dấu, mỗi màn hình SC01–SC16 một đường dẫn:
 //   /dang-nhap (SC01, SC02)   /thiet-lap (SC03)   /mo-khoa (SC04)   /ho-so (SC05)
-//   /nhiem-vu (SC06)   /nhiem-vu/moi (SC07)   /nhiem-vu/:taskId (SC08–SC11)   /kho-luu-tru (SC12)
+//   /tong-quan (SC06B, giao diện 2.0)   /nhiem-vu (SC06)   /nhiem-vu/moi (SC07)   /nhiem-vu/:taskId (SC08–SC11)   /kho-luu-tru (SC12)
 //   /quan-tri/tai-khoan (SC13)   /quan-tri/nhat-ky (SC14)   /quan-tri/an-ninh (SC15, SC16)
 //   /kiem-tra: trang kiểm tra cài đặt của M01
 import { useEffect } from 'react';
@@ -19,6 +19,7 @@ import { UnlockPage } from './pages/UnlockPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
 import { WsProvider } from './ws/WsProvider.jsx';
 import { TaskListPage } from './pages/TaskListPage.jsx';
+import { OverviewPage } from './pages/OverviewPage.jsx';
 import { AssignTaskPage } from './pages/AssignTaskPage.jsx';
 import { TaskDetailPage } from './pages/TaskDetailPage.jsx';
 import { ArchivePage } from './pages/ArchivePage.jsx';
@@ -96,6 +97,14 @@ function AppRoutes() {
           }
         >
           <Route path="/ho-so" element={<ProfilePage />} />
+          <Route
+            path="/tong-quan"
+            element={
+              <RequireReady roles={['LEADER', 'STAFF']}>
+                <OverviewPage />
+              </RequireReady>
+            }
+          />
           <Route
             path="/nhiem-vu"
             element={
