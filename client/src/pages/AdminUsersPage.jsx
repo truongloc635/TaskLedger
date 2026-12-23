@@ -1,4 +1,4 @@
-// SC13 Quản lý tài khoản (Quản trị viên, M02-R11, M07-R11).
+// SC13 Quản lý tài khoản (Quản trị viên, M02-R11, M07-R11). Giao diện 2.0 theo bản mẫu sc_13.
 //
 // Quản trị viên quản lý tài khoản nhưng KHÔNG đọc được nội dung nhiệm vụ: không có khóa nhiệm vụ nào.
 // Hạ cấp mật một người đang tham gia nhiệm vụ cấp cao hơn bị server từ chối (M02-R12); màn hình hiện
@@ -7,8 +7,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, apiErrorCode, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
 import { useToast } from '../components/Toast.jsx';
-import { Modal } from '../components/Modal.jsx';
+import { Modal, ModalActions } from '../components/Modal.jsx';
 import { DataTable } from '../components/DataTable.jsx';
+import { Avatar, Flag } from '../components/Badges.jsx';
+import { Icon } from '../components/Icon.jsx';
+import { Notice } from '../components/Notice.jsx';
+import { PageHeader } from '../components/PageHeader.jsx';
+import { Pagination } from '../components/ListControls.jsx';
 import { CLEARANCE_LABEL, ROLE_LABEL, formatDateTime, shorten } from '../labels.js';
 
 const USERNAME_PATTERN = /^[a-z0-9_.]{4,32}$/;
@@ -46,33 +51,41 @@ function CreateUserModal({ onClose, onCreated }) {
   };
 
   return (
-    <Modal title="Tạo tài khoản" onClose={onClose}>
-      <form onSubmit={submit} noValidate>
-        <label className="f" htmlFor="new-user-username">
-          Tên đăng nhập
-        </label>
-        <input
-          id="new-user-username"
-          value={values.username}
-          onChange={event => setField('username', event.target.value.toLowerCase())}
-          autoComplete="off"
-          autoFocus
-        />
-        <label className="f" htmlFor="new-user-name">
-          Họ tên
-        </label>
-        <input
-          id="new-user-name"
-          value={values.displayName}
-          onChange={event => setField('displayName', event.target.value)}
-        />
-        <div className="two">
-          <div>
-            <label className="f" htmlFor="new-user-role">
+    <Modal title="Tạo tài khoản" onClose={onClose} icon="person_add" iconTone="sky">
+      <form onSubmit={submit} noValidate className="flex flex-col gap-lg">
+        <div className="flex flex-col gap-xs">
+          <label className="field-label" htmlFor="new-user-username">
+            Tên đăng nhập
+          </label>
+          <input
+            id="new-user-username"
+            className="input-field px-md font-mono"
+            value={values.username}
+            onChange={event => setField('username', event.target.value.toLowerCase())}
+            autoComplete="off"
+            autoFocus
+          />
+          <p className="field-hint">4–32 ký tự a-z, 0-9, dấu chấm hoặc gạch dưới.</p>
+        </div>
+        <div className="flex flex-col gap-xs">
+          <label className="field-label" htmlFor="new-user-name">
+            Họ tên
+          </label>
+          <input
+            id="new-user-name"
+            className="input-field px-md"
+            value={values.displayName}
+            onChange={event => setField('displayName', event.target.value)}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-lg sm:grid-cols-2">
+          <div className="flex flex-col gap-xs">
+            <label className="field-label" htmlFor="new-user-role">
               Vai trò
             </label>
             <select
               id="new-user-role"
+              className="select-field"
               value={values.role}
               onChange={event => setField('role', event.target.value)}
             >
@@ -82,12 +95,13 @@ function CreateUserModal({ onClose, onCreated }) {
             </select>
           </div>
           {values.role !== 'ADMIN' && (
-            <div>
-              <label className="f" htmlFor="new-user-clearance">
+            <div className="flex flex-col gap-xs">
+              <label className="field-label" htmlFor="new-user-clearance">
                 Cấp mật
               </label>
               <select
                 id="new-user-clearance"
+                className="select-field"
                 value={values.clearance}
                 onChange={event => setField('clearance', Number(event.target.value))}
               >
@@ -101,18 +115,18 @@ function CreateUserModal({ onClose, onCreated }) {
           )}
         </div>
         {errorMessage && (
-          <div className="err" role="alert">
+          <p className="field-error" role="alert">
             {errorMessage}
-          </div>
+          </p>
         )}
-        <div className="acts">
-          <button type="button" className="btn ghost" onClick={onClose}>
+        <ModalActions>
+          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
             Quay lại
           </button>
-          <button className="btn" disabled={isBusy}>
+          <button className="btn-primary btn-sm" disabled={isBusy}>
             Tạo
           </button>
-        </div>
+        </ModalActions>
       </form>
     </Modal>
   );
@@ -121,21 +135,19 @@ function CreateUserModal({ onClose, onCreated }) {
 /** Mật khẩu tạm chỉ hiện MỘT lần (server không lưu bản rõ, không xem lại được). */
 function TemporaryPasswordModal({ username, temporaryPassword, onClose }) {
   return (
-    <Modal title="Mật khẩu tạm" onClose={onClose}>
-      <p>
+    <Modal title="Mật khẩu tạm" onClose={onClose} icon="password" iconTone="amber">
+      <p className="font-body text-body-md text-on-surface">
         Mật khẩu tạm cho <b>{username}</b>. Chỉ hiện một lần; người dùng bắt buộc đổi ở lần đăng nhập đầu.
       </p>
-      <div className="note mono" style={{ fontSize: 18, wordBreak: 'break-all' }}>
+      <code className="break-all rounded-md border border-amber-border bg-amber-surface p-lg text-center font-mono text-headline-md text-on-surface">
         {temporaryPassword}
-      </div>
-      <p className="small muted" style={{ marginTop: 8 }}>
-        Đặt lại mật khẩu không đụng tới khóa mã hóa của người dùng.
-      </p>
-      <div className="acts">
-        <button className="btn" onClick={onClose}>
+      </code>
+      <p className="field-hint">Đặt lại mật khẩu không đụng tới khóa mã hóa của người dùng.</p>
+      <ModalActions>
+        <button className="btn-primary btn-sm" onClick={onClose}>
           Đã ghi lại
         </button>
-      </div>
+      </ModalActions>
     </Modal>
   );
 }
@@ -152,48 +164,59 @@ function ResetKeysModal({ targetUser, onConfirm, onClose }) {
     setIsBusy(false);
   };
   return (
-    <Modal title="Cấp lại khóa" onClose={onClose}>
-      <p>
+    <Modal title="Cấp lại khóa" onClose={onClose} icon="key" iconTone="crimson">
+      <p className="font-body text-body-md text-on-surface">
         Cấp lại khóa cho <b>{targetUser.displayName}</b> ({targetUser.username}) khi người này mất thiết bị
         hoặc đã xóa dữ liệu trình duyệt.
       </p>
-      <div className="note warn">
-        Khóa cũ bị bỏ và không khôi phục được: người dùng <b>không đọc được các nhiệm vụ đã nhận trước đây</b>
-        . Lần đăng nhập sau, họ tạo khóa mới trên thiết bị đang dùng; nhiệm vụ giao từ đó trở đi đọc bình
-        thường. Mọi phiên đăng nhập của họ bị kết thúc ngay.
-      </div>
-      <p className="small muted" style={{ marginTop: 8 }}>
+      <Notice tone="warn">
+        <span>
+          Khóa cũ bị bỏ và không khôi phục được: người dùng{' '}
+          <b>không đọc được các nhiệm vụ đã nhận trước đây</b>. Lần đăng nhập sau, họ tạo khóa mới trên thiết
+          bị đang dùng; nhiệm vụ giao từ đó trở đi đọc bình thường. Mọi phiên đăng nhập của họ bị kết thúc
+          ngay.
+        </span>
+      </Notice>
+      <p className="field-hint">
         Quản trị viên không đọc được gì thêm: khóa mới do người dùng tự sinh trên máy của họ. Chữ ký cũ trong
         lịch sử nhiệm vụ vẫn kiểm được bằng khóa cũ.
       </p>
-      <div className="acts">
-        <button className="btn ghost" onClick={onClose} disabled={isBusy}>
+      <ModalActions>
+        <button className="btn-secondary btn-sm" onClick={onClose} disabled={isBusy}>
           Hủy
         </button>
-        <button className="btn danger" onClick={confirm} disabled={isBusy}>
+        <button className="btn-danger btn-sm" onClick={confirm} disabled={isBusy}>
           {isBusy ? 'Đang cấp lại…' : 'Cấp lại khóa'}
         </button>
-      </div>
+      </ModalActions>
     </Modal>
   );
 }
 
 function UserStatus({ user }) {
-  if (user.status === 'LOCKED') return <span className="flag">Khóa hẳn</span>;
-  if (user.status === 'DISABLED') return <span className="flag n">Vô hiệu hóa</span>;
+  if (user.status === 'LOCKED') return <Flag icon="lock">Khóa hẳn</Flag>;
+  if (user.status === 'DISABLED')
+    return (
+      <Flag tone="neutral" icon="block">
+        Vô hiệu hóa
+      </Flag>
+    );
   return (
-    <>
+    <div className="flex flex-col items-start gap-xs">
       {user.lockedUntil ? (
-        <span className="flag">
+        <Flag tone="amber" icon="timer">
           Khóa tới{' '}
           {new Date(user.lockedUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-        </span>
+        </Flag>
       ) : (
-        <span className="ok-t small">Hoạt động</span>
+        <span className="inline-flex items-center gap-xs font-label text-label-md text-emerald-dark">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald" aria-hidden="true" />
+          Hoạt động
+        </span>
       )}
-      {user.failedLoginCount > 0 && <div className="small muted">Sai {user.failedLoginCount} lần</div>}
-      {user.mustChangePassword && <div className="small muted">Chưa đổi mật khẩu tạm</div>}
-    </>
+      {user.failedLoginCount > 0 && <span className="field-hint">Sai {user.failedLoginCount} lần</span>}
+      {user.mustChangePassword && <span className="field-hint">Chưa đổi mật khẩu tạm</span>}
+    </div>
   );
 }
 
@@ -280,69 +303,90 @@ export function AdminUsersPage() {
   };
 
   return (
-    <>
-      <div className="head">
-        <div>
-          <h1>Tài khoản</h1>
-          <div className="muted">Quản trị viên không đọc được nội dung nhiệm vụ, form hay chat.</div>
-        </div>
-        <button className="btn" onClick={() => setIsCreating(true)}>
-          Tạo tài khoản
-        </button>
-      </div>
+    <div className="flex flex-col gap-xl">
+      <PageHeader
+        eyebrow="Quản trị hệ thống"
+        title="Tài khoản"
+        subtitle="Quản trị viên không đọc được nội dung nhiệm vụ, form hay chat."
+        actions={
+          <button className="btn-primary" onClick={() => setIsCreating(true)}>
+            <Icon name="person_add" className="text-headline-md" />
+            Tạo tài khoản
+          </button>
+        }
+      />
 
-      <div className="row" style={{ marginBottom: 12 }}>
-        <input
-          placeholder="Tìm theo tên đăng nhập hoặc họ tên"
-          aria-label="Tìm tài khoản"
-          value={filters.q}
-          onChange={event => setFilter('q', event.target.value)}
-          style={{ maxWidth: 300 }}
-        />
-        <select
-          aria-label="Lọc vai trò"
-          value={filters.role}
-          onChange={event => setFilter('role', event.target.value)}
-          style={{ width: 'auto' }}
-        >
-          <option value="">Mọi vai trò</option>
-          {Object.entries(ROLE_LABEL).map(([roleKey, roleLabel]) => (
-            <option key={roleKey} value={roleKey}>
-              {roleLabel}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Lọc trạng thái"
-          value={filters.status}
-          onChange={event => setFilter('status', event.target.value)}
-          style={{ width: 'auto' }}
-        >
-          <option value="">Mọi trạng thái</option>
-          <option value="ACTIVE">Hoạt động</option>
-          <option value="LOCKED">Khóa hẳn</option>
-          <option value="DISABLED">Vô hiệu hóa</option>
-        </select>
-      </div>
-
-      {(blockingMessage || errorMessage) && (
-        <div className="note bad" role="alert" style={{ marginBottom: 12 }}>
-          {blockingMessage || errorMessage}
-        </div>
-      )}
+      {(blockingMessage || errorMessage) && <Notice tone="bad">{blockingMessage || errorMessage}</Notice>}
 
       <DataTable
         caption="Danh sách tài khoản"
         rows={userData.items}
+        toolbar={
+          <div className="flex w-full flex-wrap items-center gap-sm">
+            <div className="relative flex min-w-[220px] flex-1 items-center">
+              <Icon
+                name="search"
+                className="pointer-events-none absolute left-md text-headline-md text-on-surface-secondary"
+              />
+              <input
+                className="input-field h-9 pl-2xl pr-md"
+                placeholder="Tìm theo tên đăng nhập hoặc họ tên"
+                aria-label="Tìm tài khoản"
+                value={filters.q}
+                onChange={event => setFilter('q', event.target.value)}
+              />
+            </div>
+            <select
+              className="select-field h-9 w-auto"
+              aria-label="Lọc vai trò"
+              value={filters.role}
+              onChange={event => setFilter('role', event.target.value)}
+            >
+              <option value="">Mọi vai trò</option>
+              {Object.entries(ROLE_LABEL).map(([roleKey, roleLabel]) => (
+                <option key={roleKey} value={roleKey}>
+                  {roleLabel}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select-field h-9 w-auto"
+              aria-label="Lọc trạng thái"
+              value={filters.status}
+              onChange={event => setFilter('status', event.target.value)}
+            >
+              <option value="">Mọi trạng thái</option>
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="LOCKED">Khóa hẳn</option>
+              <option value="DISABLED">Vô hiệu hóa</option>
+            </select>
+          </div>
+        }
+        footer={
+          pageCount > 1 ? (
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              total={userData.total}
+              unit="tài khoản"
+              onChange={setPage}
+            />
+          ) : null
+        }
         columns={[
           {
             key: 'name',
             label: 'Người dùng',
             render: targetUser => (
-              <>
-                <b>{targetUser.displayName}</b>
-                <div className="small muted">{targetUser.username}</div>
-              </>
+              <div className="flex items-center gap-sm">
+                <Avatar name={targetUser.displayName} size="md" />
+                <div className="flex flex-col">
+                  <span className="font-title text-title-sm text-on-surface">{targetUser.displayName}</span>
+                  <span className="font-mono text-mono-sm text-on-surface-secondary">
+                    @{targetUser.username}
+                  </span>
+                </div>
+              </div>
             ),
           },
           { key: 'role', label: 'Vai trò', render: targetUser => ROLE_LABEL[targetUser.role] },
@@ -351,12 +395,12 @@ export function AdminUsersPage() {
             label: 'Cấp mật',
             render: targetUser =>
               targetUser.role === 'ADMIN' ? (
-                '—'
+                <span className="text-on-surface-muted">—</span>
               ) : (
                 <select
+                  className="select-field h-9 w-auto min-w-[120px]"
                   value={targetUser.clearance}
                   onChange={event => changeClearance(targetUser, Number(event.target.value))}
-                  style={{ width: 'auto', minWidth: 110 }}
                   aria-label={`Cấp mật của ${targetUser.displayName}`}
                 >
                   {[1, 2, 3].map(level => (
@@ -371,16 +415,17 @@ export function AdminUsersPage() {
           {
             key: 'lastLoginAt',
             label: 'Đăng nhập cuối',
+            className: 'whitespace-nowrap tabular-nums',
             render: targetUser => formatDateTime(targetUser.lastLoginAt),
           },
           {
             key: 'actions',
             label: 'Thao tác',
             render: targetUser => (
-              <div className="row">
+              <div className="flex flex-wrap gap-xs">
                 {(targetUser.status === 'LOCKED' || targetUser.lockedUntil) && (
                   <button
-                    className="btn sm"
+                    className="btn-primary btn-sm"
                     onClick={() =>
                       runUserAction(
                         () => api.post(`/admin/users/${targetUser.id}/unlock`),
@@ -392,12 +437,12 @@ export function AdminUsersPage() {
                   </button>
                 )}
                 {targetUser.id !== me.id && targetUser.status !== 'LOCKED' && (
-                  <button className="btn ghost sm" onClick={() => toggleDisabled(targetUser)}>
+                  <button className="btn-secondary btn-sm" onClick={() => toggleDisabled(targetUser)}>
                     {targetUser.status === 'DISABLED' ? 'Kích hoạt' : 'Vô hiệu hóa'}
                   </button>
                 )}
                 <button
-                  className="btn ghost sm"
+                  className="btn-secondary btn-sm"
                   onClick={() =>
                     runUserAction(
                       () => api.post(`/admin/users/${targetUser.id}/reset-password`),
@@ -408,7 +453,10 @@ export function AdminUsersPage() {
                   Đặt lại mật khẩu
                 </button>
                 {targetUser.role !== 'ADMIN' && targetUser.hasKeys && (
-                  <button className="btn ghost sm" onClick={() => setResetKeysTarget(targetUser)}>
+                  <button
+                    className="btn-secondary btn-sm border-crimson-border text-crimson-dark hover:bg-crimson-surface"
+                    onClick={() => setResetKeysTarget(targetUser)}
+                  >
                     Cấp lại khóa
                   </button>
                 )}
@@ -417,20 +465,6 @@ export function AdminUsersPage() {
           },
         ]}
       />
-
-      {pageCount > 1 && (
-        <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
-          <button className="btn ghost sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            ← Trang trước
-          </button>
-          <span className="small muted">
-            Trang {page}/{pageCount}
-          </span>
-          <button className="btn ghost sm" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>
-            Trang sau →
-          </button>
-        </div>
-      )}
 
       {isCreating && (
         <CreateUserModal
@@ -461,6 +495,6 @@ export function AdminUsersPage() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

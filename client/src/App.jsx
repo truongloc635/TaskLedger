@@ -29,8 +29,8 @@ import { AdminIntegrityPage } from './pages/AdminIntegrityPage.jsx';
 
 function LoadingScreen() {
   return (
-    <div className="center" role="status">
-      <p className="muted">Đang tải…</p>
+    <div className="flex min-h-screen items-center justify-center" role="status">
+      <p className="font-body text-body-md text-on-surface-secondary">Đang tải…</p>
     </div>
   );
 }

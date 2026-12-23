@@ -2,8 +2,7 @@
    1. Font tự host (npm @fontsource, material-symbols): KHÔNG gọi fonts.googleapis.com như bản mẫu, vì
       CSP style-src 'self' chặn CSS của Google, và gọi ra ngoài thì lộ cho bên thứ ba biết ai đang mở trang.
    2. Tailwind: base (reset trình duyệt), components, utilities. Màu, cỡ chữ ở tailwind.config.js.
-   styles.css cũ vẫn được nạp sau file này (main.jsx) cho các màn chưa chuyển sang giao diện mới; chuyển
-   xong màn nào thì bỏ phần CSS cũ của màn đó. */
+   Đây là file CSS duy nhất của giao diện; styles.css của bản mẫu cũ đã bỏ khi chuyển xong cả 15 màn. */
 @import '@fontsource/be-vietnam-pro/400.css';
 @import '@fontsource/be-vietnam-pro/500.css';
 @import '@fontsource/be-vietnam-pro/600.css';
@@ -93,7 +92,7 @@
   .field-label {
     @apply font-title text-title-sm text-on-surface;
   }
-  /* Khung thẻ trắng. Tên panel-card (không phải card) để không đụng lớp .card của styles.css cũ. */
+  /* Khung thẻ trắng (bản mẫu lặp chuỗi class này ở mọi thẻ). */
   .panel-card {
     @apply rounded-md border border-outline bg-surface shadow-[0_1px_3px_rgba(15,23,42,0.05),0_1px_2px_rgba(15,23,42,0.03)];
   }

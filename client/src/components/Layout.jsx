@@ -206,8 +206,12 @@ export function Layout() {
           )}
         </aside>
 
-        {/* Lớp "main" của CSS cũ giữ lề cho các màn chưa chuyển sang giao diện mới (GĐ2, GĐ3). */}
-        <main className="main mx-auto w-full flex-1" id="noi-dung" tabIndex={-1}>
+        {/* min-w-0: bảng rộng cuộn ngang trong khung của nó, không đẩy cả trang tràn sang phải. */}
+        <main
+          className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 p-lg lg:p-xl"
+          id="noi-dung"
+          tabIndex={-1}
+        >
           <Outlet />
         </main>
       </div>

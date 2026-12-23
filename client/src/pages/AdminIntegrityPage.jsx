@@ -10,11 +10,15 @@
 //      và mốc trên chain thì người nắm database không sửa được. Nút "Kiểm với chain" so MỌI mốc đã neo.
 //
 // Trang chỉ có số dòng và hash, không có nội dung nhiệm vụ nào (Quản trị viên không được xem nhiệm vụ).
+// Giao diện 2.0 theo bản mẫu sc_17: mỗi phép kiểm một thẻ đánh số.
 import { useCallback, useEffect, useState } from 'react';
 import { api, apiErrorMessage } from '../api/client.js';
 import { saveBlobAsFile } from '../tasks/taskCrypto.js';
 import { formatDateTime, shorten } from '../labels.js';
 import { DataTable } from '../components/DataTable.jsx';
+import { Icon } from '../components/Icon.jsx';
+import { Notice } from '../components/Notice.jsx';
+import { PageHeader } from '../components/PageHeader.jsx';
 
 const ANCHOR_COLUMNS = [
   { key: 'index', label: 'Mốc', render: anchor => `#${anchor.index}` },
@@ -23,14 +27,14 @@ const ANCHOR_COLUMNS = [
   {
     key: 'entryHash',
     label: 'Hash dòng cuối',
-    className: 'mono',
+    className: 'font-mono text-mono-sm',
     render: anchor => <span title={anchor.entryHash}>{shorten(anchor.entryHash, 10, 6)}</span>,
   },
   { key: 'blockNumber', label: 'Block' },
   {
     key: 'txHash',
     label: 'Giao dịch',
-    className: 'mono',
+    className: 'font-mono text-mono-sm',
     render: anchor => <span title={anchor.txHash}>{shorten(anchor.txHash, 10, 6)}</span>,
   },
   {
@@ -85,71 +89,116 @@ function ChainAnchorCard() {
   };
 
   return (
-    <div className="card" style={{ marginTop: 14 }}>
-      <h3>4. Neo lên blockchain</h3>
-      <p className="small muted">
-        Server ghi đầu chuỗi lên contract trên chain Anvil
-        {overview?.anchorIntervalMinutes > 0
-          ? `, tự động mỗi ${overview.anchorIntervalMinutes} phút nếu có dòng mới`
-          : ''}
-        . Mốc đã ghi lên chain thì chỉ thêm được, không sửa hay xóa được, kể cả người nắm database.
-      </p>
-      {overviewError && (
-        <div className="note bad" role="alert">
-          {overviewError}
-        </div>
-      )}
+    <IntegrityCard
+      step="04"
+      icon="link"
+      title="Neo lên blockchain"
+      description={
+        <>
+          Server ghi đầu chuỗi lên contract trên chain Anvil
+          {overview?.anchorIntervalMinutes > 0
+            ? `, tự động mỗi ${overview.anchorIntervalMinutes} phút nếu có dòng mới`
+            : ''}
+          . Mốc đã ghi lên chain thì chỉ thêm được, không sửa hay xóa được, kể cả người nắm database.
+        </>
+      }
+    >
+      {overviewError && <Notice tone="bad">{overviewError}</Notice>}
       {overview && (
-        <p className="small">
-          Chain {overview.chainId}, block {overview.blockNumber}. Contract{' '}
-          <span className="mono" title={overview.contractAddress}>
-            {shorten(overview.contractAddress, 8, 6)}
-          </span>
-          , {overview.anchorCount} mốc đã neo.
-        </p>
+        <dl className="grid grid-cols-2 gap-sm rounded-md border border-outline bg-surface-canvas p-md sm:grid-cols-4">
+          <div className="flex flex-col">
+            <dt className="font-label text-label-sm text-on-surface-secondary">Chain</dt>
+            <dd className="font-mono text-mono-sm text-on-surface">{overview.chainId}</dd>
+          </div>
+          <div className="flex flex-col">
+            <dt className="font-label text-label-sm text-on-surface-secondary">Block</dt>
+            <dd className="font-mono text-mono-sm text-on-surface">{overview.blockNumber}</dd>
+          </div>
+          <div className="flex flex-col">
+            <dt className="font-label text-label-sm text-on-surface-secondary">Contract</dt>
+            <dd className="font-mono text-mono-sm text-on-surface" title={overview.contractAddress}>
+              {shorten(overview.contractAddress, 8, 6)}
+            </dd>
+          </div>
+          <div className="flex flex-col">
+            <dt className="font-label text-label-sm text-on-surface-secondary">Đã neo</dt>
+            <dd className="font-mono text-mono-sm text-on-surface">{overview.anchorCount} mốc</dd>
+          </div>
+        </dl>
       )}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="flex flex-wrap gap-sm">
         <button
           type="button"
-          className="btn"
+          className="btn-primary btn-sm"
           onClick={anchorNow}
           disabled={anchorResult?.phase === 'running'}
         >
+          <Icon name="anchor" className="text-body-md" />
           Neo ngay
         </button>
         <button
           type="button"
-          className="btn ghost"
+          className="btn-secondary btn-sm"
           onClick={verifyWithChain}
           disabled={verifyResult?.phase === 'running'}
         >
+          <Icon name="fact_check" className="text-body-md" />
           Kiểm với chain
         </button>
       </div>
       <ResultNote result={anchorResult} />
       <ResultNote result={verifyResult} />
       {overview && (
-        <div style={{ marginTop: 12 }}>
-          <DataTable
-            columns={ANCHOR_COLUMNS}
-            rows={overview.anchors}
-            rowKey={anchor => String(anchor.index)}
-            emptyText="Chưa có mốc nào trên chain."
-            caption="Các mốc neo mới nhất trên chain"
-          />
-        </div>
+        <DataTable
+          columns={ANCHOR_COLUMNS}
+          rows={overview.anchors}
+          rowKey={anchor => String(anchor.index)}
+          emptyText="Chưa có mốc nào trên chain."
+          caption="Các mốc neo mới nhất trên chain"
+        />
       )}
-    </div>
+    </IntegrityCard>
   );
 }
 
+/**
+ * Kết quả một lần kiểm. Chữ nằm THẲNG trong thẻ có lớp ok/bad (không lồng thêm thẻ con) để test và
+ * trình đọc màn hình lấy đúng câu kết quả.
+ */
 function ResultNote({ result }) {
   if (!result) return null;
-  if (result.phase === 'running') return <p className="small muted">Đang kiểm…</p>;
+  if (result.phase === 'running') return <p className="field-hint">Đang kiểm…</p>;
   return (
-    <div className={result.ok ? 'note lock' : 'note bad'} role="status" style={{ marginTop: 10 }}>
+    <p
+      role="status"
+      className={`rounded-sm border p-md font-body text-body-sm ${
+        result.ok
+          ? 'ok border-emerald-border bg-emerald-surface text-emerald-dark'
+          : 'bad border-crimson-border bg-crimson-surface text-crimson-dark'
+      }`}
+    >
       {result.message}
-    </div>
+    </p>
+  );
+}
+
+/** Một thẻ bước kiểm (bản mẫu sc_17: "01 · Kiểm tra chuỗi Hash"). */
+function IntegrityCard({ step, icon, title, description, children }) {
+  return (
+    <section className="panel-card flex flex-col gap-lg p-xl">
+      <header className="flex items-start gap-md">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-surface-subtle text-primary">
+          <Icon name={icon} className="text-headline-md" />
+        </span>
+        <div className="flex flex-col gap-xs">
+          <h2 className="section-title">
+            <span className="font-mono text-on-surface-secondary">{step}</span> · {title}
+          </h2>
+          <p className="field-hint">{description}</p>
+        </div>
+      </header>
+      {children}
+    </section>
   );
 }
 
@@ -208,51 +257,68 @@ export function AdminIntegrityPage() {
   };
 
   return (
-    <>
-      <div className="head">
-        <div>
-          <h1>Toàn vẹn nhật ký</h1>
-          <div className="muted">Chỉ có số dòng và hash, không có nội dung nhiệm vụ.</div>
-        </div>
-      </div>
+    <div className="flex flex-col gap-xl">
+      <PageHeader
+        eyebrow="Quản trị hệ thống"
+        title="Toàn vẹn nhật ký"
+        subtitle="Chỉ có số dòng và hash, không có nội dung nhiệm vụ."
+      />
 
-      <div className="card" style={{ marginBottom: 14 }}>
-        <h3>1. Kiểm chuỗi hash</h3>
-        <p className="small muted">
-          Mỗi dòng nhật ký móc vào hash của dòng trước. Sửa, xóa hay chèn một dòng là chuỗi đứt đúng chỗ đó.
-        </p>
-        <button type="button" className="btn" onClick={verifyChain}>
-          Kiểm cả chuỗi
-        </button>
-        <ResultNote result={chainResult} />
-      </div>
+      <div className="grid grid-cols-1 gap-xl xl:grid-cols-3">
+        <IntegrityCard
+          step="01"
+          icon="link"
+          title="Kiểm chuỗi hash"
+          description="Mỗi dòng nhật ký móc vào hash của dòng trước. Sửa, xóa hay chèn một dòng là chuỗi đứt đúng chỗ đó."
+        >
+          <button type="button" className="btn-primary btn-sm w-fit" onClick={verifyChain}>
+            Kiểm cả chuỗi
+          </button>
+          <ResultNote result={chainResult} />
+        </IntegrityCard>
 
-      <div className="card" style={{ marginBottom: 14 }}>
-        <h3>2. Xuất mốc neo</h3>
-        <p className="small muted">
-          Người có quyền root trên database có thể sửa một dòng rồi tính lại cả chuỗi cho liền. Mốc neo là bản
-          sao đầu chuỗi có chữ ký server, cất ngoài máy chủ, để phát hiện việc đó. Nên xuất định kỳ (hoặc đặt
-          lịch lệnh <span className="mono">npm run anchor:export -w server</span>).
-        </p>
-        <button type="button" className="btn" onClick={exportAnchor}>
-          Tải mốc neo
-        </button>
-        <ResultNote result={anchorExportResult} />
-      </div>
+        <IntegrityCard
+          step="02"
+          icon="download"
+          title="Xuất mốc neo"
+          description={
+            <>
+              Người có quyền root trên database có thể sửa một dòng rồi tính lại cả chuỗi cho liền. Mốc neo là
+              bản sao đầu chuỗi có chữ ký server, cất ngoài máy chủ, để phát hiện việc đó. Nên xuất định kỳ
+              (hoặc đặt lịch lệnh{' '}
+              <code className="font-mono text-mono-sm">npm run anchor:export -w server</code>
+              ).
+            </>
+          }
+        >
+          <button type="button" className="btn-primary btn-sm w-fit" onClick={exportAnchor}>
+            Tải mốc neo
+          </button>
+          <ResultNote result={anchorExportResult} />
+        </IntegrityCard>
 
-      <div className="card">
-        <h3>3. Nạp mốc neo cũ để so</h3>
-        <p className="small muted">
-          Khớp nghĩa là mọi dòng tới mốc đó chưa bị đổi kể từ lúc xuất. Không khớp là lịch sử đã bị viết lại.
-        </p>
-        <label className="btn ghost">
-          Chọn file mốc neo…
-          <input type="file" accept="application/json,.json" onChange={verifyAnchorFile} hidden />
-        </label>
-        <ResultNote result={anchorVerifyResult} />
+        <IntegrityCard
+          step="03"
+          icon="upload_file"
+          title="Nạp mốc neo cũ để so"
+          description="Khớp nghĩa là mọi dòng tới mốc đó chưa bị đổi kể từ lúc xuất. Không khớp là lịch sử đã bị viết lại."
+        >
+          {/* label bọc input ẩn: bấm nút là mở hộp chọn file. sr-only (không hidden) để vẫn Tab tới được. */}
+          <label className="btn-secondary btn-sm w-fit cursor-pointer focus-within:ring-2 focus-within:ring-primary">
+            <Icon name="folder_open" className="text-body-md" />
+            Chọn file mốc neo…
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={verifyAnchorFile}
+              className="sr-only"
+            />
+          </label>
+          <ResultNote result={anchorVerifyResult} />
+        </IntegrityCard>
       </div>
 
       <ChainAnchorCard />
-    </>
+    </div>
   );
 }
