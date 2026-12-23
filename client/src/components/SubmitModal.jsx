@@ -1,7 +1,8 @@
 // SC09 Hộp nộp kết quả (M07-R07, mục 5.3). Chỉ kiểm form và trả dữ liệu cho màn hình chi tiết; việc
 // mã hóa, upload, gọi API do màn hình chi tiết làm qua useTaskAction.
 import { useState } from 'react';
-import { Modal } from './Modal.jsx';
+import { Modal, ModalActions } from './Modal.jsx';
+import { Icon } from './Icon.jsx';
 import { FilePick } from './FilePick.jsx';
 import {
   validateSubmitForm,
@@ -28,68 +29,78 @@ export function SubmitModal({ leaderName, leaderKeyFingerprint, onClose, onConfi
   };
 
   return (
-    <Modal title="Nộp kết quả" onClose={onClose} wide>
-      <p className="muted small">Form nộp dùng chung toàn hệ thống (mục 5.3).</p>
-      <label className="f" htmlFor="submit-content">
-        Nội dung báo cáo <span className="req">*</span>
-      </label>
-      <textarea
-        id="submit-content"
-        value={content}
-        onChange={event => {
-          setContent(event.target.value);
-          setErrors(current => ({ ...current, content: '' }));
-        }}
-        style={{ minHeight: 170 }}
-        aria-invalid={Boolean(errors.content)}
-        aria-describedby="submit-content-error"
-        autoFocus
-      />
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="err" id="submit-content-error">
+    <Modal title="Nộp kết quả" onClose={onClose} wide icon="upload_file" iconTone="sky">
+      <p className="field-hint">Form nộp dùng chung toàn hệ thống (mục 5.3).</p>
+      <div className="flex flex-col gap-xs">
+        <div className="flex items-center justify-between gap-sm">
+          <label className="field-label" htmlFor="submit-content">
+            Nội dung báo cáo <span className="text-crimson">*</span>
+          </label>
+          <span className="font-label text-label-sm tabular-nums text-on-surface-secondary">
+            {countCharacters(content)}/{SUBMISSION_MAX}
+          </span>
+        </div>
+        <textarea
+          id="submit-content"
+          className="textarea-field min-h-[170px]"
+          value={content}
+          onChange={event => {
+            setContent(event.target.value);
+            setErrors(current => ({ ...current, content: '' }));
+          }}
+          aria-invalid={Boolean(errors.content)}
+          aria-describedby="submit-content-error"
+          autoFocus
+        />
+        <span className="field-error" id="submit-content-error">
           {errors.content}
         </span>
-        <span className="small muted">
-          {countCharacters(content)}/{SUBMISSION_MAX}
+      </div>
+
+      <div className="flex flex-col gap-xs">
+        <label className="field-label" htmlFor="submit-files">
+          File đính kèm
+        </label>
+        <FilePick id="submit-files" files={files} onChange={setFiles} errorMessage={errors.files} />
+      </div>
+
+      <div className="flex flex-col gap-xs">
+        <label className="field-label" htmlFor="submit-note">
+          Ghi chú
+        </label>
+        <input
+          id="submit-note"
+          className="input-field px-md"
+          value={note}
+          onChange={event => setNote(event.target.value)}
+          maxLength={SUBMISSION_NOTE_MAX + 50}
+          aria-invalid={Boolean(errors.note)}
+          aria-describedby="submit-note-error"
+        />
+        <span className="field-error" id="submit-note-error">
+          {errors.note}
         </span>
       </div>
 
-      <label className="f" htmlFor="submit-files">
-        File đính kèm
-      </label>
-      <FilePick id="submit-files" files={files} onChange={setFiles} errorMessage={errors.files} />
-
-      <label className="f" htmlFor="submit-note">
-        Ghi chú
-      </label>
-      <input
-        id="submit-note"
-        value={note}
-        onChange={event => setNote(event.target.value)}
-        maxLength={SUBMISSION_NOTE_MAX + 50}
-        aria-invalid={Boolean(errors.note)}
-        aria-describedby="submit-note-error"
-      />
-      <div className="err" id="submit-note-error">
-        {errors.note}
+      <div className="flex flex-col gap-sm rounded-md border border-amber-border bg-amber-surface p-md">
+        <p className="font-body text-body-sm text-amber-dark">
+          Bài nộp được mã hóa bằng khóa công khai của {leaderName}. Sau khi nộp, bạn sẽ không xem lại được nội
+          dung.
+        </p>
+        {/* Đối chiếu trực tiếp với Lãnh đạo: khớp thì chắc chắn server không tráo khóa (mục 9.6). */}
+        <div className="flex flex-wrap items-center gap-xs rounded border border-amber-border bg-surface px-sm py-xs font-mono text-mono-sm text-on-surface">
+          Dấu vân tay khóa của Lãnh đạo: <span>{leaderKeyFingerprint || 'đang tính…'}</span>
+        </div>
       </div>
-
-      <div className="note warn" style={{ marginTop: 14 }}>
-        Bài nộp được mã hóa bằng khóa công khai của {leaderName}. Sau khi nộp, bạn sẽ không xem lại được nội
-        dung.
-      </div>
-      {/* Đối chiếu trực tiếp với Lãnh đạo: khớp thì chắc chắn server không tráo khóa (mục 9.6). */}
-      <p className="small muted" style={{ marginTop: 8 }}>
-        Dấu vân tay khóa của Lãnh đạo: <span className="mono">{leaderKeyFingerprint || 'đang tính…'}</span>
-      </p>
-      <div className="acts">
-        <button type="button" className="btn ghost" onClick={onClose}>
+      <ModalActions>
+        <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
           Quay lại
         </button>
-        <button type="button" className="btn danger" onClick={confirm}>
+        <button type="button" className="btn-primary btn-sm" onClick={confirm}>
+          <Icon name="lock" className="text-body-md" />
           Nộp bài
         </button>
-      </div>
+      </ModalActions>
     </Modal>
   );
 }

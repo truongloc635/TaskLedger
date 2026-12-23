@@ -1,4 +1,5 @@
-// SC07 Form giao nhiệm vụ (M07-R07, US-04). Chỉ Lãnh đạo.
+// SC07 Form giao nhiệm vụ (M07-R07, US-04). Chỉ Lãnh đạo. Giao diện 2.0 theo bản mẫu sc_07: form bên
+// trái, thẻ "Bảo mật đầu-cuối" kèm nút Giao bên phải.
 //
 // Khi bấm "Giao nhiệm vụ":
 //   1. Trình duyệt sinh khóa nhiệm vụ, mã hóa tiêu đề, mô tả, từng file; bọc khóa cho Lãnh đạo và từng
@@ -12,7 +13,9 @@ import { useNavigate } from 'react-router-dom';
 import { api, apiErrorMessage } from '../api/client.js';
 import { useSession } from '../session.jsx';
 import { useTaskAction, TaskActionError } from '../tasks/useTaskAction.jsx';
-import { Stamp } from '../components/Badges.jsx';
+import { Stamp, Avatar } from '../components/Badges.jsx';
+import { Icon } from '../components/Icon.jsx';
+import { Notice } from '../components/Notice.jsx';
 import { FilePick } from '../components/FilePick.jsx';
 import { CLEARANCE_LABEL } from '../labels.js';
 import { buildCreateTaskBody, computeBodyFormHash, verifyFormHash } from '../tasks/taskCrypto.js';
@@ -87,56 +90,58 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
 
   const nameOf = staffId => staffList.find(staff => staff.id === staffId)?.displayName ?? staffId;
 
+  const memberCount = values.memberIds.length;
+
   return (
-    <form onSubmit={submit} noValidate style={{ maxWidth: 760 }} aria-label="Giao nhiệm vụ">
-      <div className="card">
-        <label className="f" htmlFor="assign-title">
-          Tiêu đề <span className="req">*</span>
-        </label>
-        <input
+    <form
+      onSubmit={submit}
+      noValidate
+      aria-label="Giao nhiệm vụ"
+      className="grid grid-cols-1 items-start gap-xl lg:grid-cols-12"
+    >
+      <section className="panel-card flex flex-col gap-lg p-xl lg:col-span-7">
+        <FormField
           id="assign-title"
-          value={values.title}
-          onChange={event => setField('title', event.target.value)}
-          maxLength={TITLE_MAX}
-          aria-invalid={Boolean(errors.title)}
-          aria-describedby="assign-title-error"
-        />
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <span className="err" id="assign-title-error">
-            {errors.title}
-          </span>
-          <span className="small muted">
-            {countCharacters(values.title)}/{TITLE_MAX}
-          </span>
-        </div>
+          label="Tiêu đề"
+          error={errors.title}
+          counter={`${countCharacters(values.title)}/${TITLE_MAX}`}
+        >
+          <input
+            id="assign-title"
+            className="input-field px-md"
+            value={values.title}
+            onChange={event => setField('title', event.target.value)}
+            maxLength={TITLE_MAX}
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby="assign-title-error"
+          />
+        </FormField>
 
-        <label className="f" htmlFor="assign-description">
-          Mô tả <span className="req">*</span>
-        </label>
-        <textarea
+        <FormField
           id="assign-description"
-          value={values.description}
-          onChange={event => setField('description', event.target.value)}
-          style={{ minHeight: 150 }}
-          aria-invalid={Boolean(errors.description)}
-          aria-describedby="assign-description-error"
-        />
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <span className="err" id="assign-description-error">
-            {errors.description}
-          </span>
-          <span className="small muted">
-            {countCharacters(values.description)}/{DESCRIPTION_MAX}
-          </span>
-        </div>
+          label="Mô tả"
+          error={errors.description}
+          counter={`${countCharacters(values.description)}/${DESCRIPTION_MAX}`}
+        >
+          <textarea
+            id="assign-description"
+            className="textarea-field min-h-[150px]"
+            value={values.description}
+            onChange={event => setField('description', event.target.value)}
+            aria-invalid={Boolean(errors.description)}
+            aria-describedby="assign-description-error"
+          />
+        </FormField>
 
-        <div className="two">
-          <div>
-            <label className="f" htmlFor="assign-classification">
-              Cấp mật <span className="req">*</span>
-            </label>
+        <div className="grid grid-cols-1 gap-lg md:grid-cols-2">
+          <FormField
+            id="assign-classification"
+            label="Cấp mật"
+            hint={`Tối đa bằng cấp của bạn: ${CLEARANCE_LABEL[leader.clearance]}.`}
+          >
             <select
               id="assign-classification"
+              className="select-field"
               value={values.classification}
               onChange={event => changeClassification(Number(event.target.value))}
             >
@@ -148,127 +153,176 @@ export function AssignTaskForm({ leader, allStaff, isStaffLoading, onSubmit, onC
                   </option>
                 ))}
             </select>
-            <div className="small muted" style={{ marginTop: 4 }}>
-              Tối đa bằng cấp của bạn: {CLEARANCE_LABEL[leader.clearance]}.
-            </div>
-          </div>
-          <div>
-            <label className="f" htmlFor="assign-deadline">
-              Hạn chót <span className="req">*</span>
-            </label>
+          </FormField>
+          <FormField id="assign-deadline" label="Hạn chót" error={errors.deadline}>
             <input
               id="assign-deadline"
+              className="input-field px-md"
               type="datetime-local"
               value={values.deadlineLocal}
               onChange={event => setField('deadlineLocal', event.target.value)}
               aria-invalid={Boolean(errors.deadline)}
               aria-describedby="assign-deadline-error"
             />
-            <div className="err" id="assign-deadline-error">
-              {errors.deadline}
-            </div>
-          </div>
+          </FormField>
         </div>
 
-        <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend className="f">
-            Thành viên <span className="req">*</span>{' '}
-            <span className="muted small">
-              ({values.memberIds.length}/{MEMBERS_MAX})
+        <fieldset className="flex flex-col gap-xs">
+          <legend className="field-label mb-xs">
+            Thành viên <span className="text-crimson">*</span>{' '}
+            <span className="font-label text-label-md text-on-surface-secondary">
+              ({memberCount}/{MEMBERS_MAX})
             </span>
           </legend>
-          <p className="small muted" style={{ margin: '0 0 6px' }}>
+          <p className="field-hint">
             Chỉ hiện Nhân viên đang hoạt động, đã tạo khóa mã hóa và có cấp mật từ{' '}
             {CLEARANCE_LABEL[values.classification]} trở lên.
           </p>
-          <div className="tablebox">
-            <table>
-              <tbody>
-                {staffList.map(staff => (
-                  <tr key={staff.id}>
-                    <td style={{ width: 40 }}>
-                      <input
-                        type="checkbox"
-                        id={`assign-member-${staff.id}`}
-                        checked={values.memberIds.includes(staff.id)}
-                        onChange={() => toggleMember(staff.id)}
-                        disabled={
-                          !values.memberIds.includes(staff.id) && values.memberIds.length >= MEMBERS_MAX
-                        }
-                      />
-                    </td>
-                    <td>
-                      <label htmlFor={`assign-member-${staff.id}`}>{staff.displayName}</label>
-                    </td>
-                    <td>
-                      <Stamp level={staff.clearance} />
-                    </td>
-                  </tr>
-                ))}
-                {staffList.length === 0 && (
-                  <tr>
-                    <td className="muted" style={{ padding: 16 }}>
-                      {isStaffLoading ? 'Đang tải danh sách…' : 'Không có Nhân viên nào đủ điều kiện.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className="err" role={errors.members ? 'alert' : undefined}>
+          <ul className="max-h-72 divide-y divide-outline overflow-y-auto rounded-sm border border-outline">
+            {staffList.map(staff => {
+              const isChecked = values.memberIds.includes(staff.id);
+              return (
+                <li
+                  key={staff.id}
+                  className={`flex items-center gap-md p-md ${isChecked ? 'bg-emerald-surface' : 'hover:bg-surface-canvas'}`}
+                >
+                  <input
+                    type="checkbox"
+                    id={`assign-member-${staff.id}`}
+                    className="rounded border-outline-strong text-emerald-dark focus:ring-emerald-dark"
+                    checked={isChecked}
+                    onChange={() => toggleMember(staff.id)}
+                    disabled={!isChecked && memberCount >= MEMBERS_MAX}
+                  />
+                  <Avatar name={staff.displayName} />
+                  {/* Nhãn chỉ chứa đúng tên: trình đọc màn hình đọc "An Mật, hộp chọn", không lẫn chữ cấp mật. */}
+                  <label
+                    htmlFor={`assign-member-${staff.id}`}
+                    className="flex-1 cursor-pointer font-body text-body-sm text-on-surface"
+                  >
+                    {staff.displayName}
+                  </label>
+                  <Stamp level={staff.clearance} />
+                </li>
+              );
+            })}
+            {staffList.length === 0 && (
+              <li className="p-lg text-center font-body text-body-sm text-on-surface-secondary">
+                {isStaffLoading ? 'Đang tải danh sách…' : 'Không có Nhân viên nào đủ điều kiện.'}
+              </li>
+            )}
+          </ul>
+          <p className="field-error" role={errors.members ? 'alert' : undefined}>
             {errors.members}
-          </div>
+          </p>
         </fieldset>
 
-        <label className="f" htmlFor="assign-submitter">
-          Người nộp <span className="req">*</span>
-        </label>
-        <select
+        <FormField
           id="assign-submitter"
-          value={values.submitterId}
-          onChange={event => setField('submitterId', event.target.value)}
-          aria-invalid={Boolean(errors.submitter)}
-          aria-describedby="assign-submitter-error"
+          label="Người nộp"
+          hint="Chỉ người này được nhận nhiệm vụ và nộp kết quả."
+          error={errors.submitter}
         >
-          <option value="">Chọn trong số thành viên…</option>
-          {values.memberIds.map(memberId => (
-            <option key={memberId} value={memberId}>
-              {nameOf(memberId)}
-            </option>
-          ))}
-        </select>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          Chỉ người này được nhận nhiệm vụ và nộp kết quả.
-        </div>
-        <div className="err" id="assign-submitter-error">
-          {errors.submitter}
-        </div>
+          <select
+            id="assign-submitter"
+            className="select-field"
+            value={values.submitterId}
+            onChange={event => setField('submitterId', event.target.value)}
+            aria-invalid={Boolean(errors.submitter)}
+            aria-describedby="assign-submitter-error"
+          >
+            <option value="">Chọn trong số thành viên…</option>
+            {values.memberIds.map(memberId => (
+              <option key={memberId} value={memberId}>
+                {nameOf(memberId)}
+              </option>
+            ))}
+          </select>
+        </FormField>
 
-        <label className="f" htmlFor="assign-files">
-          File đính kèm
-        </label>
-        <FilePick
-          id="assign-files"
-          files={values.files}
-          onChange={files => setField('files', files)}
-          errorMessage={errors.files}
-        />
+        <div className="flex flex-col gap-xs">
+          <label className="field-label" htmlFor="assign-files">
+            File đính kèm
+          </label>
+          <FilePick
+            id="assign-files"
+            files={values.files}
+            onChange={files => setField('files', files)}
+            errorMessage={errors.files}
+          />
+        </div>
+      </section>
 
-        <div className="note lock" style={{ marginTop: 16 }}>
-          Khi bấm Giao: trình duyệt sinh khóa nhiệm vụ AES-256, mã hóa tiêu đề, mô tả và file, bọc khóa cho{' '}
-          {values.memberIds.length + 1} người (bạn và {values.memberIds.length} thành viên), rồi hỏi bạn ký
-          createTask bằng ví của mình.
+      <aside className="panel-card overflow-hidden lg:sticky lg:top-20 lg:col-span-5">
+        <header className="flex items-center gap-sm border-b border-emerald-border bg-emerald-surface px-xl py-lg">
+          <Icon name="lock" filled className="text-headline-md text-emerald-dark" />
+          <h2 className="font-headline text-headline-md text-emerald-dark">Bảo mật đầu-cuối (E2EE)</h2>
+        </header>
+        <div className="flex flex-col gap-lg p-xl">
+          <p className="font-body text-body-sm text-on-surface-secondary">Khi bấm Giao, trình duyệt sẽ:</p>
+          <ul className="flex flex-col gap-md font-body text-body-sm text-on-surface">
+            <li className="flex items-start gap-sm">
+              <Icon name="check_circle" className="shrink-0 text-headline-md text-emerald-dark" />
+              <span>
+                Sinh khóa nhiệm vụ <strong>AES-256</strong>, mã hóa tiêu đề, mô tả và file
+              </span>
+            </li>
+            <li className="flex items-start gap-sm">
+              <Icon name="check_circle" className="shrink-0 text-headline-md text-emerald-dark" />
+              <span>
+                Bọc khóa cho <strong>{memberCount + 1} người</strong> (bạn và {memberCount} thành viên)
+              </span>
+            </li>
+            <li className="flex items-start gap-sm">
+              <Icon name="check_circle" className="shrink-0 text-headline-md text-emerald-dark" />
+              <span>
+                Tính <code className="rounded bg-surface-subtle px-xs font-mono text-mono-sm">formHash</code>{' '}
+                và ký <strong>ECDSA</strong> bằng khóa ký trên thiết bị này
+              </span>
+            </li>
+            <li className="flex items-start gap-sm">
+              <Icon name="check_circle" className="shrink-0 text-headline-md text-emerald-dark" />
+              <span>
+                Server ghi vào nhật ký chỉ-thêm{' '}
+                <code className="rounded bg-surface-subtle px-xs font-mono text-mono-sm">task_events</code>
+              </span>
+            </li>
+          </ul>
+          <div className="flex flex-col gap-sm border-t border-outline pt-md">
+            <button className="btn-primary w-full" disabled={isBusy}>
+              Giao nhiệm vụ
+            </button>
+            <button type="button" className="btn-secondary w-full" onClick={onCancel}>
+              Hủy bỏ
+            </button>
+          </div>
         </div>
-        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
-          <button type="button" className="btn ghost" onClick={onCancel}>
-            Hủy bỏ
-          </button>
-          <button className="btn danger" disabled={isBusy}>
-            Giao nhiệm vụ
-          </button>
-        </div>
-      </div>
+      </aside>
     </form>
+  );
+}
+
+/**
+ * Nhãn + ô nhập + dòng lỗi/gợi ý/đếm ký tự. Dòng lỗi có id "{id}-error" để ô nhập trỏ tới bằng
+ * aria-describedby: trình đọc màn hình đọc luôn câu lỗi khi người dùng vào ô đó.
+ */
+function FormField({ id, label, hint, error, counter, children }) {
+  return (
+    <div className="flex flex-col gap-xs">
+      <div className="flex items-center justify-between gap-sm">
+        <label className="field-label" htmlFor={id}>
+          {label} <span className="text-crimson">*</span>
+        </label>
+        {counter && (
+          <span className="font-label text-label-sm tabular-nums text-on-surface-secondary">{counter}</span>
+        )}
+      </div>
+      {children}
+      {hint && <p className="field-hint">{hint}</p>}
+      <p className="field-error" id={`${id}-error`}>
+        {error}
+      </p>
+    </div>
   );
 }
 
@@ -328,18 +382,15 @@ export function AssignTaskPage() {
   };
 
   return (
-    <>
-      <div className="head">
-        <div>
-          <h1>Giao nhiệm vụ</h1>
-          <div className="muted">Form dùng chung toàn hệ thống (mục 5.2).</div>
-        </div>
-      </div>
-      {loadError && (
-        <div className="note bad" role="alert" style={{ marginBottom: 12 }}>
-          {loadError}
-        </div>
-      )}
+    <div className="flex flex-col gap-xl">
+      <section className="flex flex-col gap-xs">
+        <p className="font-label text-label-md uppercase tracking-wider text-emerald-dark">
+          Quản lý nhiệm vụ
+        </p>
+        <h1 className="page-title">Giao nhiệm vụ mới</h1>
+        <p className="page-subtitle">Form dùng chung toàn hệ thống (mục 5.2).</p>
+      </section>
+      {loadError && <Notice tone="bad">{loadError}</Notice>}
       <AssignTaskForm
         leader={user}
         allStaff={staffList}
@@ -348,6 +399,6 @@ export function AssignTaskPage() {
         onCancel={() => navigate('/nhiem-vu')}
         isBusy={isActionRunning}
       />
-    </>
+    </div>
   );
 }

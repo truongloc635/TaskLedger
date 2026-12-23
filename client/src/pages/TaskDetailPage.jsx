@@ -36,8 +36,10 @@ import {
   downloadAndDecryptFile,
   saveBlobAsFile,
 } from '../tasks/taskCrypto.js';
-import { Stamp, Pill } from '../components/Badges.jsx';
-import { Modal } from '../components/Modal.jsx';
+import { Stamp, Pill, Flag } from '../components/Badges.jsx';
+import { Modal, ModalActions } from '../components/Modal.jsx';
+import { Icon } from '../components/Icon.jsx';
+import { Notice } from '../components/Notice.jsx';
 import { ReasonModal } from '../components/ReasonModal.jsx';
 import { SubmitModal } from '../components/SubmitModal.jsx';
 import { TaskChat } from '../components/TaskChat.jsx';
@@ -53,14 +55,20 @@ import {
   isClosedStatus,
   isOverdue,
   shorten,
+  STATUS_LABEL,
 } from '../labels.js';
 
 /** Kết quả kiểm toàn vẹn của một mục: đang chạy, khớp, hay không khớp. */
 function IntegrityResult({ result }) {
   if (!result) return null;
-  if (result === 'running') return <span className="small muted">Đang đọc nhật ký…</span>;
+  if (result === 'running')
+    return <span className="font-body text-body-sm text-on-surface-secondary">Đang đọc nhật ký…</span>;
   return (
-    <span className={result.ok ? 'ok-t small' : 'bad-t small'} role="status">
+    <span
+      className={`inline-flex items-center gap-xs font-body text-body-sm ${result.ok ? 'text-emerald-dark' : 'text-crimson-dark'}`}
+      role="status"
+    >
+      <Icon name={result.ok ? 'verified' : 'gpp_bad'} className="text-body-md" />
       {result.message}
     </span>
   );
@@ -123,35 +131,44 @@ function SubmissionsTab({ task, onIntegrityCheck, integrityResults }) {
     }
   };
 
-  if (errorMessage) return <div className="note bad">{errorMessage}</div>;
-  if (!submissions) return <p className="muted">Đang tải bài nộp…</p>;
+  if (errorMessage) return <Notice tone="bad">{errorMessage}</Notice>;
+  if (!submissions) return <p className="field-hint">Đang tải bài nộp…</p>;
   return (
     <>
-      {submissions.length === 0 && <p className="muted">Chưa có bài nộp.</p>}
+      {submissions.length === 0 && <p className="field-hint">Chưa có bài nộp.</p>}
       {submissions.map((submission, index) => (
-        <div className="ver" key={submission.id}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <b>
+        <article
+          key={submission.id}
+          className={`flex flex-col gap-sm rounded-md border p-lg ${
+            index === 0 ? 'border-emerald-border bg-emerald-surface/30' : 'border-outline bg-surface'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-sm">
+            <span className="font-title text-title-sm text-on-surface">
               Phiên bản v{submission.version}
               {index === 0 ? ' (mới nhất)' : ''}
-            </b>
-            <span className="small muted">{formatDateTime(submission.createdAt)}</span>
+            </span>
+            <span className="font-label text-label-md tabular-nums text-on-surface-secondary">
+              {formatDateTime(submission.createdAt)}
+            </span>
           </div>
           {submission.content ? (
             <>
               {/* Văn bản thuần: React tự thoát ký tự HTML, không bao giờ chèn HTML (R09). */}
-              <p style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{submission.content.content}</p>
-              {submission.content.note && <p className="small muted">Ghi chú: {submission.content.note}</p>}
+              <p className="whitespace-pre-wrap font-body text-body-md text-on-surface">
+                {submission.content.content}
+              </p>
+              {submission.content.note && <p className="field-hint">Ghi chú: {submission.content.note}</p>}
               {submission.content.files?.length > 0 && (
-                <div className="row small">
-                  File:
+                <div className="flex flex-wrap items-center gap-sm">
                   {submission.content.files.map(fileInfo => (
                     <button
                       key={fileInfo.attachmentId}
                       type="button"
-                      className="btn ghost sm"
+                      className="btn-secondary btn-sm"
                       onClick={() => downloadFile(fileInfo)}
                     >
+                      <Icon name="download" className="text-body-md" />
                       {fileInfo.name}
                     </button>
                   ))}
@@ -159,15 +176,15 @@ function SubmissionsTab({ task, onIntegrityCheck, integrityResults }) {
               )}
             </>
           ) : (
-            <p className="bad-t">Không giải mã được bài nộp này.</p>
+            <p className="font-body text-body-sm text-crimson-dark">Không giải mã được bài nộp này.</p>
           )}
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span className="small">
-              Hash <span className="mono muted">{shorten(submission.submissionHash, 10, 8)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-sm border-t border-outline pt-sm">
+            <span className="font-label text-label-md text-on-surface-secondary">
+              Hash <span className="font-mono text-mono-sm">{shorten(submission.submissionHash, 10, 8)}</span>
             </span>
             <button
               type="button"
-              className="btn ghost sm"
+              className="font-label text-label-md text-emerald-dark underline-offset-2 hover:underline"
               onClick={() =>
                 onIntegrityCheck(`submission-${submission.id}`, history =>
                   verifySubmission(submission, task.id, history),
@@ -178,22 +195,22 @@ function SubmissionsTab({ task, onIntegrityCheck, integrityResults }) {
             </button>
           </div>
           <IntegrityResult result={integrityResults[`submission-${submission.id}`]} />
-        </div>
+        </article>
       ))}
-      <div className="note lock">
+      <Notice tone="lock">
         Bài nộp được mã hóa bằng khóa công khai của bạn (ECIES) nên chỉ bạn giải mã được.
-      </div>
+      </Notice>
     </>
   );
 }
 
 /** Tab nhật ký: mọi hành động trên nhiệm vụ, đọc từ bảng task_events (chỉ ghi thêm, không sửa được). */
 function HistoryTab({ history }) {
-  if (!history) return <p className="muted">Đang tải nhật ký…</p>;
-  if (history.error) return <div className="note bad">{history.error}</div>;
+  if (!history) return <p className="field-hint">Đang tải nhật ký…</p>;
+  if (history.error) return <Notice tone="bad">{history.error}</Notice>;
   return (
     <>
-      <p className="small muted">
+      <p className="field-hint">
         Mỗi lần giao, nhận, nộp, làm lại, hoàn thành, hủy, server ghi một dòng kèm hash của dữ liệu. Nút “Xác
         minh toàn vẹn” tự tính lại hash trên trình duyệt rồi so với dòng tương ứng.
       </p>
@@ -205,24 +222,74 @@ function HistoryTab({ history }) {
           {
             key: 'action',
             label: 'Hành động',
-            render: historyItem => <b>{ACTION_LABEL[historyItem.action]}</b>,
+            render: historyItem => (
+              <span className="font-title text-title-sm">{ACTION_LABEL[historyItem.action]}</span>
+            ),
           },
           {
             key: 'actor',
             label: 'Người thực hiện',
             render: historyItem => historyItem.actorName ?? 'Tài khoản đã bị xóa',
           },
-          { key: 'at', label: 'Thời gian', render: historyItem => formatDateTime(historyItem.at) },
+          {
+            key: 'at',
+            label: 'Thời gian',
+            className: 'whitespace-nowrap tabular-nums',
+            render: historyItem => formatDateTime(historyItem.at),
+          },
           {
             key: 'dataHash',
             label: 'dataHash',
-            className: 'mono',
+            className: 'font-mono text-mono-sm text-on-surface-secondary',
             render: historyItem =>
               historyItem.dataHash === ZERO_HASH_TEXT ? '0x0' : shorten(historyItem.dataHash),
           },
         ]}
       />
     </>
+  );
+}
+
+/**
+ * Vòng đời nhiệm vụ trên đầu trang (bản mẫu sc_08): Đã giao → Đang thực hiện → Đã nộp → Hoàn thành.
+ * Bước đã qua có dấu tích, bước hiện tại tô navy. Nhiệm vụ bị hủy thì chỉ hiện nhãn "Đã hủy".
+ */
+const LIFECYCLE = ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED', 'COMPLETED'];
+
+function LifecycleSteps({ status }) {
+  if (status === 'CANCELLED') return <Pill status={status} />;
+  const currentIndex = LIFECYCLE.indexOf(status);
+  return (
+    <ol
+      className="flex flex-wrap items-center gap-sm font-label text-label-md"
+      aria-label="Vòng đời nhiệm vụ"
+    >
+      {LIFECYCLE.map((stepStatus, index) => {
+        const isDone = index < currentIndex || status === 'COMPLETED';
+        const isCurrent = index === currentIndex && status !== 'COMPLETED';
+        return (
+          <li
+            key={stepStatus}
+            className="flex items-center gap-sm"
+            aria-current={isCurrent ? 'step' : undefined}
+          >
+            {index > 0 && <span className="h-px w-6 bg-outline-strong" aria-hidden="true" />}
+            <span
+              className={`inline-flex items-center gap-xs ${
+                isCurrent ? 'text-primary' : isDone ? 'text-emerald-dark' : 'text-on-surface-muted'
+              }`}
+            >
+              <Icon
+                name={isDone ? 'check_circle' : isCurrent ? 'radio_button_checked' : 'radio_button_unchecked'}
+                filled={isDone}
+                className="text-body-md"
+              />
+              {STATUS_LABEL[stepStatus]}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -276,38 +343,41 @@ export function TaskDetailPage() {
 
   if (loadError) {
     return (
-      <>
-        <Link to="/nhiem-vu" className="btn ghost sm">
-          ← Danh sách
+      <div className="flex flex-col gap-lg">
+        <Link to="/nhiem-vu" className="btn-secondary btn-sm w-fit">
+          <Icon name="arrow_back" className="text-body-md" />
+          Danh sách
         </Link>
-        <div className="note bad" role="alert" style={{ marginTop: 14 }}>
-          {loadError}
-        </div>
-      </>
+        <Notice tone="bad">{loadError}</Notice>
+      </div>
     );
   }
-  if (!detail) return <p className="muted">Đang tải và giải mã…</p>;
+  if (!detail) return <p className="field-hint">Đang tải và giải mã…</p>;
 
   const isClosed = isClosedStatus(task.status);
   const backLink = (
-    <Link to={isClosed && user.role === 'LEADER' ? '/kho-luu-tru' : '/nhiem-vu'} className="btn ghost sm">
-      ← {isClosed && user.role === 'LEADER' ? 'Kho lưu trữ' : 'Danh sách'}
+    <Link
+      to={isClosed && user.role === 'LEADER' ? '/kho-luu-tru' : '/nhiem-vu'}
+      className="inline-flex items-center gap-xs font-label text-label-md text-on-surface-secondary hover:text-on-surface"
+    >
+      <Icon name="arrow_back" className="text-body-md" />
+      {isClosed && user.role === 'LEADER' ? 'Kho lưu trữ' : 'Danh sách'}
     </Link>
   );
 
   // BR-07: Nhân viên chỉ còn thấy bản tóm tắt khi nhiệm vụ đã kết thúc.
   if (detail.isSummaryOnly) {
     return (
-      <>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-lg">
         {backLink}
-        <div className="card" style={{ marginTop: 14 }}>
-          <h1 style={{ fontSize: 24 }}>{detail.title}</h1>
-          <p style={{ marginTop: 8 }}>
-            <Pill status={task.status} /> · kết thúc {formatDateTime(task.closedAt)}
-          </p>
-          <p className="muted">Nội dung đã chuyển vào kho của Lãnh đạo.</p>
-        </div>
-      </>
+        <section className="panel-card flex flex-col gap-md p-xl">
+          <h1 className="page-title">{detail.title}</h1>
+          <div className="flex flex-wrap items-center gap-sm font-body text-body-sm text-on-surface-secondary">
+            <Pill status={task.status} /> kết thúc {formatDateTime(task.closedAt)}
+          </div>
+          <Notice tone="info">Nội dung đã chuyển vào kho của Lãnh đạo.</Notice>
+        </section>
+      </div>
     );
   }
 
@@ -459,19 +529,23 @@ export function TaskDetailPage() {
   // Nhờ vậy giao diện không bao giờ hiện nút mà server chắc chắn từ chối. Ẩn nút chỉ để gọn: server
   // vẫn kiểm lại mọi lời gọi.
   const actionButtonConfig = {
-    accept: { label: 'Nhận nhiệm vụ', className: 'btn', onClick: runAccept },
-    submit: { label: 'Nộp kết quả', className: 'btn danger', onClick: () => setOpenModal('submit') },
+    accept: { label: 'Nhận nhiệm vụ', className: 'btn-primary', onClick: runAccept },
+    submit: { label: 'Nộp kết quả', className: 'btn-primary', onClick: () => setOpenModal('submit') },
     feedback: {
       label: 'Báo không thực hiện được',
-      className: 'btn ghost',
+      className: 'btn-secondary',
       onClick: () => setOpenModal('feedback'),
     },
-    rework: { label: 'Yêu cầu làm lại', className: 'btn ghost', onClick: () => setOpenModal('rework') },
-    complete: { label: 'Ghi nhận hoàn thành', className: 'btn ok', onClick: () => setOpenModal('complete') },
+    rework: { label: 'Yêu cầu làm lại', className: 'btn-secondary', onClick: () => setOpenModal('rework') },
+    complete: {
+      label: 'Ghi nhận hoàn thành',
+      className: 'btn-success',
+      onClick: () => setOpenModal('complete'),
+    },
     cancel: {
       label: 'Hủy nhiệm vụ',
-      className: 'btn ghost',
-      style: { color: 'var(--brick-ink)' },
+      // Viền đỏ nhạt, không tô đỏ cả nút: hủy là việc hiếm, không nên nổi bật bằng nút chính.
+      className: 'btn-secondary border-crimson-border text-crimson-dark hover:bg-crimson-surface',
       onClick: () => setOpenModal('cancel'),
     },
   };
@@ -485,8 +559,7 @@ export function TaskDetailPage() {
     return (
       <button
         key={action}
-        className={config.className}
-        style={config.style}
+        className={`${config.className} btn-sm`}
         disabled={isActionRunning}
         onClick={config.onClick}
       >
@@ -497,7 +570,7 @@ export function TaskDetailPage() {
   // Đang chờ duyệt thì thêm lối tắt sang tab bài nộp (không phải hành động đổi trạng thái).
   if (allowedActions.includes('complete')) {
     actionButtons.unshift(
-      <button key="view" className="btn ghost" onClick={() => setActiveTab('submissions')}>
+      <button key="view" className="btn-secondary btn-sm" onClick={() => setActiveTab('submissions')}>
         Xem bài nộp
       </button>,
     );
@@ -511,47 +584,72 @@ export function TaskDetailPage() {
   ];
 
   return (
-    <>
-      {backLink}
-      <div className="head" style={{ marginTop: 14 }}>
-        <div>
-          <div className="row" style={{ marginBottom: 6 }}>
-            <Stamp level={task.classification} />
-            <Pill status={task.status} />
-            {isOverdue(task) && <span className="flag">Quá hạn</span>}
-          </div>
-          <h1>{detail.title}</h1>
-          <div className="muted small" style={{ marginTop: 4 }}>
-            Giao bởi {leaderName} · {formatDateTime(task.createdAt)} · hạn chót{' '}
-            {formatDeadline(task.deadline)}
-            {task.reworkCount > 0 ? ` · đã yêu cầu làm lại ${task.reworkCount} lần` : ''}
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-lg">
+      <section className="panel-card flex flex-col gap-lg p-xl">
+        <div className="flex flex-wrap items-center gap-sm">
+          {backLink}
+          <span className="text-on-surface-muted" aria-hidden="true">
+            /
+          </span>
+          <Stamp level={task.classification} />
+          <Pill status={task.status} />
+          {isOverdue(task) && <Flag icon="warning">Quá hạn</Flag>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-md">
+          <h1 className="page-title">{detail.title}</h1>
+          <div className="flex flex-wrap items-center gap-sm">{actionButtons}</div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-md border-t border-outline pt-md">
+          <LifecycleSteps status={task.status} />
+          <div className="flex flex-wrap items-center gap-md font-label text-label-md tabular-nums text-on-surface-secondary">
+            <span className="inline-flex items-center gap-xs">
+              <Icon name="person" className="text-body-md" />
+              Giao bởi {leaderName}
+            </span>
+            <span className="inline-flex items-center gap-xs">
+              <Icon name="event" className="text-body-md" />
+              {formatDateTime(task.createdAt)}
+            </span>
+            <span className="inline-flex items-center gap-xs">
+              <Icon name="schedule" className="text-body-md" />
+              Hạn chót {formatDeadline(task.deadline)}
+            </span>
+            {task.reworkCount > 0 && <span>Đã yêu cầu làm lại {task.reworkCount} lần</span>}
           </div>
         </div>
-        <div className="row">{actionButtons}</div>
-      </div>
+      </section>
 
       {!hasSigningKey && !isClosed && (
-        <div className="note warn" style={{ marginBottom: 12 }}>
+        <Notice tone="warn">
           Tài khoản của bạn tạo khóa trước khi có chữ ký hành động nên chưa thao tác được (vẫn đọc và chat
           được). Hãy báo Quản trị viên cấp lại khóa; nhiệm vụ đã nhận trước đó sẽ không đọc được nữa.
-        </div>
+        </Notice>
       )}
       {isSubmitter && task.status === 'SUBMITTED' && (
-        <div className="note lock" style={{ marginBottom: 12 }}>
+        <Notice tone="lock">
           Bạn đã nộp bài. Nội dung được mã hóa bằng khóa công khai của Lãnh đạo nên chỉ Lãnh đạo đọc được, kể
           cả bạn cũng không xem lại được.
-        </div>
+        </Notice>
       )}
 
-      <div className="detail">
-        <div className="card">
-          <div className="tabs" role="tablist" aria-label="Nội dung nhiệm vụ">
+      <div className="grid grid-cols-1 items-start gap-lg lg:grid-cols-12">
+        <section className="panel-card flex flex-col overflow-hidden lg:col-span-7">
+          <div
+            className="flex flex-wrap items-center gap-xs border-b border-outline px-lg py-md"
+            role="tablist"
+            aria-label="Nội dung nhiệm vụ"
+          >
             {tabs.map(([tabKey, tabLabel]) => (
               <button
                 key={tabKey}
                 role="tab"
                 aria-selected={activeTab === tabKey}
                 onClick={() => setActiveTab(tabKey)}
+                className={`rounded-full px-md py-xs font-label text-label-md transition-colors ${
+                  activeTab === tabKey
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-surface-subtle text-on-surface-secondary hover:text-on-surface'
+                }`}
               >
                 {tabLabel}
               </button>
@@ -559,38 +657,49 @@ export function TaskDetailPage() {
           </div>
 
           {activeTab === 'content' && (
-            <div role="tabpanel">
-              <div className="note lock" style={{ marginBottom: 12 }}>
-                Đã giải mã trên trình duyệt bằng khóa nhiệm vụ. Server chỉ lưu bản mã.
+            <div role="tabpanel" className="flex flex-col gap-lg p-xl">
+              <div className="flex flex-wrap items-center justify-between gap-sm rounded-sm border border-emerald-border bg-emerald-surface px-md py-sm">
+                <span className="inline-flex items-center gap-sm font-body text-body-sm text-emerald-dark">
+                  <Icon name="lock_open" className="text-headline-md" />
+                  Đã giải mã trên trình duyệt bằng khóa nhiệm vụ. Server chỉ lưu bản mã.
+                </span>
               </div>
-              <p style={{ whiteSpace: 'pre-wrap' }}>{detail.description}</p>
+              <p className="whitespace-pre-wrap font-body text-body-md text-on-surface">
+                {detail.description}
+              </p>
 
               {detail.attachments.length > 0 && (
-                <>
-                  <h3 style={{ marginTop: 16 }}>File đính kèm</h3>
-                  <div className="row">
+                <div className="flex flex-col gap-sm">
+                  <h3 className="font-title text-title-sm text-on-surface">File đính kèm</h3>
+                  <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
                     {detail.attachments.map(attachment => (
                       <button
                         key={attachment.id}
                         type="button"
-                        className="btn ghost sm"
+                        className="flex items-center justify-between gap-sm rounded-sm border border-outline bg-surface-canvas p-md text-left transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-60"
                         disabled={!attachment.meta}
                         onClick={() => downloadFormFile(attachment)}
                       >
-                        {attachment.meta?.name ?? 'File không giải mã được'}
+                        <span className="flex min-w-0 items-center gap-sm">
+                          <Icon name="description" className="text-headline-md text-primary" />
+                          <span className="truncate font-body text-body-sm text-on-surface">
+                            {attachment.meta?.name ?? 'File không giải mã được'}
+                          </span>
+                        </span>
+                        <Icon name="download" className="shrink-0 text-headline-md text-primary" />
                       </button>
                     ))}
                   </div>
-                </>
+                </div>
               )}
 
-              <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
-                <span className="small">
-                  formHash <span className="mono muted">{shorten(task.formHash, 10, 8)}</span>
+              <div className="flex flex-wrap items-center justify-between gap-sm border-t border-outline pt-md">
+                <span className="font-label text-label-md text-on-surface-secondary">
+                  formHash <span className="font-mono text-mono-sm">{shorten(task.formHash, 10, 8)}</span>
                 </span>
                 <button
                   type="button"
-                  className="btn ghost sm"
+                  className="font-label text-label-md text-emerald-dark underline-offset-2 hover:underline"
                   onClick={() =>
                     runIntegrityCheck('form', historyItems => verifyTaskForm(task, historyItems))
                   }
@@ -601,35 +710,44 @@ export function TaskDetailPage() {
               <IntegrityResult result={integrityResults.form} />
 
               {detail.feedbacks.length > 0 && (
-                <>
-                  <h3 style={{ marginTop: 18 }}>Phản hồi “không thực hiện được”</h3>
+                <div className="flex flex-col gap-sm">
+                  <h3 className="font-title text-title-sm text-on-surface">
+                    Phản hồi “không thực hiện được”
+                  </h3>
                   {detail.feedbacks.map(feedback => (
-                    <div className="ver" key={feedback.id}>
-                      <div className="small muted">{formatDateTime(feedback.createdAt)}</div>
-                      <p style={{ whiteSpace: 'pre-wrap', margin: '6px 0' }}>
-                        {feedback.reason ?? <span className="bad-t">Không giải mã được.</span>}
+                    <article
+                      key={feedback.id}
+                      className="flex flex-col gap-xs rounded-md border border-amber-border bg-amber-surface p-md"
+                    >
+                      <span className="font-label text-label-md tabular-nums text-amber-dark">
+                        {formatDateTime(feedback.createdAt)}
+                      </span>
+                      <p className="whitespace-pre-wrap font-body text-body-sm text-on-surface">
+                        {feedback.reason ?? <span className="text-crimson-dark">Không giải mã được.</span>}
                       </p>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={() =>
-                          runIntegrityCheck(`feedback-${feedback.id}`, historyItems =>
-                            verifyReason(feedback.encReason, historyItems),
-                          )
-                        }
-                      >
-                        Xác minh toàn vẹn
-                      </button>{' '}
-                      <IntegrityResult result={integrityResults[`feedback-${feedback.id}`]} />
-                    </div>
+                      <div className="flex flex-wrap items-center gap-sm">
+                        <button
+                          type="button"
+                          className="font-label text-label-md text-emerald-dark underline-offset-2 hover:underline"
+                          onClick={() =>
+                            runIntegrityCheck(`feedback-${feedback.id}`, historyItems =>
+                              verifyReason(feedback.encReason, historyItems),
+                            )
+                          }
+                        >
+                          Xác minh toàn vẹn
+                        </button>
+                        <IntegrityResult result={integrityResults[`feedback-${feedback.id}`]} />
+                      </div>
+                    </article>
                   ))}
-                </>
+                </div>
               )}
             </div>
           )}
 
           {activeTab === 'submissions' && isLeader && (
-            <div role="tabpanel">
+            <div role="tabpanel" className="flex flex-col gap-lg p-xl">
               <SubmissionsTab
                 task={task}
                 onIntegrityCheck={runIntegrityCheck}
@@ -639,29 +757,31 @@ export function TaskDetailPage() {
           )}
 
           {activeTab === 'history' && (
-            <div role="tabpanel">
+            <div role="tabpanel" className="flex flex-col gap-md p-xl">
               <HistoryTab history={history} />
             </div>
           )}
 
           {activeTab === 'integrity' && (
-            <div role="tabpanel">
+            <div role="tabpanel" className="flex flex-col gap-lg p-xl">
               <IntegrityTab taskId={task.id} myUserId={user.id} />
             </div>
           )}
-        </div>
+        </section>
 
-        <TaskChat
-          task={task}
-          taskKey={detail.taskKey}
-          myUserId={user.id}
-          isClosed={isClosed}
-          chatDigest={
-            history?.items?.find(
-              historyItem => historyItem.action === 'complete' || historyItem.action === 'cancel',
-            )?.dataHash
-          }
-        />
+        <div className="lg:sticky lg:top-20 lg:col-span-5">
+          <TaskChat
+            task={task}
+            taskKey={detail.taskKey}
+            myUserId={user.id}
+            isClosed={isClosed}
+            chatDigest={
+              history?.items?.find(
+                historyItem => historyItem.action === 'complete' || historyItem.action === 'cancel',
+              )?.dataHash
+            }
+          />
+        </div>
       </div>
 
       {openModal === 'feedback' && (
@@ -696,31 +816,33 @@ export function TaskDetailPage() {
         <Modal
           title={openModal === 'complete' ? 'Ghi nhận hoàn thành' : 'Hủy nhiệm vụ'}
           onClose={() => setOpenModal(null)}
+          icon={openModal === 'complete' ? 'task_alt' : 'cancel'}
+          iconTone={openModal === 'complete' ? 'emerald' : 'crimson'}
         >
-          <p>
+          <p className="font-body text-body-md text-on-surface">
             {openModal === 'complete'
               ? `Ghi nhận bài nộp mới nhất là kết quả cuối cùng của “${detail.title}”.`
               : `Hủy nhiệm vụ “${detail.title}”. Form giao và các bài nộp được giữ lại trong kho của bạn.`}
           </p>
-          <div className="note bad">
+          <Notice tone="bad" icon="delete_forever">
             Toàn bộ chat sẽ bị xóa vĩnh viễn khỏi database. Chỉ còn dấu vân tay chatDigest trong nhật ký.
             Không mở lại được.
-          </div>
-          <div className="acts">
-            <button type="button" className="btn ghost" onClick={() => setOpenModal(null)}>
+          </Notice>
+          <ModalActions>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setOpenModal(null)}>
               Quay lại
             </button>
             <button
               type="button"
-              className={openModal === 'complete' ? 'btn ok' : 'btn danger'}
+              className={`${openModal === 'complete' ? 'btn-success' : 'btn-danger'} btn-sm`}
               disabled={isActionRunning}
               onClick={() => runClose(openModal)}
             >
               {openModal === 'complete' ? 'Ghi nhận hoàn thành' : 'Hủy nhiệm vụ'}
             </button>
-          </div>
+          </ModalActions>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

@@ -13,6 +13,8 @@ import { useServerStatus } from '../serverStatus.jsx';
 import { scanXss } from '../crypto/index.js';
 import { CHAT_MAX_LENGTH, decryptChatMessage, sendChatText } from '../tasks/chatCrypto.js';
 import { VulnerableMessage } from './VulnerableMessage.jsx';
+import { Icon } from './Icon.jsx';
+import { Notice } from './Notice.jsx';
 import { formatDateTime } from '../labels.js';
 
 // Lỗi phòng chat nên báo cho người dùng; các lỗi khác (UNSUPPORTED khi chưa có M09...) bỏ qua.
@@ -119,113 +121,147 @@ export function TaskChat({ task, taskKey, myUserId, isClosed, chatDigest }) {
 
   if (isClosed || isPurged) {
     return (
-      <div className="card">
-        <h3>Chat nhiệm vụ</h3>
-        <div className="note bad">Cuộc chat đã bị xóa vĩnh viễn khi nhiệm vụ kết thúc.</div>
+      <aside className="panel-card flex flex-col gap-md p-lg">
+        <h2 className="font-title text-title-sm text-on-surface">Chat nhiệm vụ</h2>
+        <Notice tone="bad" icon="delete_forever">
+          Cuộc chat đã bị xóa vĩnh viễn khi nhiệm vụ kết thúc.
+        </Notice>
         {chatDigest && (
-          <p className="small" style={{ marginTop: 10 }}>
-            Dấu vân tay chatDigest trong nhật ký:
-            <br />
-            <span className="mono muted" style={{ wordBreak: 'break-all' }}>
-              {chatDigest}
+          <div className="flex flex-col gap-xs">
+            <span className="font-label text-label-md text-on-surface-secondary">
+              Dấu vân tay chatDigest trong nhật ký:
             </span>
-          </p>
+            <code className="break-all rounded-sm bg-surface-subtle p-sm font-mono text-mono-sm text-on-surface">
+              {chatDigest}
+            </code>
+          </div>
         )}
-      </div>
+      </aside>
     );
   }
 
   const nameOf = senderId => members.find(member => member.id === senderId)?.name;
 
   return (
-    <div className="card chat">
-      <div className="ch">
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0 }}>Chat nhiệm vụ</h3>
-          <span className="pill" style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}>
+    <aside className="panel-card flex flex-col overflow-hidden">
+      <header className="flex flex-col gap-xs border-b border-outline px-lg py-md">
+        <div className="flex items-center justify-between gap-sm">
+          <h2 className="flex items-center gap-sm font-title text-title-sm text-on-surface">
+            <Icon name="forum" className="text-headline-md text-primary" />
+            Chat nhiệm vụ
+          </h2>
+          <span className="inline-flex items-center gap-xs rounded-full border border-emerald-border bg-emerald-surface px-sm py-xs font-label text-label-sm text-emerald-dark">
+            <Icon name="encrypted" className="text-label-md" />
             Mã hóa đầu-cuối
           </span>
         </div>
-        <div className="small muted">{members.map(member => member.name).join(', ')}</div>
+        <p className="truncate font-label text-label-md text-on-surface-secondary">
+          {members.map(member => member.name).join(', ')}
+        </p>
         {wsStatus !== 'open' && (
-          <div className="small muted" role="status">
+          <p className="font-label text-label-md text-amber-dark" role="status">
             Đang kết nối lại…
-          </div>
+          </p>
         )}
-      </div>
+      </header>
 
-      <div className="msgs" ref={messageBoxRef} aria-live="polite">
+      <div
+        className="flex h-[26rem] flex-col gap-md overflow-y-auto bg-surface-canvas p-lg"
+        ref={messageBoxRef}
+        aria-live="polite"
+      >
         {hasMore && (
-          <button type="button" className="btn ghost sm" onClick={loadOlder} style={{ alignSelf: 'center' }}>
+          <button
+            type="button"
+            className="mx-auto rounded-full border border-outline bg-surface px-md py-xs font-label text-label-sm text-on-surface-secondary hover:text-on-surface"
+            onClick={loadOlder}
+          >
             Tải tin cũ hơn
           </button>
         )}
-        {messages.length === 0 && <p className="muted small">Chưa có tin nhắn.</p>}
+        {messages.length === 0 && <p className="m-auto field-hint">Chưa có tin nhắn.</p>}
         {messages.map(message => {
           const isMine = message.senderId === myUserId;
+          const senderName = message.senderName ?? nameOf(message.senderId) ?? 'Thành viên';
           return (
-            <div key={message.id} className={'msg' + (isMine ? ' me' : '')}>
+            <div
+              key={message.id}
+              className={`flex max-w-[85%] flex-col gap-xs ${isMine ? 'items-end self-end' : 'items-start'}`}
+            >
               {!isMine && (
-                <div className="by">
-                  {message.senderName ?? nameOf(message.senderId) ?? 'Thành viên'}
+                <span className="font-label text-label-sm text-on-surface-secondary">
+                  {senderName}
                   {message.senderId === task.leaderId ? ' · Lãnh đạo' : ''}
-                </div>
+                </span>
               )}
-              {message.text === null ? (
-                <i className="muted">Tin không giải mã được (có thể đã bị sửa).</i>
-              ) : isVulnerableDemo ? (
-                <VulnerableMessage text={message.text} />
-              ) : (
-                message.text
-              )}
+              <div
+                className={`whitespace-pre-wrap break-words rounded-md p-md font-body text-body-sm ${
+                  isMine ? 'bg-primary text-on-primary' : 'border border-outline bg-surface text-on-surface'
+                }`}
+              >
+                {message.text === null ? (
+                  <i className="opacity-80">Tin không giải mã được (có thể đã bị sửa).</i>
+                ) : isVulnerableDemo ? (
+                  <VulnerableMessage text={message.text} />
+                ) : (
+                  message.text
+                )}
+              </div>
               {message.isXss &&
                 (isVulnerableDemo ? (
-                  <div className="xss run">
+                  <Notice tone="bad" icon="bug_report">
                     Mô phỏng chế độ dễ bị tấn công: đoạn script trong tin này đã chạy trên trình duyệt của mọi
                     người đang mở chat.
-                  </div>
+                  </Notice>
                 ) : (
-                  <div className="xss">
+                  <Notice tone="warn" icon="shield">
                     Phát hiện mẫu nguy hiểm. Đã hiển thị dạng văn bản thuần và báo Quản trị viên.
-                  </div>
+                  </Notice>
                 ))}
-              <div className="at">{formatDateTime(message.ts)}</div>
+              <span className="font-label text-label-sm tabular-nums text-on-surface-muted">
+                {formatDateTime(message.ts)}
+              </span>
             </div>
           );
         })}
       </div>
 
       {errorMessage && (
-        <div className="note bad small" role="alert" style={{ margin: '0 12px 8px' }}>
-          {errorMessage}
+        <div className="px-lg pt-md">
+          <Notice tone="bad">{errorMessage}</Notice>
         </div>
       )}
-      <div className="compose">
-        <textarea
-          value={draft}
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault();
-              sendMessage();
-            }
-          }}
-          placeholder="Nhập tin nhắn…"
-          aria-label="Tin nhắn"
-        />
-        <button
-          className="btn"
-          onClick={sendMessage}
-          disabled={!draft.trim() || draft.length > CHAT_MAX_LENGTH || wsStatus !== 'open'}
-        >
-          Gửi
-        </button>
+      <div className="flex flex-col gap-xs border-t border-outline p-md">
+        <div className="flex items-end gap-sm">
+          <textarea
+            className="textarea-field max-h-32 min-h-[44px] resize-none py-sm"
+            rows={1}
+            value={draft}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+              }
+            }}
+            placeholder="Nhập tin nhắn…"
+            aria-label="Tin nhắn"
+          />
+          <button
+            className="btn-primary shrink-0"
+            onClick={sendMessage}
+            disabled={!draft.trim() || draft.length > CHAT_MAX_LENGTH || wsStatus !== 'open'}
+          >
+            <Icon name="send" className="text-body-md" />
+            Gửi
+          </button>
+        </div>
+        <p className="font-label text-label-sm text-on-surface-secondary">
+          {draft.length > CHAT_MAX_LENGTH - 200
+            ? `${draft.length}/${CHAT_MAX_LENGTH} ký tự`
+            : 'Enter để gửi, Shift+Enter để xuống dòng.'}
+        </p>
       </div>
-      <div className="small muted" style={{ padding: '0 12px 8px' }}>
-        {draft.length > CHAT_MAX_LENGTH - 200
-          ? `${draft.length}/${CHAT_MAX_LENGTH} ký tự`
-          : 'Enter để gửi, Shift+Enter để xuống dòng.'}
-      </div>
-    </div>
+    </aside>
   );
 }

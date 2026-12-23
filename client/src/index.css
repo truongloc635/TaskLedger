@@ -50,13 +50,51 @@
   .btn-secondary {
     @apply inline-flex h-11 items-center justify-center gap-sm rounded border border-outline-strong bg-surface px-lg font-label text-label-lg text-on-surface transition-colors duration-state-change hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60;
   }
+  .btn-danger {
+    @apply inline-flex h-11 items-center justify-center gap-sm rounded bg-crimson px-lg font-label text-label-lg text-on-primary transition-colors duration-state-change hover:bg-crimson-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-success {
+    @apply inline-flex h-11 items-center justify-center gap-sm rounded bg-emerald-dark px-lg font-label text-label-lg text-on-primary transition-colors duration-state-change hover:bg-emerald focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-dark focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  /* Nút nhỏ (cao 36px) cho thanh công cụ, dòng trong bảng. Dùng kèm btn-primary/secondary/danger. */
+  .btn-sm {
+    @apply h-9 px-md text-label-md;
+  }
+  .textarea-field {
+    @apply w-full rounded-sm border border-outline-strong bg-surface p-md font-body text-body-md text-on-surface placeholder:text-on-surface-secondary focus:border-primary focus:ring-1 focus:ring-primary;
+  }
+  .select-field {
+    @apply h-11 w-full rounded-sm border border-outline-strong bg-surface pl-md pr-2xl font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary;
+  }
+  /* Ô nhập đang sai: viền đỏ. aria-invalid do form tự đặt, CSS chỉ đọc theo, khỏi thêm class. */
+  .input-field[aria-invalid='true'],
+  .textarea-field[aria-invalid='true'],
+  .select-field[aria-invalid='true'] {
+    @apply border-crimson focus:border-crimson focus:ring-crimson;
+  }
+  .field-error {
+    @apply font-body text-body-sm text-crimson-dark;
+  }
+  .field-hint {
+    @apply font-body text-body-sm text-on-surface-secondary;
+  }
+  .page-title {
+    @apply text-balance font-headline text-headline-lg text-on-surface;
+  }
+  .page-subtitle {
+    @apply text-pretty font-body text-body-md text-on-surface-secondary;
+  }
+  .section-title {
+    @apply font-headline text-headline-md text-on-surface;
+  }
   .input-field {
     @apply h-11 w-full rounded-sm border border-outline-strong bg-surface font-body text-body-md text-on-surface placeholder:text-on-surface-secondary focus:border-primary focus:ring-1 focus:ring-primary;
   }
   .field-label {
     @apply font-title text-title-sm text-on-surface;
   }
-  .card {
-    @apply rounded-lg border border-outline bg-surface;
+  /* Khung thẻ trắng. Tên panel-card (không phải card) để không đụng lớp .card của styles.css cũ. */
+  .panel-card {
+    @apply rounded-md border border-outline bg-surface shadow-[0_1px_3px_rgba(15,23,42,0.05),0_1px_2px_rgba(15,23,42,0.03)];
   }
 }

@@ -9,6 +9,7 @@ import { useSession } from '../session.jsx';
 import { useServerStatus } from '../serverStatus.jsx';
 import { CLEARANCE_LABEL, ROLE_LABEL } from '../labels.js';
 import { Icon } from './Icon.jsx';
+import { initialsOf } from './Badges.jsx';
 
 /** Phân hệ trên thanh trên, theo vai trò. `match`: đường dẫn bắt đầu bằng gì thì tô đậm phân hệ đó. */
 const MODULES_BY_ROLE = {
@@ -55,16 +56,6 @@ const SIDEBAR_BY_ROLE = {
     ],
   },
 };
-
-/** Chữ viết tắt trên ô tròn đại diện: hai chữ đầu của hai từ cuối ("Nguyễn Minh Anh" -> "MA"). */
-function initialsOf(displayName) {
-  const words = displayName.trim().split(/\s+/);
-  return words
-    .slice(-2)
-    .map(word => word[0])
-    .join('')
-    .toUpperCase();
-}
 
 function SecurityModePill({ securityMode }) {
   const isVulnerable = securityMode === 'VULNERABLE';
