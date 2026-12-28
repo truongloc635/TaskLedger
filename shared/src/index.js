@@ -9,3 +9,4 @@ export * from './actionSignature.js';
 export * from './wsSchemas.js';
 export * from './serverReceipts.js';
 export * from './replicaBundle.js';
+export * from './replicaRestore.js';

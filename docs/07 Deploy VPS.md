@@ -203,7 +203,7 @@ ledger và chứng chỉ.
 - **Anvil là chain thử nghiệm** chạy ngay trên VPS: mốc neo có giá trị minh họa, không phải bằng chứng
   công khai như mạng Ethereum thật. Đổi sang testnet công khai là việc riêng, chưa làm.
 - Một máy duy nhất: máy tắt là web tắt. Không có cân bằng tải. Bản sao nhật ký trên IPFS (mục 11) giữ
-  được nhật ký, tài khoản (phần công khai) và file, nhưng chưa có công cụ dựng lại (A GĐ3 bản sao).
+  được nhật ký, tài khoản (phần công khai) và file, dựng lại bằng `npm run replica:restore` (mục 12).
 - Backup làm bằng tay (mục 8), chưa có lịch tự động.
 - Chỉ hỗ trợ chế độ tách service (`--profile services`). Bản chạy chung (`npm run dev`) không dùng để deploy.
 
@@ -237,3 +237,37 @@ sang máy follower qua SSH.
 **Vì sao mở thêm cổng mà không giảm an toàn:** 4001 là cổng libp2p. Mạng IPFS riêng (swarm key) mã hóa
 và xác thực ngay lúc bắt tay; node không có khóa bị ngắt trước khi trao đổi được byte dữ liệu nào. API
 quản trị node (5001) vẫn chỉ nghe trong mạng docker.
+
+## 12. Dựng lại máy chủ từ bản sao (A GĐ3 bản sao)
+
+Khi VPS mất dữ liệu (xóa trắng, hỏng ổ, bị chiếm), dựng lại từ các gói follower đang giữ. Công cụ
+`server/scripts/replica-restore.js` **kiểm hết** các gói trước khi ghi (chuỗi hash, chữ ký server, nối
+tiếp, chữ ký người làm, khóa ký từng người), chỉ ghi vào database **trống**, rồi kiểm lại cả chuỗi.
+
+```bash
+# 1. Máy chủ mới: làm lại mục 3 tới 5.4 (database mới, KHÔNG chạy bước xóa tài khoản mẫu nếu chưa có).
+#    Đặt SEED_ADMIN_PASSWORD trong .env để đăng nhập Quản trị viên sau khi khôi phục.
+# 2. Chép file trạng thái của follower sang VPS (nó có thứ tự các gói và khóa server đã ghi nhớ):
+scp deploy/replica-follower/state/replica-state.json taskleadger@<ip>:~/replica-state.json
+# 3. Cho node IPFS của VPS nối với follower: trên máy follower chạy npm run replica:follow -- --once
+#    (follower tự nối vào node server mới). Rồi trên VPS, chạy thử trước:
+docker compose --profile services run --rm -v ~/replica-state.json:/tmp/state.json:ro   -e MYSQL_IDENTITY_PASSWORD="$(grep ^MYSQL_IDENTITY_PASSWORD= .env | cut -d= -f2-)"   -e SEED_ADMIN_PASSWORD="$(grep ^SEED_ADMIN_PASSWORD= .env | cut -d= -f2-)"   task node server/scripts/replica-restore.js --state /tmp/state.json --admin admin --dry-run
+# 4. Đạt thì chạy lại lệnh trên, bỏ --dry-run.
+```
+
+Ở máy (không docker): `npm run replica:restore -- --state <file> --ipfs http://127.0.0.1:5101 --admin admin`.
+
+Sau khi khôi phục:
+
+- Tài khoản không có mật khẩu dùng được (bản sao cố ý không chứa mật khẩu, 2FA). Quản trị viên ở
+  `--admin` đăng nhập bằng `SEED_ADMIN_PASSWORD`, rồi cấp mật khẩu tạm cho từng người; mỗi người thiết
+  lập lại 2FA. Khóa bí mật nằm trên thiết bị của họ nên vẫn mở được nhiệm vụ cũ.
+- Sổ gói được dựng lại y như cũ: gói tiếp theo là gói số (cuối + 1), nối đúng vào gói follower đang giữ.
+- **Khóa ký server**: nếu mất cả `server/keys/` thì server có khóa mới, follower sẽ báo `BAD_SIGNATURE`.
+  Xác nhận mã khóa mới (`curl https://<tên miền>/api/v1/server-key`) rồi xóa `"serverKey"` trong file
+  trạng thái của follower. Muốn tránh bước này: backup `server/keys/server-signing-key.pem` riêng.
+- Không có: chat (cố ý xóa khi nhiệm vụ kết thúc), nhật ký truy cập, mốc neo trên chain cũ.
+
+**Đã diễn tập** (28/12/2026, ở máy): MySQL mới tinh, khôi phục 6 gói từ node follower. Kết quả: 2.340
+dòng nhật ký khớp từng dòng với database gốc (cùng checksum), 89 nhiệm vụ, 175 tài khoản, 3 file; chạy
+lại lần hai thì công cụ từ chối vì database đã có dữ liệu.

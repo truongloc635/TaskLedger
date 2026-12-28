@@ -155,4 +155,8 @@ máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trun
   `findReplicaProfiles`, không bao giờ có mật khẩu hay bí mật 2FA) và CID của từng file đính kèm bản mã.
   Follower kiểm thêm chữ ký người làm trên từng hành động, ghi nhớ khóa ký của từng người (khóa bị đổi
   ngoài quy trình cấp lại khóa thì báo `USER_KEY_SWAPPED`), và SHA-256 của từng file.
-- Còn lại: công cụ dựng lại database từ gói (GĐ3), giao diện (GĐ4).
+- A GĐ3 bản sao: `server/scripts/replica-restore.js` dựng lại database từ các gói (kiểm hết trước khi
+  ghi bằng `verifyReplicaSequence`, gộp bằng `mergeReplicaBundles` trong `shared/src/replicaRestore.js`;
+  chỉ ghi vào database trống; câu SQL với danh sách cột cố định). Đã diễn tập trên MySQL mới tinh: nhật
+  ký khớp từng dòng với bản gốc. Quy trình: docs/07 mục 12.
+- Còn lại: giao diện (GĐ4).

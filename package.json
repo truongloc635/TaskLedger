@@ -29,6 +29,7 @@
     "anchor:verify": "npm run anchor:verify -w server --",
     "contracts:build": "npm run build -w contracts",
     "replica:follow": "node scripts/replica-follow.mjs",
+    "replica:restore": "node server/scripts/replica-restore.js",
     "replica:follower:up": "docker compose -f deploy/replica-follower/docker-compose.yml --env-file deploy/replica-follower/.env up -d --wait",
     "replica:follower:down": "docker compose -f deploy/replica-follower/docker-compose.yml --env-file deploy/replica-follower/.env down",
     "dev": "concurrently --kill-others-on-fail -n server,client -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",

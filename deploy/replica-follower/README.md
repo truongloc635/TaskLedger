@@ -115,7 +115,7 @@ Diễn tập mất máy chủ: `docker stop taskledger-ipfs`, rồi đọc gói 
 
 - Follower chỉ đồng bộ **lúc máy bật**. Server mất lúc máy follower đang tắt thì mất phần chưa kịp
   đồng bộ; phần cũ vẫn còn. Thêm follower thứ hai (máy khác) để giảm rủi ro.
-- Chưa có công cụ dựng lại database từ các gói: GĐ3. Server báo file `MISSING` (mất trên đĩa) hay
+- Dựng lại database từ các gói: `npm run replica:restore` (docs/07 mục 12). Server báo file `MISSING` (mất trên đĩa) hay
   `HASH_MISMATCH` (bị sửa trên đĩa) thì file đó không có bản sao: follower chỉ ghi nhận.
 - Không sao lưu mật khẩu, bí mật 2FA (cố ý): khôi phục xong, Quản trị viên cấp mật khẩu tạm mới, người
   dùng thiết lập lại 2FA. Khóa bí mật vẫn nằm trên thiết bị của từng người nên vẫn mở được nhiệm vụ.
