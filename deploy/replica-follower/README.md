@@ -1,4 +1,6 @@
-# Follower bản sao IPFS (A GĐ1 bản sao)
+# Follower bản sao IPFS
+
+Thiết kế, hỏi đáp vấn đáp: `docs/09 Ban sao phi tap trung.md`. Bật phía VPS: `docs/07` mục 11.
 
 Follower là **node của bên khác** giữ bản sao nhật ký nhiệm vụ của TaskLedger. Nó chạy trên một máy
 **không phải VPS** (máy của bạn, của một thành viên khác trong nhóm, của một đơn vị khác), gồm hai phần:

@@ -207,11 +207,12 @@ ledger và chứng chỉ.
 - Backup làm bằng tay (mục 8), chưa có lịch tự động.
 - Chỉ hỗ trợ chế độ tách service (`--profile services`). Bản chạy chung (`npm run dev`) không dùng để deploy.
 
-## 11. Bản sao nhật ký trên IPFS (A GĐ1 bản sao)
+## 11. Bản sao nhật ký trên IPFS
 
 task-service đóng các dòng nhật ký mới thành **gói** (kèm ảnh chụp nhiệm vụ ở dạng bản mã) mỗi 10 phút,
 đưa lên node IPFS `ipfs` chạy trên VPS. Một **follower** ở máy khác kéo gói về, tự kiểm, rồi ghim lại.
-Thiết kế và cách cài follower: `deploy/replica-follower/README.md`. Trên VPS làm một lần:
+Thiết kế: `docs/09 Ban sao phi tap trung.md`. Cài follower: `deploy/replica-follower/README.md`. Trên VPS
+làm một lần:
 
 ```bash
 cd ~/taskledger && git pull
@@ -231,15 +232,15 @@ Ngoài `ufw`, **mở 4001/tcp ở NSG của Azure** (Portal → máy ảo → Ne
 TCP 4001). Đây là thiết lập bảo mật của tài khoản Azure nên bạn tự làm.
 
 Kiểm: sau 10 phút (hoặc bấm **Đóng gói ngay** ở trang Quản trị → Bản sao phi tập trung), `docker compose
-logs task | grep replica` có dòng `Đã đưa ... gói lên IPFS`. Khi follower đã chạy, trang đó phải hiện ít
-nhất 1 node đang nối, và CID gói mới nhất trùng với gói cuối trong file trạng thái của follower. Chép `IPFS_SWARM_KEY` và `REPLICA_FOLLOWER_TOKEN` từ `.env` của VPS
-sang máy follower qua SSH.
+logs task | grep replica` có dòng `Đã đưa ... gói lên IPFS`. Chép `IPFS_SWARM_KEY` và
+`REPLICA_FOLLOWER_TOKEN` từ `.env` của VPS sang máy follower qua SSH. Khi follower đã chạy, trang đó phải
+hiện ít nhất 1 node đang nối, và CID gói mới nhất trùng với gói cuối trong file trạng thái của follower.
 
 **Vì sao mở thêm cổng mà không giảm an toàn:** 4001 là cổng libp2p. Mạng IPFS riêng (swarm key) mã hóa
 và xác thực ngay lúc bắt tay; node không có khóa bị ngắt trước khi trao đổi được byte dữ liệu nào. API
 quản trị node (5001) vẫn chỉ nghe trong mạng docker.
 
-## 12. Dựng lại máy chủ từ bản sao (A GĐ3 bản sao)
+## 12. Dựng lại máy chủ từ bản sao
 
 Khi VPS mất dữ liệu (xóa trắng, hỏng ổ, bị chiếm), dựng lại từ các gói follower đang giữ. Công cụ
 `server/scripts/replica-restore.js` **kiểm hết** các gói trước khi ghi (chuỗi hash, chữ ký server, nối

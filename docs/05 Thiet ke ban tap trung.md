@@ -1,6 +1,6 @@
-# Thiết kế bản tập trung (nhánh `feature/A-tap-trung`)
+# Thiết kế bản tập trung
 
-Tài liệu này ghi lại thay đổi lớn nhất so với hồ sơ `.docx`: **bỏ blockchain**. Các file `.docx` trong `docs/` được giữ nguyên làm hồ sơ gốc. Chỗ nào hồ sơ gốc khác với code, code và tài liệu này là chuẩn.
+Tài liệu này ghi lại thay đổi lớn nhất so với hồ sơ `.docx`: **bỏ blockchain làm sổ nghiệp vụ** (làm trên nhánh `feature/A-tap-trung`, đã gộp vào `main`). Các file `.docx` trong `docs/` được giữ nguyên làm hồ sơ gốc. Chỗ nào hồ sơ gốc khác với code, code và tài liệu này là chuẩn.
 
 Bản blockchain cũ vẫn xem được ở tag `v1-blockchain` (và nhánh `archive/blockchain-v1`).
 
@@ -18,7 +18,7 @@ Bản tập trung giữ đúng **mục tiêu** của blockchain (lịch sử kh�
 
 | Bản blockchain | Bản tập trung | Giai đoạn |
 | --- | --- | --- |
-| Contract `TaskLedger.sol`: luật chuyển trạng thái T1–T7 | `shared/src/taskStateMachine.js` (một bảng dùng chung server và trình duyệt), `server/src/tasks/runTaskAction.js` | GĐ1, GĐ4 |
+| Contract `TaskLedger.sol`: luật chuyển trạng thái T1–T7 | `shared/src/taskStateMachine.js` (một bảng dùng chung server và trình duyệt), `server/src/task/application/taskActionRunner.js` | GĐ1, GĐ4 |
 | Sự kiện `TaskEvent` trên chain | Bảng `task_events`, chỉ INSERT và SELECT | GĐ1 |
 | Block chứa hash block trước | Mỗi dòng nhật ký có `prev_hash`, `entry_hash` (`shared/src/auditChain.js`) | GĐ5 |
 | Ký giao dịch bằng ví secp256k1 | Ký hành động bằng khóa ECDSA P-256 của Web Crypto, khóa không xuất được (`shared/src/actionSignature.js`) | GĐ6 |
@@ -40,7 +40,7 @@ Bản tập trung giữ đúng **mục tiêu** của blockchain (lịch sử kh�
 | Kẻ nghe lén | Phát lại một request đã ký | Chữ ký quá 5 phút bị từ chối; cột `signature` UNIQUE nên gửi lại là 409 |
 | Trình duyệt gian | Ký một nội dung, gửi bản mã khác | Server dựng lại câu được ký từ hash nó tự tính: 400, không ghi gì |
 
-Chi tiết từng lớp: `server/src/tasks/README.md`, mục "Nhật ký".
+Chi tiết từng lớp: `server/src/task/README.md`. Sơ đồ tuần tự: `docs/08 So do kien truc.md` mục 5.4.
 
 ## 4. Định dạng dữ liệu
 
@@ -128,88 +128,8 @@ Mục 1 bỏ blockchain vì chain giữ **luật nghiệp vụ**: mỗi hành đ
 - API mới: `GET /admin/ledger`, `POST /admin/ledger/anchor`, `GET /admin/ledger/verify`.
 - Giới hạn: Anvil vẫn chạy trên chính máy chủ (mục 1, ý 1 vẫn đúng). Người chiếm cả máy xóa trắng được chain, nhưng việc đó lộ ra (contract đổi địa chỉ, mất hết mốc) và họ không bịa được mốc cũ khớp với lịch sử đã sửa. Trỏ `LEDGER_RPC_URL` sang một chain do bên khác giữ là đủ để chống cả việc đó, code không đổi.
 
-## 10. Bản sao phi tập trung (A GĐ1–GĐ4 bản sao): dữ liệu nằm cả ở nơi máy chủ không với tới
+## 10. Bản sao phi tập trung
 
-Mục 3 và mục 9 chỉ **phát hiện** việc sửa lịch sử. Người nắm cả máy chủ xóa trắng MySQL và Anvil (cùng
-máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trung**: không một bên nào được nắm mọi bản sao.
-
-| | Trước | A GĐ1 bản sao |
-| --- | --- | --- |
-| Bản sao dữ liệu | Chỉ có MySQL trên VPS | Gói nhật ký trên IPFS, ghim ở node follower của **bên khác** |
-| Ai xóa được | Người nắm VPS | Không ai từ xa: follower chỉ ghim thêm, không có lệnh gỡ |
-| Viết lại lịch sử rồi gửi lại | | Follower từ chối (`FORK`), giữ bản cũ làm bằng chứng |
-| Luồng nhiệm vụ | | Không đổi: IPFS tắt thì chỉ việc đóng gói báo 503 |
-
-- Gói (`shared/src/replicaBundle.js`): đoạn nhật ký mới, ảnh chụp các nhiệm vụ liên quan (bản mã), móc
-  vào gói trước bằng `prevCid` và `prevEntryHash`, ký bằng khóa ký biên nhận của server. Không có chat:
-  chat bị xóa khi nhiệm vụ kết thúc theo thiết kế.
-- Server tự kiểm gói bằng đúng hàm của follower trước khi đưa lên, và dừng nếu nhật ký đã gửi bị viết
-  lại (`REPLICA_FORK`) hay chuỗi hash trong database đứt (`REPLICA_LOG_BROKEN`).
-- Mạng IPFS **riêng** (swarm key, không bootstrap công khai, định tuyến chỉ qua DHT riêng): bản mã và
-  siêu dữ liệu không ra mạng công khai.
-- Code: `server/src/task/{domain/replicaRules.js, application/replicaService.js, infra/ipfs/,
-  infra/mysql/replicaRepository.js, present/http/replicaRoutes.js, present/jobs/replicaJob.js}`,
-  `database/09_replica.sql`, `scripts/replica-follow.mjs`, `deploy/ipfs/`, `deploy/replica-follower/`.
-- API: `GET /admin/replica`, `POST /admin/replica/publish` (ADMIN), `GET /replica/head` (khóa follower).
-- A GĐ2 bản sao (gói v2): thêm phần CÔNG KHAI của tài khoản có mặt trong đoạn (identity trả qua
-  `findReplicaProfiles`, không bao giờ có mật khẩu hay bí mật 2FA) và CID của từng file đính kèm bản mã.
-  Follower kiểm thêm chữ ký người làm trên từng hành động, ghi nhớ khóa ký của từng người (khóa bị đổi
-  ngoài quy trình cấp lại khóa thì báo `USER_KEY_SWAPPED`), và SHA-256 của từng file.
-- A GĐ3 bản sao: `server/scripts/replica-restore.js` dựng lại database từ các gói (kiểm hết trước khi
-  ghi bằng `verifyReplicaSequence`, gộp bằng `mergeReplicaBundles` trong `shared/src/replicaRestore.js`;
-  chỉ ghi vào database trống; câu SQL với danh sách cột cố định). Đã diễn tập trên MySQL mới tinh: nhật
-  ký khớp từng dòng với bản gốc. Quy trình: docs/07 mục 12.
-- A GĐ4 bản sao: trang Quản trị viên `/quan-tri/ban-sao` (`client/src/pages/AdminReplicaPage.jsx`): số
-  node đang nối (0 thì cảnh báo: bản sao chỉ nằm trên chính máy chủ), số gói, **số dòng chưa có bản sao**
-  (phần sẽ mất nếu máy chủ bị xóa ngay lúc này), nút "Đóng gói ngay", bảng gói gần nhất với CID để đối
-  chiếu với follower, file mất hay bị sửa, lý do dừng đóng gói.
-
-### 10.1. Hỏi đáp khi vấn đáp
-
-**"Phi tập trung" nằm ở đâu, khi đã có blockchain?** Chain Anvil chạy trên cùng VPS: nó chỉ chứng minh
-lịch sử bị sửa, không giữ dữ liệu, và người nắm VPS xóa được cả hai. Bản sao IPFS nằm ở máy của **bên
-khác** (follower). Server không có quyền gì trên máy đó: không ra lệnh gỡ ghim được, không sửa được gói đã
-ghim. Muốn xóa mọi bản sao phải chiếm được cả server lẫn mọi follower.
-
-**Vì sao IPFS, không đưa dữ liệu lên blockchain?** Blockchain lưu dữ liệu thì đắt và mọi node đều đọc
-được. IPFS lưu theo nội dung: CID là hash của nội dung, nên node nào gửi gói cũng không sửa được mà không
-đổi CID. Chain vẫn giữ vai nhân chứng (mục 9), IPFS giữ dữ liệu.
-
-**Vì sao không dùng IPFS Cluster?** Pinset của Cluster đồng bộ hai chiều: server gỡ ghim là mọi node
-cũng gỡ. Follower của mình **chỉ ghim thêm**, không có code gỡ ghim.
-
-**Kẻ chiếm server sửa lịch sử rồi đóng gói lại thì sao?** Gói mới phải nối vào gói follower đang giữ
-(`prevCid`, `prevEntryHash`). Viết lại dòng cũ thì không nối được: follower báo `FORK`, ngừng nhận, giữ bản
-cũ làm bằng chứng. Xóa database rồi làm lại từ đầu thì follower báo `SERVER_LOST_LOG`, `SERVER_ROLLED_BACK`.
-
-**Kẻ chiếm server tự ghi hành động giả của một nhân viên?** Không có khóa bí mật của nhân viên (nằm trên
-thiết bị của họ) thì không ký được: follower báo `BAD_USER_SIGNATURE`. Khai một khóa giả cho nhân viên đó
-rồi ký bằng khóa giả: follower đã ghi nhớ khóa thật, báo `USER_KEY_SWAPPED` (trừ khi khóa cũ nằm trong
-danh sách khóa đã thôi dùng, tức cấp lại khóa đúng quy trình).
-
-**Bản sao có làm lộ dữ liệu mật không?** Nội dung nhiệm vụ và file ở dạng **bản mã** (mã hóa đầu cuối
-trên trình duyệt), follower không đọc được. Không có chat, mật khẩu, bí mật 2FA. Mạng IPFS riêng (swarm
-key, không bootstrap công khai) nên không ai ngoài các node có khóa mạng tải được gói. Follower thấy
-được siêu dữ liệu: ai làm gì lúc nào, cấp mật, hạn chót.
-
-**Follower bị chiếm thì sao?** Nó chỉ có bản mã, không có khóa để giải. Nó xóa được bản của chính nó,
-không đụng được server hay follower khác: nên có từ hai follower ở hai bên khác nhau. Khi khôi phục, công
-cụ kiểm lại mọi gói bằng chữ ký server nên follower không chèn được gói giả.
-
-**Mất tối đa bao nhiêu dữ liệu?** Các dòng sau gói cuối: tối đa `REPLICA_INTERVAL_MINUTES` phút (mặc định
-10). Trang Bản sao hiện đúng số dòng đó. Kẻ chiếm server tắt việc đóng gói thì phần **sau** lúc bị chiếm
-không có bản sao, nhưng mọi thứ **trước** đó vẫn an toàn ở follower.
-
-**Khôi phục thế nào, đã thử chưa?** `npm run replica:restore` (docs/07 mục 12): kiểm hết gói, chỉ ghi vào
-database trống, rồi kiểm lại chuỗi. Đã diễn tập trên MySQL mới tinh: 2.340 dòng nhật ký khớp checksum với
-bản gốc. Người dùng phải được cấp mật khẩu tạm và thiết lập lại 2FA (bản sao cố ý không có hai thứ đó).
-
-**Vì sao follower không báo kết quả kiểm về server?** Kẻ chiếm server sẽ tắt hay giả tín hiệu đó. Cảnh báo
-nằm ở máy follower, người giữ follower tự xem.
-
-**Giới hạn đã biết:**
-
-- Lần chạy đầu, follower tin khóa server nó thấy (như SSH): server đã bị chiếm từ trước lần đó thì không
-  phát hiện được. Nên so mã khóa với `GET /api/v1/server-key` bằng một kênh khác khi dựng follower.
-- Follower không tự báo khi server **ngừng** đưa gói mới (chỉ thấy "không có gì mới").
-- Mất khóa ký server (`server/keys/`) thì sau khi khôi phục, follower phải xác nhận khóa mới bằng tay.
+Mục 3 và mục 9 chỉ **phát hiện** việc sửa lịch sử. Phần **giữ lại** dữ liệu ở nơi máy chủ không với tới
+(gói nhật ký trên mạng IPFS riêng, node follower của bên khác, công cụ khôi phục) có tài liệu riêng:
+`docs/09 Ban sao phi tap trung.md`.

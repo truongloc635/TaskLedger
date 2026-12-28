@@ -1,6 +1,6 @@
-# Kiến trúc microservice (nhánh `feature/microservice`)
+# Kiến trúc microservice
 
-Tài liệu này tổng kết 4 giai đoạn tách TaskLedger từ một khối (monolith) thành các service: chia thế nào,
+Tài liệu này (làm trên nhánh `feature/microservice`, đã gộp vào `main` ở `3dac8ca`) tổng kết 4 giai đoạn tách TaskLedger từ một khối (monolith) thành các service: chia thế nào,
 các phần nói chuyện với nhau ra sao, chạy thế nào, và vì sao chọn như vậy. Cuối tài liệu có phần hỏi đáp
 để chuẩn bị vấn đáp.
 
@@ -15,6 +15,8 @@ các phần nói chuyện với nhau ra sao, chạy thế nào, và vì sao ch�
 (GĐ3 làm trước GĐ2 vì ledger là phần mới: làm trong khối trước cho dễ test, rồi mới tách cùng lúc với hai phần kia.)
 
 ## 1. Bức tranh tổng thể
+
+Sơ đồ C4 và sơ đồ tuần tự đầy đủ (Mermaid): `docs/08 So do kien truc.md`.
 
 ```
                          Trình duyệt (React, khóa bí mật nằm ở đây)
@@ -234,15 +236,12 @@ là thêm một bản sao có thể lệch.
 **Docker healthcheck để làm gì?** `depends_on` chỉ chờ container **bật**, không chờ service **sẵn sàng**.
 Healthcheck hỏi `/internal/health` (có kiểm DB) nên task chỉ bật khi identity thật sự trả lời được.
 
-## 10. Gộp về `main`
+## 10. Nâng cấp máy đang chạy bản trước microservice
 
-Nhánh này đổi cấu trúc `server/src` (thư mục `routes/`, `auth/` cũ chuyển vào `identity/`, `task/`), nên
-gộp sẽ đụng các file đang sửa dở trên `main`. Thứ tự an toàn:
+Nhánh đã gộp vào `main`. Máy còn database của bản một khối (một schema `taskledger`) thì làm một lần:
 
-1. Trên `main`: commit (hoặc `git stash`) các file đang sửa.
-2. Mở Pull Request `feature/microservice` → `main`, xem từng chỗ xung đột: thay đổi trên `main` ở
-   `server/src/routes/*.js`, `auth/*.js` phải chuyển sang file tương ứng trong `identity/` hoặc `task/`
-   (xem README của từng phần).
-3. Máy đã có dữ liệu cũ: backup (`mysqldump`), chạy `database/08_split_schemas.sql` bằng root, thêm
-   `MYSQL_IDENTITY_PASSWORD`, `MYSQL_TASK_PASSWORD` (`npm run env:init`), rồi `npm run db:password`.
+1. Backup (`mysqldump`).
+2. Chạy `database/08_split_schemas.sql` bằng root: chuyển bảng sang hai schema mới, tạo lại trigger,
+   event, tài khoản.
+3. Thêm `MYSQL_IDENTITY_PASSWORD`, `MYSQL_TASK_PASSWORD` (`npm run env:init`), rồi `npm run db:password`.
 4. `npm test`, `npm run lint`, chạy thử cả ba cách ở mục 6.
