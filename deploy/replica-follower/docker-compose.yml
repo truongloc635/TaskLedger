@@ -7,12 +7,15 @@
 #
 #   npm run replica:follower:up     bật node
 #   npm run replica:follow          chạy follower
-name: taskledger-follower
+#
+# Nhiều follower trên một máy (mỗi cái theo một server, swarm key khác nhau): mỗi cái một file .env với
+# FOLLOWER_PROJECT, FOLLOWER_IPFS_API_PORT, REPLICA_IPFS_API_URL, REPLICA_STATE_FILE riêng (README).
+name: ${FOLLOWER_PROJECT:-taskledger-follower}
 
 services:
   ipfs:
     image: ipfs/kubo:v0.34.1
-    container_name: taskledger-follower-ipfs
+    container_name: ${FOLLOWER_PROJECT:-taskledger-follower}-ipfs
     restart: unless-stopped
     environment:
       LIBP2P_FORCE_PNET: "1"

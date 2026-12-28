@@ -37,7 +37,15 @@ import {
 import { ROOT, parseEnv } from './lib.mjs';
 
 const FOLLOWER_DIR = path.join(ROOT, 'deploy', 'replica-follower');
-const envFile = path.join(FOLLOWER_DIR, '.env');
+// --env <file>: chạy nhiều follower trên một máy (ví dụ một theo bản dev, một theo VPS), mỗi cái một
+// file cấu hình, một file trạng thái, một node kubo riêng (FOLLOWER_PROJECT, xem docker-compose.yml).
+const envArgIndex = process.argv.indexOf('--env');
+const envFile =
+  envArgIndex > 0 ? path.resolve(ROOT, process.argv[envArgIndex + 1] ?? '') : path.join(FOLLOWER_DIR, '.env');
+if (envArgIndex > 0 && !existsSync(envFile)) {
+  console.error(`Không thấy file cấu hình ${envFile}.`);
+  process.exit(1);
+}
 const fileEnv = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
 const setting = (name, fallback = '') => process.env[name] || fileEnv[name] || fallback;
 

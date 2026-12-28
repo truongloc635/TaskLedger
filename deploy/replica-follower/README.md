@@ -96,6 +96,26 @@ NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem" npm run replica:follow -- --o
 Diễn tập mất máy chủ: `docker stop taskledger-ipfs`, rồi đọc gói ngay trên node follower:
 `docker exec taskledger-follower-ipfs ipfs cat --offline <cid>`.
 
+## Nhiều follower trên một máy
+
+Mỗi follower theo một server (swarm key khác nhau) cần node kubo, cổng API và file trạng thái riêng.
+Tạo thêm một file cấu hình, ví dụ `.env.vps` (tên `.env.*` đã nằm trong `.gitignore`):
+
+```bash
+FOLLOWER_PROJECT=taskledger-follower-vps      # tên project docker, container, volume riêng
+FOLLOWER_IPFS_API_PORT=5102
+REPLICA_IPFS_API_URL=http://127.0.0.1:5102
+REPLICA_STATE_FILE=deploy/replica-follower/state/vps-state.json
+# ...các biến còn lại như .env.example
+```
+
+```bash
+docker compose -f deploy/replica-follower/docker-compose.yml --env-file deploy/replica-follower/.env.vps up -d --wait
+node scripts/replica-follow.mjs --env deploy/replica-follower/.env.vps          # thêm --once để chạy một lượt
+```
+
+Không có `FOLLOWER_PROJECT` thì dùng tên cũ (`taskledger-follower`), nên follower đang chạy không đổi gì.
+
 ## Khi có cảnh báo
 
 | Cảnh báo                                             | Nghĩa là                                                                    |
