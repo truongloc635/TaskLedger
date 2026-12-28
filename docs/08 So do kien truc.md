@@ -58,64 +58,83 @@ Ba điều cần nhớ ở mức này:
 
 Bản deploy trên VPS (`docker-compose.yml`, profile `services` và `deploy`). Chạy ở máy dev bằng
 `npm run dev` thì identity, task, ledger, gateway gộp thành **một tiến trình** (chế độ `monolith`), các
-khung còn lại giữ nguyên.
+khung còn lại giữ nguyên. Sơ đồ chia hai phần cho dễ đọc: luồng chính (2a) và bản sao (2b).
+
+### 2a. Luồng chính
 
 ```mermaid
 flowchart TB
-  user["<b>Người dùng</b><br/>[Người]<br/>Lãnh đạo, Nhân viên,<br/>Quản trị viên"]
-
-  subgraph browser["Máy của người dùng"]
-    spa["<b>Ứng dụng web</b><br/>[Container: React, Vite, Tailwind]<br/>Giao diện, mã hóa, giải mã, ký<br/>bằng Web Crypto"]
-    ls[("<b>localStorage</b><br/>[Kho trên trình duyệt]<br/>Bản bọc khóa bí mật (PBKDF2),<br/>biên nhận, khóa server đã ghi nhớ")]
+  subgraph browser["Máy người dùng"]
+    spa["<b>Ứng dụng web</b><br/>React + Web Crypto<br/>mã hóa, giải mã, ký"]
+    ls[("<b>localStorage</b><br/>bản bọc khóa bí mật,<br/>biên nhận")]
+    spa --- ls
   end
 
-  subgraph vps["VPS Azure (Ubuntu, docker compose)"]
-    caddy["<b>Caddy</b><br/>[Container: Caddy 2]<br/>HTTPS thật (Let's Encrypt),<br/>cổng 80, 443"]
-    gateway["<b>gateway</b><br/>[Container: Node, Express]<br/>Cửa duy nhất: CSP, HSTS, CSRF,<br/>định tuyến REST + WS,<br/>phục vụ client/dist. Cổng 8443"]
-    identity["<b>identity</b><br/>[Container: Node, Express]<br/>Đăng nhập 2 bước, phiên JWT,<br/>khóa công khai, quản trị tài khoản,<br/>nhật ký truy cập. Cổng 8601"]
-    task["<b>task</b><br/>[Container: Node, Express, ws]<br/>Nhiệm vụ, máy trạng thái, chữ ký,<br/>nhật ký hash, biên nhận, file,<br/>chat WebSocket, đóng gói bản sao.<br/>Cổng 8602"]
-    ledger["<b>ledger</b><br/>[Container: Node, ethers]<br/>Neo đầu chuỗi nhật ký lên chain,<br/>kiểm nhật ký với chain.<br/>Cổng 8603, không có DB"]
-    mysql[("<b>MySQL 8</b><br/>[Container: kho dữ liệu]<br/>schema taskledger_identity<br/>schema taskledger_task<br/>mỗi schema một tài khoản riêng")]
-    anvil[("<b>Anvil</b><br/>[Container: chain EVM]<br/>Contract AnchorRegistry<br/>chỉ cho thêm mốc")]
-    ipfs[("<b>IPFS node</b><br/>[Container: kubo]<br/>Mạng IPFS riêng (swarm key).<br/>API 5001 nội bộ, swarm 4001")]
-    vol[("<b>Volume</b><br/>task-uploads: file bản mã<br/>task-keys: khóa ký server<br/>ledger-keys: ví server")]
+  subgraph vps["VPS (docker compose)"]
+    caddy["<b>Caddy</b><br/>HTTPS thật, cổng 443"]
+    gateway["<b>gateway</b><br/>CSP, CSRF, định tuyến,<br/>phục vụ giao diện"]
+    identity["<b>identity</b><br/>đăng nhập, phiên, 2FA,<br/>tài khoản, khóa công khai"]
+    task["<b>task</b><br/>nhiệm vụ, chữ ký, nhật ký,<br/>file, chat WS, bản sao"]
+    ledger["<b>ledger</b><br/>neo đầu chuỗi lên chain"]
+    mysql[("<b>MySQL 8</b><br/>2 schema, 2 tài khoản")]
+    anvil[("<b>Anvil</b><br/>AnchorRegistry")]
   end
 
+  spa -- "HTTPS + WSS" --> caddy
+  caddy --> gateway
+  gateway -- "auth, me, users, admin" --> identity
+  gateway -- "tasks, attachments, /ws..." --> task
+  gateway -- "admin/ledger" --> ledger
+  task -- "/internal: authenticate,<br/>directory" --> identity
+  ledger -- "/internal:<br/>chain-head, verify-log" --> task
+  identity --> mysql
+  task --> mysql
+  ledger --> anvil
+
+  classDef internal fill:#1168bd,stroke:#0b4884,color:#fff
+  classDef store fill:#438dd5,stroke:#2e6295,color:#fff
+  class spa,caddy,gateway,identity,task,ledger internal
+  class ls,mysql,anvil store
+```
+
+Không vẽ để sơ đồ gọn, nhưng có thật:
+
+| Ai gọi ai | Để làm gì |
+| --- | --- |
+| identity → task (`/internal/identity/*`) | Hạ cấp mật, khóa tài khoản: kiểm nhiệm vụ đang mở, ngắt WebSocket |
+| ledger → identity (`/internal/authenticate`) | Kiểm phiên của Quản trị viên khi bấm Neo ngay, Kiểm với chain |
+| task → volume `task-uploads`, `task-keys` | File bản mã; khóa ký biên nhận và gói |
+| ledger → volume `ledger-keys` | Ví server để ghi lên chain |
+
+Mọi lời gọi `/internal` mang `X-Internal-Token`; gateway không định tuyến `/internal` nên trình duyệt không
+gọi tới được (mục 5.1).
+
+### 2b. Bản sao (IPFS riêng và follower)
+
+```mermaid
+flowchart LR
+  subgraph vps["VPS"]
+    task["<b>task</b><br/>đóng gói mỗi 10 phút"]
+    ipfs[("<b>IPFS node</b><br/>kubo, mạng riêng")]
+    task -- "add, pin" --> ipfs
+  end
   subgraph other["Máy của bên khác"]
-    fscript["<b>replica-follow.mjs</b><br/>[Container: Node script]<br/>Kiểm gói, ghim, cảnh báo"]
-    fipfs[("<b>IPFS follower</b><br/>[Container: kubo]<br/>Giữ các gói đã ghim")]
+    fscript["<b>replica-follow.mjs</b><br/>kiểm, ghim, cảnh báo"]
+    fipfs[("<b>IPFS follower</b><br/>giữ các gói")]
+    fscript -- "pin, cat" --> fipfs
   end
+  fscript -- "GET /replica/head<br/>(HTTPS, khóa follower)" --> task
+  fipfs <-- "libp2p cổng 4001<br/>(chỉ node có swarm key)" --> ipfs
 
-  user --> spa
-  spa <--> ls
-  spa -- "HTTPS JSON, WSS<br/>cookie phiên + X-CSRF-Token" --> caddy
-  caddy -- "HTTPS (mạng docker)" --> gateway
-  gateway -- "/api/v1/auth, me, users, admin" --> identity
-  gateway -- "/api/v1/tasks, archive, attachments,<br/>ws-ticket, server-key, replica, /ws" --> task
-  gateway -- "/api/v1/admin/ledger" --> ledger
-  task -- "/internal: authenticate, directory,<br/>access-log (X-Internal-Token)" --> identity
-  identity -- "/internal: open-tasks-above,<br/>disconnect-user" --> task
-  ledger -- "/internal: chain-head, verify-log" --> task
-  ledger -- "/internal: authenticate" --> identity
-  identity -- "SQL (identity_app)" --> mysql
-  task -- "SQL (task_app)" --> mysql
-  task --- vol
-  ledger -- "JSON-RPC" --> anvil
-  ledger --- vol
-  task -- "HTTP API: add, pin, cat" --> ipfs
-  fscript -- "GET /api/v1/replica/head<br/>(Bearer khóa follower)" --> caddy
-  fscript -- "HTTP API: swarm connect, pin, cat" --> fipfs
-  fipfs <-- "libp2p TCP 4001<br/>(chỉ node có swarm key)" --> ipfs
-
-  classDef person fill:#08427b,stroke:#052e56,color:#fff
   classDef internal fill:#1168bd,stroke:#0b4884,color:#fff
   classDef store fill:#438dd5,stroke:#2e6295,color:#fff
   classDef external fill:#999,stroke:#6b6b6b,color:#fff
-  class user person
-  class spa,caddy,gateway,identity,task,ledger internal
-  class ls,mysql,anvil,ipfs,vol store
+  class task internal
+  class ipfs store
   class fscript,fipfs external
 ```
+
+Request của follower thật ra đi qua Caddy và gateway như mọi request khác (vẽ thẳng tới task cho gọn).
 
 | Container | Dữ liệu sở hữu | Ghi chú cho người bảo trì |
 | --- | --- | --- |
