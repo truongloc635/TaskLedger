@@ -1,5 +1,5 @@
 # TaskLedger · MySQL 8 và chain Anvil cho máy phát triển và máy demo
-# Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql   (hoặc anvil)
+# Chạy:  docker compose up -d        Xem log:  docker compose logs -f mysql   (hoặc anvil, ipfs)
 # GĐ4: thêm --profile services để chạy luôn gateway + 3 service trong docker (npm run services:up).
 # Deploy VPS: thêm --profile deploy để có Caddy (HTTPS thật) đứng trước gateway (npm run deploy:up),
 #      xem docs/07 Deploy VPS.md.
@@ -81,6 +81,34 @@ services:
       timeout: 3s
       retries: 20
 
+  # A GĐ1 bản sao: node IPFS (kubo) giữ các gói bản sao của nhật ký nhiệm vụ. Node của BÊN KHÁC
+  # (follower, deploy/replica-follower/) kéo gói về qua cổng swarm 4001 và tự ghim lại.
+  # - MẠNG RIÊNG: deploy/ipfs/001-private-network.sh đặt swarm key (IPFS_SWARM_KEY trong .env), bỏ
+  #   bootstrap công khai, tắt định tuyến HTTP công khai. Node không có khóa không nối vào được.
+  # - API 5001 là quyền QUẢN TRỊ node: chỉ mở cho máy local (npm run dev) và mạng docker (task-service).
+  # - Cổng swarm 4001: ở máy chỉ mở 127.0.0.1; trên VPS đặt IPFS_SWARM_BIND=0.0.0.0 để follower nối vào
+  #   (và mở 4001/tcp ở tường lửa, xem docs/07 Deploy VPS.md).
+  # IPFS tắt thì nhiệm vụ vẫn chạy bình thường, chỉ việc đóng gói báo lỗi rồi lượt sau thử lại.
+  ipfs:
+    image: ipfs/kubo:v0.34.1
+    container_name: taskledger-ipfs
+    restart: unless-stopped
+    environment:
+      LIBP2P_FORCE_PNET: "1"   # không có swarm key thì kubo từ chối chạy, không lỡ tay vào mạng công khai
+      IPFS_SWARM_KEY_HEX: ${IPFS_SWARM_KEY:?Hay dat IPFS_SWARM_KEY trong file .env (npm run env:init)}
+      IPFS_PEERS: ${IPFS_PEERS:-}
+    ports:
+      - "127.0.0.1:${IPFS_API_PORT:-5001}:5001"
+      - "${IPFS_SWARM_BIND:-127.0.0.1}:4001:4001"
+    volumes:
+      - ipfs-data:/data/ipfs
+      - ./deploy/ipfs/001-private-network.sh:/container-init.d/001-private-network.sh:ro
+    healthcheck:
+      test: ["CMD", "ipfs", "id"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   # ===================== GĐ4 microservice: các service chạy trong docker =====================
   # Chỉ bật khi có --profile services. Cả 4 dùng chung một image (Dockerfile), khác lệnh chạy.
   # Chỉ gateway publish cổng ra máy; identity, task, ledger chỉ gọi được từ trong mạng của compose.
@@ -139,6 +167,10 @@ services:
     environment:
       <<: *service-env
       MYSQL_TASK_PASSWORD: ${MYSQL_TASK_PASSWORD}
+      # A GĐ1 bản sao. KHÔNG depends_on ipfs: IPFS tắt thì task-service vẫn phải chạy.
+      REPLICA_IPFS_API_URL: http://ipfs:5001
+      REPLICA_INTERVAL_MINUTES: ${REPLICA_INTERVAL_MINUTES:-10}
+      REPLICA_FOLLOWER_TOKEN: ${REPLICA_FOLLOWER_TOKEN:-}
     volumes:
       - task-uploads:/app/server/uploads   # file đính kèm (bản mã), giữ lại khi tạo lại container
       - task-keys:/app/server/keys         # khóa ký biên nhận của server
@@ -230,3 +262,4 @@ volumes:
   task-uploads:
   task-keys:
   ledger-keys:
+  ipfs-data:

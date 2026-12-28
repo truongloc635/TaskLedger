@@ -29,6 +29,7 @@ const TASK_TABLES = [
   'task_events',
   'task_event_chain_head',
   'ws_tickets',
+  'replica_bundles',
 ];
 const databases = { identity: identityDb, task: taskDb };
 

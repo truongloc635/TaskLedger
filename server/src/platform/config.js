@@ -99,6 +99,17 @@ export const config = Object.freeze({
     // Bao nhiêu phút neo một lần (chỉ neo khi có dòng nhật ký mới). 0 là tắt job, chỉ neo bằng nút.
     anchorIntervalMinutes: Number(process.env.LEDGER_ANCHOR_INTERVAL_MINUTES ?? 10),
   },
+  // A GĐ1 bản sao: đóng nhật ký thành gói, đưa lên mạng IPFS riêng để node của bên khác giữ bản sao.
+  replica: {
+    // HTTP API của node IPFS (kubo) cạnh server. Chỉ mở trong máy / mạng docker, không ra Internet.
+    ipfsApiUrl: process.env.REPLICA_IPFS_API_URL || 'http://127.0.0.1:5001',
+    // Bao nhiêu phút đóng gói một lần (chỉ khi có dòng nhật ký mới). 0 là tắt job, chỉ đóng bằng nút.
+    intervalMinutes: Number(process.env.REPLICA_INTERVAL_MINUTES ?? 10),
+    // Khóa follower gửi kèm khi hỏi gói mới nhất (GET /api/v1/replica/head). Trống thì tắt API đó.
+    followerToken: process.env.REPLICA_FOLLOWER_TOKEN || '',
+    // Tối đa bao nhiêu dòng nhật ký một gói: gói nhỏ thì follower kéo về nhanh, lỗi giữa chừng mất ít.
+    maxEventsPerBundle: 500,
+  },
   jwtSecret: process.env.JWT_SECRET,
   totpEncKey: Buffer.from(process.env.TOTP_ENC_KEY, 'hex'),
   // GĐ2c: mỗi phần một schema, một tài khoản MySQL (database/08_split_schemas.sql).

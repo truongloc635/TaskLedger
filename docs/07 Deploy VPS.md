@@ -9,10 +9,13 @@ Internet bằng HTTPS thật. Mọi lệnh đều chạy được lại từ đ�
 Trình duyệt ──HTTPS (Let's Encrypt)──> Caddy :443 ──HTTPS (tự ký)──> gateway :8443 ──HTTP nội bộ──> identity / task / ledger
                                         (container)                  (container)                       │         │       │
                                                                                                       MySQL ◄────┘       └──> Anvil
+                                                                                                                 │
+                                       máy follower (bên khác) ◄── swarm :4001, mạng IPFS riêng ──> kubo ◄────┘ (task đóng gói nhật ký, mục 11)
 ```
 
 - **Chỉ Caddy mở cổng ra Internet** (80, 443). Gateway, MySQL, Anvil chỉ nghe `127.0.0.1` hoặc mạng
-  docker; firewall `ufw` của VPS cũng chỉ mở 22, 80, 443.
+  docker; firewall `ufw` của VPS cũng chỉ mở 22, 80, 443. Ngoại lệ duy nhất: cổng swarm 4001 của node
+  IPFS cho follower (mục 11), và cổng đó chỉ nói chuyện với node có swarm key.
 - **Caddy** tự xin và tự gia hạn chứng chỉ Let's Encrypt cho tên miền, chuyển `http` sang `https`,
   chuyển cả WebSocket `/ws`. Cấu hình ở `deploy/Caddyfile`.
 - **Gateway vẫn y như khi chạy ở máy**, chỉ khác hai biến: `PUBLIC_ORIGIN` (origin trình duyệt dùng) và
@@ -192,11 +195,45 @@ ledger và chứng chỉ.
 | Gateway log `EACCES` khi đọc khóa | Chủ file `certs/localhost-key.pem` không phải uid 1000: `sudo chown 1000:1000 certs/*` |
 | Build bị `Killed` | Hết RAM: kiểm swap đã bật (`free -h`) |
 | Access log ghi mọi người cùng một IP 172.x | Quên `GATEWAY_TRUSTED_PROXY=private` (mục 7) |
+| `up` báo `Hay dat IPFS_SWARM_KEY` | `.env` cũ chưa có biến của bản sao: chạy lại lệnh init-env ở mục 5.2 (chỉ thêm biến thiếu) |
+| Follower báo `Chưa nối được tới /dns4/...:4001` | Chưa mở 4001/tcp ở NSG Azure hoặc `ufw`, hoặc thiếu `IPFS_SWARM_BIND=0.0.0.0` (mục 11) |
 
 ## 10. Giới hạn của bản deploy này
 
 - **Anvil là chain thử nghiệm** chạy ngay trên VPS: mốc neo có giá trị minh họa, không phải bằng chứng
   công khai như mạng Ethereum thật. Đổi sang testnet công khai là việc riêng, chưa làm.
-- Một máy duy nhất: máy tắt là web tắt. Không có cân bằng tải, không có bản sao DB.
+- Một máy duy nhất: máy tắt là web tắt. Không có cân bằng tải. Bản sao nhật ký trên IPFS (mục 11) giữ
+  được dữ liệu nhưng chưa có công cụ dựng lại (A GĐ3 bản sao), và chưa có file đính kèm (A GĐ2).
 - Backup làm bằng tay (mục 8), chưa có lịch tự động.
 - Chỉ hỗ trợ chế độ tách service (`--profile services`). Bản chạy chung (`npm run dev`) không dùng để deploy.
+
+## 11. Bản sao nhật ký trên IPFS (A GĐ1 bản sao)
+
+task-service đóng các dòng nhật ký mới thành **gói** (kèm ảnh chụp nhiệm vụ ở dạng bản mã) mỗi 10 phút,
+đưa lên node IPFS `ipfs` chạy trên VPS. Một **follower** ở máy khác kéo gói về, tự kiểm, rồi ghim lại.
+Thiết kế và cách cài follower: `deploy/replica-follower/README.md`. Trên VPS làm một lần:
+
+```bash
+cd ~/taskledger && git pull
+# 1. Thêm biến mới vào .env (IPFS_SWARM_KEY, REPLICA_FOLLOWER_TOKEN...): chỉ thêm biến thiếu, không đổi biến cũ
+docker run --rm -v "$PWD":/app -w /app node:24-alpine node scripts/init-env.mjs
+# 2. Mở cổng swarm cho follower
+sed -i 's/^IPFS_SWARM_BIND=.*/IPFS_SWARM_BIND=0.0.0.0/' .env
+sudo ufw allow 4001/tcp
+# 3. Bảng sổ gói (backup trước như mục 6)
+docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < database/09_replica.sql
+# 4. Chạy lại
+docker compose --profile services --profile deploy up -d --build --wait
+docker compose logs ipfs | grep -E 'private network|ready'
+```
+
+Ngoài `ufw`, **mở 4001/tcp ở NSG của Azure** (Portal → máy ảo → Networking → Add inbound port rule:
+TCP 4001). Đây là thiết lập bảo mật của tài khoản Azure nên bạn tự làm.
+
+Kiểm: sau 10 phút (hoặc bấm đóng gói trong trang quản trị ở GĐ4), `docker compose logs task | grep replica`
+có dòng `Đã đưa ... gói lên IPFS`. Chép `IPFS_SWARM_KEY` và `REPLICA_FOLLOWER_TOKEN` từ `.env` của VPS
+sang máy follower qua SSH.
+
+**Vì sao mở thêm cổng mà không giảm an toàn:** 4001 là cổng libp2p. Mạng IPFS riêng (swarm key) mã hóa
+và xác thực ngay lúc bắt tay; node không có khóa bị ngắt trước khi trao đổi được byte dữ liệu nào. API
+quản trị node (5001) vẫn chỉ nghe trong mạng docker.

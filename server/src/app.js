@@ -11,6 +11,8 @@ import {
   attachmentsRouter,
   wsTicketRouter,
   serverKeyRouter,
+  replicaAdminRouter,
+  replicaFollowerRouter,
 } from './task/index.js';
 import { ledgerAdminRouter } from './ledger/index.js';
 import { errorHandler } from './platform/http.js';
@@ -64,12 +66,14 @@ app.use('/api/v1/me', meRouter);
 app.use('/api/v1/admin', adminUsersRouter);
 app.use('/api/v1/admin', auditAdminRouter); // nhật ký nhiệm vụ (phần nhiệm vụ)
 app.use('/api/v1/admin', ledgerAdminRouter); // A GĐ3: neo mốc chuỗi nhật ký lên chain (phần ledger)
+app.use('/api/v1/admin', replicaAdminRouter); // A GĐ1 bản sao: gói nhật ký trên IPFS (phần nhiệm vụ)
 app.use('/api/v1/tasks', tasksRouter); // M05
 app.use('/api/v1/users', usersRouter); // M05
 app.use('/api/v1/archive', archiveRouter); // M05
 app.use('/api/v1/attachments', attachmentsRouter); // M05
 app.use('/api/v1/ws-ticket', wsTicketRouter); // M08
 app.use('/api/v1/server-key', serverKeyRouter); // A GĐ7: khóa công khai kiểm biên nhận
+app.use('/api/v1/replica', replicaFollowerRouter); // A GĐ1 bản sao: node follower hỏi gói mới nhất
 // TODO M09: app.use('/api/v1/admin', securityAdminRouter);
 
 app.use('/api', (_req, res) =>

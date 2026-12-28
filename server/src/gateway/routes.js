@@ -5,6 +5,7 @@
 export const ROUTES = [
   { prefix: '/api/v1/admin/task-events', service: 'task' },
   { prefix: '/api/v1/admin/ledger', service: 'ledger' },
+  { prefix: '/api/v1/admin/replica', service: 'task' }, // A GĐ1 bản sao
   { prefix: '/api/v1/admin', service: 'identity' },
   { prefix: '/api/v1/auth', service: 'identity' },
   { prefix: '/api/v1/me', service: 'identity' },
@@ -14,6 +15,7 @@ export const ROUTES = [
   { prefix: '/api/v1/attachments', service: 'task' },
   { prefix: '/api/v1/ws-ticket', service: 'task' },
   { prefix: '/api/v1/server-key', service: 'task' },
+  { prefix: '/api/v1/replica', service: 'task' }, // A GĐ1 bản sao: node follower
 ];
 
 /** Service phụ trách một đường dẫn, hoặc null. Khớp cả đoạn: /api/v1/meX không thuộc /api/v1/me. */

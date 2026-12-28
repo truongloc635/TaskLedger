@@ -3,7 +3,7 @@ import https from 'node:https';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { app } from './app.js';
 import { config } from './platform/config.js';
-import { attachWebSocket, startOverdueJob, pingTaskDatabase } from './task/index.js';
+import { attachWebSocket, startOverdueJob, startReplicaJob, pingTaskDatabase } from './task/index.js';
 import { pingIdentityDatabase } from './identity/index.js';
 import { startAnchorJob } from './ledger/index.js';
 
@@ -32,5 +32,11 @@ server.listen(config.port, async () => {
   startAnchorJob(minutes);
   console.log(
     `  Neo lên chain: ${minutes > 0 ? `mỗi ${minutes} phút` : 'tắt (chỉ neo bằng nút)'} tại ${config.ledger.rpcUrl}`,
+  );
+  // A GĐ1 bản sao: đóng gói nhật ký lên IPFS định kỳ (IPFS tắt thì chỉ ghi log, server vẫn chạy)
+  const replicaMinutes = config.replica.intervalMinutes;
+  startReplicaJob(replicaMinutes);
+  console.log(
+    `  Bản sao IPFS: ${replicaMinutes > 0 ? `mỗi ${replicaMinutes} phút` : 'tắt (chỉ đóng gói bằng nút)'} tại ${config.replica.ipfsApiUrl}`,
   );
 });

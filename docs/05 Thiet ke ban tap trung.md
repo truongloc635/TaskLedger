@@ -127,3 +127,28 @@ Mục 1 bỏ blockchain vì chain giữ **luật nghiệp vụ**: mỗi hành đ
 - Code ở `server/src/ledger/` (4 lớp). Phần này không có bảng MySQL nào và chỉ hỏi phần nhiệm vụ qua `task/index.js` (`ledgerHooks`).
 - API mới: `GET /admin/ledger`, `POST /admin/ledger/anchor`, `GET /admin/ledger/verify`.
 - Giới hạn: Anvil vẫn chạy trên chính máy chủ (mục 1, ý 1 vẫn đúng). Người chiếm cả máy xóa trắng được chain, nhưng việc đó lộ ra (contract đổi địa chỉ, mất hết mốc) và họ không bịa được mốc cũ khớp với lịch sử đã sửa. Trỏ `LEDGER_RPC_URL` sang một chain do bên khác giữ là đủ để chống cả việc đó, code không đổi.
+
+## 10. A GĐ1 bản sao: dữ liệu nằm cả ở nơi máy chủ không với tới
+
+Mục 3 và mục 9 chỉ **phát hiện** việc sửa lịch sử. Người nắm cả máy chủ xóa trắng MySQL và Anvil (cùng
+máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trung**: không một bên nào được nắm mọi bản sao.
+
+| | Trước | A GĐ1 bản sao |
+| --- | --- | --- |
+| Bản sao dữ liệu | Chỉ có MySQL trên VPS | Gói nhật ký trên IPFS, ghim ở node follower của **bên khác** |
+| Ai xóa được | Người nắm VPS | Không ai từ xa: follower chỉ ghim thêm, không có lệnh gỡ |
+| Viết lại lịch sử rồi gửi lại | | Follower từ chối (`FORK`), giữ bản cũ làm bằng chứng |
+| Luồng nhiệm vụ | | Không đổi: IPFS tắt thì chỉ việc đóng gói báo 503 |
+
+- Gói (`shared/src/replicaBundle.js`): đoạn nhật ký mới, ảnh chụp các nhiệm vụ liên quan (bản mã), móc
+  vào gói trước bằng `prevCid` và `prevEntryHash`, ký bằng khóa ký biên nhận của server. Không có chat:
+  chat bị xóa khi nhiệm vụ kết thúc theo thiết kế.
+- Server tự kiểm gói bằng đúng hàm của follower trước khi đưa lên, và dừng nếu nhật ký đã gửi bị viết
+  lại (`REPLICA_FORK`) hay chuỗi hash trong database đứt (`REPLICA_LOG_BROKEN`).
+- Mạng IPFS **riêng** (swarm key, không bootstrap công khai, định tuyến chỉ qua DHT riêng): bản mã và
+  siêu dữ liệu không ra mạng công khai.
+- Code: `server/src/task/{domain/replicaRules.js, application/replicaService.js, infra/ipfs/,
+  infra/mysql/replicaRepository.js, present/http/replicaRoutes.js, present/jobs/replicaJob.js}`,
+  `database/09_replica.sql`, `scripts/replica-follow.mjs`, `deploy/ipfs/`, `deploy/replica-follower/`.
+- API: `GET /admin/replica`, `POST /admin/replica/publish` (ADMIN), `GET /replica/head` (khóa follower).
+- Còn lại: file đính kèm và dữ liệu identity (GĐ2), công cụ dựng lại database từ gói (GĐ3), giao diện (GĐ4).

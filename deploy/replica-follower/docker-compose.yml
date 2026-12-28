@@ -1,0 +1,35 @@
+# Node IPFS của FOLLOWER (A GĐ1 bản sao): chạy trên máy của BÊN KHÁC, không phải VPS.
+# Cùng image, cùng script mạng riêng với node của server (deploy/ipfs/001-private-network.sh), cùng
+# swarm key (IPFS_SWARM_KEY). Khác node server ở hai điểm:
+#   - không mở cổng swarm ra ngoài: follower tự gọi tới server, không ai cần gọi tới follower;
+#   - API ở cổng 5101 (để chạy chung máy với bản dev của server, vốn dùng 5001), chỉ 127.0.0.1.
+# Script scripts/replica-follow.mjs nói chuyện với node này để kéo gói về, kiểm, rồi ghim.
+#
+#   npm run replica:follower:up     bật node
+#   npm run replica:follow          chạy follower
+name: taskledger-follower
+
+services:
+  ipfs:
+    image: ipfs/kubo:v0.34.1
+    container_name: taskledger-follower-ipfs
+    restart: unless-stopped
+    environment:
+      LIBP2P_FORCE_PNET: "1"
+      IPFS_SWARM_KEY_HEX: ${IPFS_SWARM_KEY:?Hay dat IPFS_SWARM_KEY trong deploy/replica-follower/.env}
+      IPFS_PEERS: ""
+    ports:
+      - "127.0.0.1:${FOLLOWER_IPFS_API_PORT:-5101}:5001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # chạy thử trên cùng máy với server (Linux cũng hiểu tên này)
+    volumes:
+      - follower-ipfs-data:/data/ipfs   # CÁC GÓI ĐÃ GHIM NẰM Ở ĐÂY: đừng xóa volume này
+      - ../ipfs/001-private-network.sh:/container-init.d/001-private-network.sh:ro
+    healthcheck:
+      test: ["CMD", "ipfs", "id"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  follower-ipfs-data:

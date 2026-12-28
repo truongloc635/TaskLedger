@@ -11,6 +11,8 @@ attacks/.env.attack
 # A GĐ7: khóa ký biên nhận của server và các file mốc neo xuất ra (cất ở nơi khác, không để trong repo)
 server/keys/
 anchors/
+# A GĐ1 bản sao: trạng thái của follower (danh sách gói đã ghim, khóa server đã ghi nhớ)
+deploy/replica-follower/state/
 
 # Sinh ra khi chạy
 client/dist/

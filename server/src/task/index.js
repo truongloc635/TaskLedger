@@ -11,13 +11,16 @@ export { archiveRouter } from './present/http/archiveRoutes.js';
 export { wsTicketRouter } from './present/http/wsTicketRoutes.js';
 export { serverKeyRouter } from './present/http/serverKeyRoutes.js';
 export { auditAdminRouter } from './present/http/auditAdminRoutes.js';
+// A GĐ1 bản sao: trang quản trị bản sao IPFS và API cho node follower
+export { replicaAdminRouter, replicaFollowerRouter } from './present/http/replicaRoutes.js';
 
 // WebSocket chat (gắn vào server HTTPS ở index.js) và job báo quá hạn
 export { attachWebSocket } from './present/ws/server.js';
 export { startOverdueJob } from './present/jobs/overdue.js';
+export { startReplicaJob } from './present/jobs/replicaJob.js';
 
 // Use case cho script dòng lệnh (scripts/anchor.js) và test
-export { auditService, overdueService, wsTicketService, serverSigner } from './wiring.js';
+export { auditService, overdueService, wsTicketService, serverSigner, replicaService } from './wiring.js';
 
 // Cho phần identity (qua identity/infra/inprocess/taskContext.js): findOpenTasksAbove, disconnectUser
 export { identityHooks } from './wiring.js';

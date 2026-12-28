@@ -10,6 +10,7 @@
 | 06_device_bound_keys.sql | A GĐ9: xóa cột `enc_private_key`, khóa bí mật chỉ nằm trên thiết bị. Chạy trên database có dữ liệu thì tài khoản cũ không mở khóa được nữa, nên `npm run db:reset` | Có |
 | 07_retired_user_keys.sql | A GĐ10: bảng chỉ-thêm cất khóa công khai đã thôi dùng khi Quản trị viên cấp lại khóa, để chữ ký cũ vẫn kiểm được (chỉ thêm bảng) | Có |
 | 08_split_schemas.sql | GĐ2c microservice: dời bảng sang `taskledger_identity` và `taskledger_task`, bỏ khóa ngoại chéo sang `users`, tạo tài khoản `identity_app`, `task_app`, xóa `taskledger_app` và schema `taskledger` cũ. Giữ nguyên dữ liệu | Có |
+| 09_replica.sql | A GĐ1 bản sao: bảng chỉ-thêm `replica_bundles` (sổ các gói bản sao đã đưa lên IPFS), quyền SELECT, INSERT cho `task_app`. Chỉ thêm bảng, chạy được trên database đã có dữ liệu | Có |
 
 Sau khi chạy (Docker hay chạy tay), đặt mật khẩu thật cho hai tài khoản theo `.env`: `npm run db:password` (đọc `MYSQL_IDENTITY_PASSWORD`, `MYSQL_TASK_PASSWORD`).
 
@@ -18,7 +19,7 @@ Sau khi chạy (Docker hay chạy tay), đặt mật khẩu thật cho hai tài 
 | Schema | Tài khoản | Bảng |
 |---|---|---|
 | `taskledger_identity` | `identity_app` | users, refresh_tokens, access_logs, security_events, ip_bans, retired_user_keys |
-| `taskledger_task` | `task_app` | tasks, task_members, task_feedbacks, submissions, attachments, messages, task_events, task_event_chain_head, ws_tickets |
+| `taskledger_task` | `task_app` | tasks, task_members, task_feedbacks, submissions, attachments, messages, task_events, task_event_chain_head, ws_tickets, replica_bundles |
 
 Mỗi tài khoản chỉ có quyền trên schema của mình, nên code nhiệm vụ không JOIN sang `users` được nữa (MySQL từ chối, có test trong `server/test/pool.test.js`). Cần tên, vai trò, khóa của ai thì task-service hỏi identity-service. Khóa ngoại trỏ sang `users` bị bỏ; khóa ngoại trong cùng schema vẫn giữ.
 
@@ -41,7 +42,7 @@ docker compose up -d
 docker compose logs -f mysql  # chờ dòng "ready for connections" lần thứ hai
 ```
 
-Lần đầu khởi động, MySQL tự chạy 8 file trên theo thứ tự tên (04 chỉ có tác dụng với dữ liệu mẫu). Các lần sau không chạy lại.
+Lần đầu khởi động, MySQL tự chạy 9 file trên theo thứ tự tên (04 chỉ có tác dụng với dữ liệu mẫu). Các lần sau không chạy lại.
 Muốn tạo lại từ đầu: `docker compose down -v` (xóa hết dữ liệu) rồi `docker compose up -d`.
 
 Vào MySQL trong container:

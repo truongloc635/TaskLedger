@@ -9,6 +9,8 @@ import * as attachmentRepository from './infra/mysql/attachmentRepository.js';
 import * as taskEventRepository from './infra/mysql/taskEventRepository.js';
 import * as messageRepository from './infra/mysql/messageRepository.js';
 import * as wsTicketRepository from './infra/mysql/wsTicketRepository.js';
+import * as replicaRepository from './infra/mysql/replicaRepository.js';
+import * as ipfsClient from './infra/ipfs/ipfsClient.js';
 import * as serverSigningKey from './infra/security/serverSigningKey.js';
 import * as fileStorage from './infra/storage/fileStorage.js';
 import * as connections from './infra/realtime/connections.js';
@@ -24,6 +26,8 @@ import { makeAuditService } from './application/auditService.js';
 import { makeWsTicketService } from './application/wsTicketService.js';
 import { makeOverdueService } from './application/overdueService.js';
 import { makeChatService } from './application/chatService.js';
+import { makeReplicaService } from './application/replicaService.js';
+import { config } from '../platform/config.js';
 
 /**
  * Port Realtime, cài bằng phòng chat và kết nối WebSocket trong infra/realtime.
@@ -63,6 +67,14 @@ export const auditService = makeAuditService(deps);
 export const wsTicketService = makeWsTicketService(deps);
 export const overdueService = makeOverdueService(deps);
 export const chatService = makeChatService(deps);
+// A GĐ1 bản sao: đóng nhật ký thành gói, đưa lên IPFS cho node của bên khác giữ
+export const replicaService = makeReplicaService({
+  replicas: replicaRepository,
+  ipfs: ipfsClient,
+  signer: serverSigningKey,
+  taskEvents: taskEventRepository,
+  maxEventsPerBundle: config.replica.maxEventsPerBundle,
+});
 // Khóa công khai của server (GET /server-key) và kiểm chữ ký server (test)
 export const serverSigner = serverSigningKey;
 

@@ -9,6 +9,8 @@ import {
   wsTicketRouter,
   serverKeyRouter,
   auditAdminRouter,
+  replicaAdminRouter,
+  replicaFollowerRouter,
 } from './index.js';
 import { internalRouter } from './present/http/internalRoutes.js';
 
@@ -26,6 +28,8 @@ export function buildTaskServiceApp() {
       app.use('/api/v1/ws-ticket', wsTicketRouter);
       app.use('/api/v1/server-key', serverKeyRouter);
       app.use('/api/v1/admin', auditAdminRouter);
+      app.use('/api/v1/admin', replicaAdminRouter);
+      app.use('/api/v1/replica', replicaFollowerRouter);
       app.use('/internal', internalRouter);
     },
   });
