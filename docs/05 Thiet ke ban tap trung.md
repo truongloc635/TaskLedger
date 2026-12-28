@@ -128,7 +128,7 @@ Mục 1 bỏ blockchain vì chain giữ **luật nghiệp vụ**: mỗi hành đ
 - API mới: `GET /admin/ledger`, `POST /admin/ledger/anchor`, `GET /admin/ledger/verify`.
 - Giới hạn: Anvil vẫn chạy trên chính máy chủ (mục 1, ý 1 vẫn đúng). Người chiếm cả máy xóa trắng được chain, nhưng việc đó lộ ra (contract đổi địa chỉ, mất hết mốc) và họ không bịa được mốc cũ khớp với lịch sử đã sửa. Trỏ `LEDGER_RPC_URL` sang một chain do bên khác giữ là đủ để chống cả việc đó, code không đổi.
 
-## 10. A GĐ1 bản sao: dữ liệu nằm cả ở nơi máy chủ không với tới
+## 10. Bản sao phi tập trung (A GĐ1–GĐ4 bản sao): dữ liệu nằm cả ở nơi máy chủ không với tới
 
 Mục 3 và mục 9 chỉ **phát hiện** việc sửa lịch sử. Người nắm cả máy chủ xóa trắng MySQL và Anvil (cùng
 máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trung**: không một bên nào được nắm mọi bản sao.
@@ -159,4 +159,57 @@ máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trun
   ghi bằng `verifyReplicaSequence`, gộp bằng `mergeReplicaBundles` trong `shared/src/replicaRestore.js`;
   chỉ ghi vào database trống; câu SQL với danh sách cột cố định). Đã diễn tập trên MySQL mới tinh: nhật
   ký khớp từng dòng với bản gốc. Quy trình: docs/07 mục 12.
-- Còn lại: giao diện (GĐ4).
+- A GĐ4 bản sao: trang Quản trị viên `/quan-tri/ban-sao` (`client/src/pages/AdminReplicaPage.jsx`): số
+  node đang nối (0 thì cảnh báo: bản sao chỉ nằm trên chính máy chủ), số gói, **số dòng chưa có bản sao**
+  (phần sẽ mất nếu máy chủ bị xóa ngay lúc này), nút "Đóng gói ngay", bảng gói gần nhất với CID để đối
+  chiếu với follower, file mất hay bị sửa, lý do dừng đóng gói.
+
+### 10.1. Hỏi đáp khi vấn đáp
+
+**"Phi tập trung" nằm ở đâu, khi đã có blockchain?** Chain Anvil chạy trên cùng VPS: nó chỉ chứng minh
+lịch sử bị sửa, không giữ dữ liệu, và người nắm VPS xóa được cả hai. Bản sao IPFS nằm ở máy của **bên
+khác** (follower). Server không có quyền gì trên máy đó: không ra lệnh gỡ ghim được, không sửa được gói đã
+ghim. Muốn xóa mọi bản sao phải chiếm được cả server lẫn mọi follower.
+
+**Vì sao IPFS, không đưa dữ liệu lên blockchain?** Blockchain lưu dữ liệu thì đắt và mọi node đều đọc
+được. IPFS lưu theo nội dung: CID là hash của nội dung, nên node nào gửi gói cũng không sửa được mà không
+đổi CID. Chain vẫn giữ vai nhân chứng (mục 9), IPFS giữ dữ liệu.
+
+**Vì sao không dùng IPFS Cluster?** Pinset của Cluster đồng bộ hai chiều: server gỡ ghim là mọi node
+cũng gỡ. Follower của mình **chỉ ghim thêm**, không có code gỡ ghim.
+
+**Kẻ chiếm server sửa lịch sử rồi đóng gói lại thì sao?** Gói mới phải nối vào gói follower đang giữ
+(`prevCid`, `prevEntryHash`). Viết lại dòng cũ thì không nối được: follower báo `FORK`, ngừng nhận, giữ bản
+cũ làm bằng chứng. Xóa database rồi làm lại từ đầu thì follower báo `SERVER_LOST_LOG`, `SERVER_ROLLED_BACK`.
+
+**Kẻ chiếm server tự ghi hành động giả của một nhân viên?** Không có khóa bí mật của nhân viên (nằm trên
+thiết bị của họ) thì không ký được: follower báo `BAD_USER_SIGNATURE`. Khai một khóa giả cho nhân viên đó
+rồi ký bằng khóa giả: follower đã ghi nhớ khóa thật, báo `USER_KEY_SWAPPED` (trừ khi khóa cũ nằm trong
+danh sách khóa đã thôi dùng, tức cấp lại khóa đúng quy trình).
+
+**Bản sao có làm lộ dữ liệu mật không?** Nội dung nhiệm vụ và file ở dạng **bản mã** (mã hóa đầu cuối
+trên trình duyệt), follower không đọc được. Không có chat, mật khẩu, bí mật 2FA. Mạng IPFS riêng (swarm
+key, không bootstrap công khai) nên không ai ngoài các node có khóa mạng tải được gói. Follower thấy
+được siêu dữ liệu: ai làm gì lúc nào, cấp mật, hạn chót.
+
+**Follower bị chiếm thì sao?** Nó chỉ có bản mã, không có khóa để giải. Nó xóa được bản của chính nó,
+không đụng được server hay follower khác: nên có từ hai follower ở hai bên khác nhau. Khi khôi phục, công
+cụ kiểm lại mọi gói bằng chữ ký server nên follower không chèn được gói giả.
+
+**Mất tối đa bao nhiêu dữ liệu?** Các dòng sau gói cuối: tối đa `REPLICA_INTERVAL_MINUTES` phút (mặc định
+10). Trang Bản sao hiện đúng số dòng đó. Kẻ chiếm server tắt việc đóng gói thì phần **sau** lúc bị chiếm
+không có bản sao, nhưng mọi thứ **trước** đó vẫn an toàn ở follower.
+
+**Khôi phục thế nào, đã thử chưa?** `npm run replica:restore` (docs/07 mục 12): kiểm hết gói, chỉ ghi vào
+database trống, rồi kiểm lại chuỗi. Đã diễn tập trên MySQL mới tinh: 2.340 dòng nhật ký khớp checksum với
+bản gốc. Người dùng phải được cấp mật khẩu tạm và thiết lập lại 2FA (bản sao cố ý không có hai thứ đó).
+
+**Vì sao follower không báo kết quả kiểm về server?** Kẻ chiếm server sẽ tắt hay giả tín hiệu đó. Cảnh báo
+nằm ở máy follower, người giữ follower tự xem.
+
+**Giới hạn đã biết:**
+
+- Lần chạy đầu, follower tin khóa server nó thấy (như SSH): server đã bị chiếm từ trước lần đó thì không
+  phát hiện được. Nên so mã khóa với `GET /api/v1/server-key` bằng một kênh khác khi dựng follower.
+- Follower không tự báo khi server **ngừng** đưa gói mới (chỉ thấy "không có gì mới").
+- Mất khóa ký server (`server/keys/`) thì sau khi khôi phục, follower phải xác nhận khóa mới bằng tay.

@@ -1,7 +1,7 @@
 // Router BẢN SAO IPFS (A GĐ1 bản sao). Hai router vì hai loại người gọi khác nhau:
 //
 // replicaAdminRouter, gắn ở /api/v1/admin, chỉ ADMIN:
-//   GET   /replica           tình trạng node IPFS, 20 gói mới nhất, số dòng chưa đóng gói
+//   GET   /replica           tình trạng node IPFS, 20 gói mới nhất, số dòng chưa đóng gói, chu kỳ tự đóng gói
 //   POST  /replica/publish   đóng gói ngay các dòng nhật ký mới (nếu có)
 //
 // replicaFollowerRouter, gắn ở /api/v1/replica, cho node follower (scripts/replica-follow.mjs):
@@ -27,7 +27,7 @@ replicaAdminRouter.use('/replica', requireAuth, requireRole(ROLE.ADMIN));
 replicaAdminRouter.get(
   '/replica',
   asyncHandler(async (req, res) => {
-    res.json(await replicaService.getStatus());
+    res.json({ ...(await replicaService.getStatus()), intervalMinutes: config.replica.intervalMinutes });
   }),
 );
 

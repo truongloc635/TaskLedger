@@ -230,8 +230,9 @@ docker compose logs ipfs | grep -E 'private network|ready'
 Ngoài `ufw`, **mở 4001/tcp ở NSG của Azure** (Portal → máy ảo → Networking → Add inbound port rule:
 TCP 4001). Đây là thiết lập bảo mật của tài khoản Azure nên bạn tự làm.
 
-Kiểm: sau 10 phút (hoặc bấm đóng gói trong trang quản trị ở GĐ4), `docker compose logs task | grep replica`
-có dòng `Đã đưa ... gói lên IPFS`. Chép `IPFS_SWARM_KEY` và `REPLICA_FOLLOWER_TOKEN` từ `.env` của VPS
+Kiểm: sau 10 phút (hoặc bấm **Đóng gói ngay** ở trang Quản trị → Bản sao phi tập trung), `docker compose
+logs task | grep replica` có dòng `Đã đưa ... gói lên IPFS`. Khi follower đã chạy, trang đó phải hiện ít
+nhất 1 node đang nối, và CID gói mới nhất trùng với gói cuối trong file trạng thái của follower. Chép `IPFS_SWARM_KEY` và `REPLICA_FOLLOWER_TOKEN` từ `.env` của VPS
 sang máy follower qua SSH.
 
 **Vì sao mở thêm cổng mà không giảm an toàn:** 4001 là cổng libp2p. Mạng IPFS riêng (swarm key) mã hóa

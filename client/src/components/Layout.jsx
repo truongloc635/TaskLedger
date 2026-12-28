@@ -41,6 +41,7 @@ const SIDEBAR_BY_ROLE = {
       { to: '/quan-tri/nhat-ky', icon: 'history', label: 'Nhật ký truy cập' },
       { to: '/quan-tri/an-ninh', icon: 'security', label: 'Giám sát an ninh' },
       { to: '/quan-tri/toan-ven', icon: 'verified_user', label: 'Toàn vẹn nhật ký' }, // A GĐ7
+      { to: '/quan-tri/ban-sao', icon: 'lan', label: 'Bản sao phi tập trung' }, // A GĐ4 bản sao
       { to: '/ho-so', icon: 'person', label: 'Hồ sơ' },
     ],
   },

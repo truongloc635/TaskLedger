@@ -450,6 +450,7 @@ test(
     assert.equal(typeof status.body.node.available, 'boolean');
     assert.ok(Array.isArray(status.body.bundles));
     assert.equal(typeof status.body.eventsNotReplicated, 'number');
+    assert.equal(typeof status.body.intervalMinutes, 'number'); // trang Bản sao (GĐ4) hiện chu kỳ
 
     assert.equal((await request(testApp).get('/api/v1/replica/head')).status, 401);
     assert.equal(

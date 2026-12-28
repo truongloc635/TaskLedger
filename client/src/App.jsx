@@ -4,6 +4,7 @@
 //   /dang-nhap (SC01, SC02)   /thiet-lap (SC03)   /mo-khoa (SC04)   /ho-so (SC05)
 //   /tong-quan (SC06B, giao diện 2.0)   /nhiem-vu (SC06)   /nhiem-vu/moi (SC07)   /nhiem-vu/:taskId (SC08–SC11)   /kho-luu-tru (SC12)
 //   /quan-tri/tai-khoan (SC13)   /quan-tri/nhat-ky (SC14)   /quan-tri/an-ninh (SC15, SC16)
+//   /quan-tri/toan-ven (SC17)   /quan-tri/ban-sao (bản sao phi tập trung, A GĐ4 bản sao)
 //   /kiem-tra: trang kiểm tra cài đặt của M01
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -27,6 +28,7 @@ import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
 import { AdminLogsPage } from './pages/AdminLogsPage.jsx';
 import { SecurityPage } from './pages/SecurityPage.jsx';
 import { AdminIntegrityPage } from './pages/AdminIntegrityPage.jsx';
+import { AdminReplicaPage } from './pages/AdminReplicaPage.jsx';
 
 function LoadingScreen() {
   return (
@@ -158,6 +160,14 @@ function AppRoutes() {
             element={
               <RequireReady roles={['ADMIN']}>
                 <AdminIntegrityPage />
+              </RequireReady>
+            }
+          />
+          <Route
+            path="/quan-tri/ban-sao"
+            element={
+              <RequireReady roles={['ADMIN']}>
+                <AdminReplicaPage />
               </RequireReady>
             }
           />
