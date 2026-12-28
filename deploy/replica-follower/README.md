@@ -19,24 +19,32 @@ Các lớp GĐ5–GĐ7 và chain chỉ **phát hiện** được việc sửa l�
 database (cùng chain chạy trên chính máy đó) thì dữ liệu **mất hẳn**. Follower giữ một bản sao ở chỗ
 người đó không với tới:
 
-| Câu hỏi                                                    | Trả lời                                                                           |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Gói có bị tráo giữa đường không?                           | Không: IPFS đặt tên gói bằng CID = hash nội dung, node tự kiểm nội dung khớp CID  |
-| Server bị chiếm có xóa được bản sao không?                 | Không: follower **không bao giờ gỡ ghim**, server không ra lệnh được cho nó       |
-| Server bị chiếm có viết lại lịch sử rồi gửi bản mới không? | Gửi được, nhưng follower **từ chối**: gói mới không nối vào gói đang giữ (`FORK`) |
-| Server bị chiếm có tự bịa gói không?                       | Bịa được nhưng không có khóa của người dùng: chữ ký từng hành động (GĐ6) vẫn lộ   |
-| Follower đọc được nhiệm vụ không?                          | Không: nội dung là **bản mã** mã hóa đầu cuối từ trình duyệt; không có chat       |
-| Vì sao không dùng IPFS Cluster?                            | Pinset của Cluster đồng bộ **hai chiều**: gỡ ghim ở VPS là lan sang mọi node      |
-| Vì sao mạng IPFS riêng?                                    | Mạng công khai thì ai biết CID cũng tải được, và không thu hồi được               |
+| Câu hỏi                                                    | Trả lời                                                                                                                      |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Gói có bị tráo giữa đường không?                           | Không: IPFS đặt tên gói bằng CID = hash nội dung, node tự kiểm nội dung khớp CID                                             |
+| Server bị chiếm có xóa được bản sao không?                 | Không: follower **không bao giờ gỡ ghim**, server không ra lệnh được cho nó                                                  |
+| Server bị chiếm có viết lại lịch sử rồi gửi bản mới không? | Gửi được, nhưng follower **từ chối**: gói mới không nối vào gói đang giữ (`FORK`)                                            |
+| Server bị chiếm có tự bịa hành động không?                 | Không qua được: follower kiểm **chữ ký người làm** trên từng dòng (GĐ2)                                                      |
+| Server khai khóa ký giả cho một người rồi ký thay?         | Bị bắt: follower **ghi nhớ khóa ký** của từng người, khóa đổi phải có trong danh sách khóa đã thôi dùng (`USER_KEY_SWAPPED`) |
+| Bản sao có mật khẩu, bí mật 2FA không?                     | Không: chỉ phần công khai (tên, vai trò, cấp mật, khóa công khai)                                                            |
+| Follower đọc được nhiệm vụ không?                          | Không: nội dung là **bản mã** mã hóa đầu cuối từ trình duyệt; không có chat                                                  |
+| Vì sao không dùng IPFS Cluster?                            | Pinset của Cluster đồng bộ **hai chiều**: gỡ ghim ở VPS là lan sang mọi node                                                 |
+| Vì sao mạng IPFS riêng?                                    | Mạng công khai thì ai biết CID cũng tải được, và không thu hồi được                                                          |
 
-Follower kiểm mỗi gói ba thứ (code ở `shared/src/replicaBundle.js`, có test):
+Một gói (v2) gồm: các dòng nhật ký, ảnh chụp nhiệm vụ liên quan (bản mã), phần công khai của những
+người có mặt (`users`, `retiredKeys`) và CID của từng file đính kèm (`files`, mỗi file bản mã một CID
+riêng trên IPFS). Follower kiểm mỗi gói sáu thứ (code ở `shared/src/replicaBundle.js`, có test):
 
 1. `verifyReplicaBundle`: các dòng nhật ký móc liền nhau, `entry_hash` tính lại khớp nội dung, hash nội
-   dung khớp;
+   dung khớp, danh sách file khớp các file đính kèm của nhiệm vụ;
 2. `isReplicaSignedBy`: chữ ký server đúng, bằng khóa đã ghi nhớ ở lần chạy đầu (tin lần đầu, như SSH);
-3. `verifyReplicaContinuation`: gói nối tiếp đúng gói đang giữ (số thứ tự, `prevCid`, `prevEntryHash`).
+3. `verifyReplicaContinuation`: gói nối tiếp đúng gói đang giữ (số thứ tự, `prevCid`, `prevEntryHash`);
+4. `verifyReplicaUserSignatures`: chữ ký người làm trên từng dòng (GĐ6), bằng khóa còn hiệu lực lúc ghi
+   dòng đó. Dòng chưa ký (trước GĐ6) hay tài khoản đã xóa thì chỉ đếm là "không kiểm được";
+5. `checkReplicaUserKeys`: khóa ký của từng người nối tiếp giữa các gói;
+6. từng file: ghim, đọc lại, SHA-256 khớp SHA-256 server ghi lúc nhận file.
 
-Sai một trong ba thì follower **ngừng nhận gói mới**, ghi cảnh báo vào file trạng thái, và giữ nguyên các
+Sai một thứ thì follower **ngừng nhận gói mới**, ghi cảnh báo vào file trạng thái, và giữ nguyên các
 gói cũ làm bằng chứng.
 
 ## Cài đặt (làm một lần trên máy follower)
@@ -96,6 +104,9 @@ Diễn tập mất máy chủ: `docker stop taskledger-ipfs`, rồi đọc gói 
 | `BAD_SIGNATURE`                                      | Gói không ký bằng khóa server đã ghi nhớ: server bị thay khóa, hoặc gói giả |
 | `EVENT_TAMPERED`, `CHAIN_BROKEN`, `CONTENT_TAMPERED` | Nội dung gói không khớp hash của chính nó                                   |
 | `SERVER_ROLLED_BACK`, `SERVER_LOST_LOG`              | Sổ gói trên server bị lùi lại hoặc mất: database bị xóa hay thay            |
+| `BAD_USER_SIGNATURE`                                 | Có hành động không mang chữ ký đúng của người làm: ai đó ghi thay họ        |
+| `USER_KEY_SWAPPED`                                   | Khóa ký của một người bị đổi mà không qua cấp lại khóa hợp lệ               |
+| `FILE_MISMATCH`                                      | File kéo về không khớp SHA-256 ghi trong gói                                |
 
 Điều tra xong (ví dụ server được dựng lại hợp lệ với khóa mới), xóa mục `"alert"` trong file trạng thái
 để follower chạy tiếp. Đổi khóa server thì xóa cả `"serverKey"` để follower ghi nhớ khóa mới.
@@ -104,6 +115,9 @@ Diễn tập mất máy chủ: `docker stop taskledger-ipfs`, rồi đọc gói 
 
 - Follower chỉ đồng bộ **lúc máy bật**. Server mất lúc máy follower đang tắt thì mất phần chưa kịp
   đồng bộ; phần cũ vẫn còn. Thêm follower thứ hai (máy khác) để giảm rủi ro.
-- GĐ1 chưa có file đính kèm (bản mã trong `server/uploads/`) và dữ liệu identity (khóa công khai người
-  dùng): GĐ2. Công cụ dựng lại database từ các gói: GĐ3.
+- Chưa có công cụ dựng lại database từ các gói: GĐ3. Server báo file `MISSING` (mất trên đĩa) hay
+  `HASH_MISMATCH` (bị sửa trên đĩa) thì file đó không có bản sao: follower chỉ ghi nhận.
+- Không sao lưu mật khẩu, bí mật 2FA (cố ý): khôi phục xong, Quản trị viên cấp mật khẩu tạm mới, người
+  dùng thiết lập lại 2FA. Khóa bí mật vẫn nằm trên thiết bị của từng người nên vẫn mở được nhiệm vụ.
+- Đóng gói đọc lại mọi file của nhiệm vụ có hoạt động mới (IPFS tự bỏ trùng, nhưng vẫn tốn đọc đĩa).
 - Dữ liệu đã ghim ở follower **không thu hồi được** từ xa. Đó là cái giá của việc "không ai xóa được".

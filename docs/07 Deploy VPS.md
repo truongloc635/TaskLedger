@@ -203,7 +203,7 @@ ledger và chứng chỉ.
 - **Anvil là chain thử nghiệm** chạy ngay trên VPS: mốc neo có giá trị minh họa, không phải bằng chứng
   công khai như mạng Ethereum thật. Đổi sang testnet công khai là việc riêng, chưa làm.
 - Một máy duy nhất: máy tắt là web tắt. Không có cân bằng tải. Bản sao nhật ký trên IPFS (mục 11) giữ
-  được dữ liệu nhưng chưa có công cụ dựng lại (A GĐ3 bản sao), và chưa có file đính kèm (A GĐ2).
+  được nhật ký, tài khoản (phần công khai) và file, nhưng chưa có công cụ dựng lại (A GĐ3 bản sao).
 - Backup làm bằng tay (mục 8), chưa có lịch tự động.
 - Chỉ hỗ trợ chế độ tách service (`--profile services`). Bản chạy chung (`npm run dev`) không dùng để deploy.
 

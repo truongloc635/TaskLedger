@@ -73,6 +73,8 @@ export const replicaService = makeReplicaService({
   ipfs: ipfsClient,
   signer: serverSigningKey,
   taskEvents: taskEventRepository,
+  directory: userDirectory,
+  files: fileStorage,
   maxEventsPerBundle: config.replica.maxEventsPerBundle,
 });
 // Khóa công khai của server (GET /server-key) và kiểm chữ ký server (test)

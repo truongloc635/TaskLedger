@@ -5,7 +5,7 @@
 //   2. Tên file trên đĩa là 32 byte NGẪU NHIÊN dạng hex, không dùng tên người dùng gửi lên (chống path
 //      traversal kiểu "../../src/app.js", chống đoán tên để dò file người khác).
 import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, unlink, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../../../platform/config.js';
 
@@ -20,6 +20,12 @@ export async function save(buffer) {
   // chứ không ghi đè file của người khác. Quyền 0o600: chỉ tài khoản chạy server đọc được.
   await writeFile(path.join(config.uploadDir, storageKey), buffer, { flag: 'wx', mode: 0o600 });
   return storageKey;
+}
+
+/** Đọc lại một file bản mã (bản sao IPFS, A GĐ2 bản sao). Tên file sai định dạng thì từ chối luôn. */
+export async function read(storageKey) {
+  if (!isValidStorageKey(storageKey)) throw new Error('storage_key không hợp lệ');
+  return readFile(path.join(config.uploadDir, storageKey));
 }
 
 /** Xóa file (dọn khi ghi database lỗi). Không ném lỗi nếu file đã không còn. */

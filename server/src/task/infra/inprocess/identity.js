@@ -24,6 +24,7 @@ export const userDirectory = {
   findKeys: userId => directoryService.findKeys(userId),
   findDisplayNames: userIds => directoryService.findDisplayNames(userIds),
   findSigningKeyHistory: userIds => directoryService.findSigningKeyHistory(userIds),
+  findReplicaProfiles: userIds => directoryService.findReplicaProfiles(userIds),
   /** Khóa ký công khai hiện tại, hoặc null nếu tài khoản chưa có (tạo khóa trước GĐ6). */
   async findSigningPublicKey(userId) {
     const keys = await directoryService.findKeys(userId);

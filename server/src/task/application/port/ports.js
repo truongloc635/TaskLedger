@@ -81,6 +81,7 @@
  * @property {(userId: string) => Promise<object|null>} findSigningPublicKey
  * @property {(userIds: string[]) => Promise<Map<string, string>>} findDisplayNames  id -> tên hiển thị
  * @property {(userIds: string[]) => Promise<Map<string, {current: object|null, retired: {signingPublicKey: object|null, retiredAt: Date}[]}>>} findSigningKeyHistory
+ * @property {(userIds: string[]) => Promise<{userRows: object[], retiredRows: object[]}>} findReplicaProfiles  phần công khai cho bản sao IPFS (A GĐ2 bản sao)
  */
 
 /**

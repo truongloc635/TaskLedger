@@ -101,6 +101,36 @@ export async function findSigningKeyHistory(userIds) {
 }
 
 /**
+ * Phần CÔNG KHAI của nhiều tài khoản cho bản sao IPFS (A GĐ2 bản sao): ai là ai (tên, vai trò, cấp
+ * mật, trạng thái) và các khóa công khai, kể cả khóa đã thôi dùng, để node follower kiểm được chữ ký
+ * của từng hành động và công cụ khôi phục dựng lại được danh bạ.
+ *
+ * Liệt kê RÕ từng cột, không SELECT *: bản sao nằm ở máy của bên khác, nên tuyệt đối không có
+ * password_hash, bí mật 2FA, số lần đăng nhập sai, thời điểm đăng nhập. Khôi phục xong, Quản trị viên
+ * cấp mật khẩu tạm mới và người dùng thiết lập lại 2FA.
+ * @returns {Promise<{ userRows: object[], retiredRows: object[] }>}
+ */
+export async function findReplicaProfiles(userIds) {
+  if (userIds.length === 0) return { userRows: [], retiredRows: [] };
+  const placeholders = placeholdersFor(userIds);
+  const [userRows, retiredRows] = await Promise.all([
+    query(
+      'SELECT id, username, display_name, role, clearance, status, public_key, signing_public_key, created_at FROM users WHERE id IN (' +
+        placeholders +
+        ') ORDER BY id',
+      userIds,
+    ),
+    query(
+      'SELECT id, user_id, public_key, signing_public_key, retired_at, retired_by FROM retired_user_keys WHERE user_id IN (' +
+        placeholders +
+        ') ORDER BY user_id, retired_at, id',
+      userIds,
+    ),
+  ]);
+  return { userRows, retiredRows };
+}
+
+/**
  * Các thông tin cần để quyết định một người có được làm thành viên nhiệm vụ hay không: vai trò,
  * trạng thái, cấp mật, đã có khóa công khai chưa. Chỉ lấy đúng các cột này, không lấy password_hash
  * hay bí mật 2FA.

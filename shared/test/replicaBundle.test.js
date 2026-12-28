@@ -172,3 +172,173 @@ test('sai định dạng và đầu gói không khớp nội dung', async () => 
   assert.equal((await verifyReplicaBundle({ ...first, lastEventId: 99 })).reason, 'BAD_RANGE');
   assert.equal((await verifyReplicaBundle({ ...first, lastEntryHash: ZERO_HASH })).reason, 'CHAIN_BROKEN');
 });
+
+// ---------- v2 (A GĐ2 bản sao): tài khoản, chữ ký người làm, file đính kèm ----------
+
+const {
+  buildActionStatement,
+  verifyReplicaUserSignatures,
+  checkReplicaUserKeys,
+  replicaSigningKeyAt,
+  REPLICA_BUNDLE_VERSION,
+} = await import('../src/index.js');
+
+const newSigningKey = async () => {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  return { pair, jwk: await crypto.subtle.exportKey('jwk', pair.publicKey) };
+};
+const userKey = await newSigningKey();
+const oldUserKey = await newSigningKey();
+
+/** Một dòng nhật ký có chữ ký của người làm, như trình duyệt ký rồi server ghi (GĐ6). */
+async function signedEvent({ id, prevHash, signingPair, createdAt }) {
+  const event = {
+    id,
+    taskId: TASK_ID,
+    action: 'accept',
+    actorId: ACTOR_ID,
+    dataHash: ZERO_HASH,
+    signedAt: createdAt,
+    prevHash,
+    createdAt,
+  };
+  const signatureBytes = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    signingPair.privateKey,
+    new TextEncoder().encode(buildActionStatement(event)),
+  );
+  event.signature = Buffer.from(signatureBytes).toString('base64');
+  event.entryHash = await computeTaskEventHash(event);
+  return event;
+}
+
+const ATTACHMENT = { id: 'att-1', sha256: '0x' + 'c'.repeat(64), owner_id: ACTOR_ID };
+
+/** Gói v2: tài khoản ACTOR_ID dùng khóa `currentJwk`, có thể có khóa đã thôi dùng. */
+async function makeBundleV2({ events, currentJwk, retiredKeys = [], files }) {
+  const content = {
+    events,
+    tasks: [{ task: { id: TASK_ID }, members: [], attachments: [ATTACHMENT] }],
+    users: [{ id: ACTOR_ID, username: 'an.nv', signing_public_key: currentJwk }],
+    retiredKeys,
+    files: files ?? [{ attachmentId: 'att-1', sha256: ATTACHMENT.sha256, status: 'OK', cid: 'bafk-file-1' }],
+  };
+  const header = {
+    kind: REPLICA_BUNDLE_KIND,
+    v: REPLICA_BUNDLE_VERSION,
+    seq: 1,
+    prevCid: null,
+    fromEventId: events[0].id,
+    lastEventId: events.at(-1).id,
+    eventCount: events.length,
+    prevEntryHash: ZERO_HASH,
+    lastEntryHash: events.at(-1).entryHash,
+    createdAt: '2026-12-28T03:00:00.000Z',
+    keyId,
+    contentHash: await computeReplicaContentHash({ v: REPLICA_BUNDLE_VERSION, ...content }),
+  };
+  const signatureBytes = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    keyPair.privateKey,
+    new TextEncoder().encode(buildReplicaStatement(header)),
+  );
+  return { ...header, signature: Buffer.from(signatureBytes).toString('base64'), ...content };
+}
+
+const signedFirst = await signedEvent({
+  id: 1,
+  prevHash: ZERO_HASH,
+  signingPair: userKey.pair,
+  createdAt: '2026-12-28T01:00:00.000Z',
+});
+
+test('v2: gói hợp lệ, chữ ký server đúng, chữ ký người làm kiểm được bằng khóa trong gói', async () => {
+  const bundle = await makeBundleV2({ events: [signedFirst], currentJwk: userKey.jwk });
+  assert.deepEqual(await verifyReplicaBundle(bundle), { ok: true });
+  assert.equal(await isReplicaSignedBy(bundle, publicKeyJwk), true);
+  assert.deepEqual(await verifyReplicaUserSignatures(bundle), { ok: true, verified: 1, unverifiable: 0 });
+  // Phần đầu gói không mang theo nội dung nào
+  const header = replicaHeaderOf(bundle);
+  for (const field of ['events', 'tasks', 'users', 'retiredKeys', 'files'])
+    assert.equal(field in header, false);
+});
+
+test('v2: server tráo khóa của người dùng để ký hành động giả thì bị bắt ở hai chỗ', async () => {
+  // Kẻ chiếm server sinh khóa mới, ký một hành động giả dưới tên ACTOR_ID, khai khóa mới là khóa của họ
+  const forgerKey = await newSigningKey();
+  const forgedEvent = await signedEvent({
+    id: 3,
+    prevHash: signedFirst.entryHash,
+    signingPair: forgerKey.pair,
+    createdAt: '2026-12-28T02:00:00.000Z',
+  });
+  // 1. Với khóa thật trong gói: chữ ký giả không khớp
+  const honestKeys = await makeBundleV2({ events: [signedFirst, forgedEvent], currentJwk: userKey.jwk });
+  assert.equal((await verifyReplicaUserSignatures(honestKeys)).reason, 'BAD_USER_SIGNATURE');
+  // 2. Khai luôn khóa giả trong gói: chữ ký "khớp", nhưng follower đã ghi nhớ khóa thật của người này
+  const swapped = await makeBundleV2({ events: [forgedEvent], currentJwk: forgerKey.jwk });
+  assert.equal((await verifyReplicaUserSignatures(swapped)).ok, true);
+  const remembered = await checkReplicaUserKeys({}, honestKeys);
+  assert.equal(remembered.ok, true);
+  assert.equal((await checkReplicaUserKeys(remembered.knownKeyIds, swapped)).reason, 'USER_KEY_SWAPPED');
+});
+
+test('v2: Quản trị viên cấp lại khóa (khóa cũ nằm trong danh sách đã thôi dùng) thì hợp lệ', async () => {
+  const before = await makeBundleV2({ events: [signedFirst], currentJwk: oldUserKey.jwk });
+  const remembered = await checkReplicaUserKeys({}, before);
+  // Dòng ký bằng khóa cũ TRƯỚC lúc thôi dùng, dòng sau ký bằng khóa mới
+  const oldSigned = await signedEvent({
+    id: 1,
+    prevHash: ZERO_HASH,
+    signingPair: oldUserKey.pair,
+    createdAt: '2026-12-28T01:00:00.000Z',
+  });
+  const newSigned = await signedEvent({
+    id: 2,
+    prevHash: oldSigned.entryHash,
+    signingPair: userKey.pair,
+    createdAt: '2026-12-28T05:00:00.000Z',
+  });
+  const retiredKeys = [
+    { user_id: ACTOR_ID, signing_public_key: oldUserKey.jwk, retired_at: '2026-12-28T04:00:00.000Z' },
+  ];
+  const after = await makeBundleV2({ events: [oldSigned, newSigned], currentJwk: userKey.jwk, retiredKeys });
+  assert.deepEqual(replicaSigningKeyAt(after, ACTOR_ID, oldSigned.createdAt), oldUserKey.jwk);
+  assert.deepEqual(replicaSigningKeyAt(after, ACTOR_ID, newSigned.createdAt), userKey.jwk);
+  assert.deepEqual(await verifyReplicaUserSignatures(after), { ok: true, verified: 2, unverifiable: 0 });
+  assert.equal((await checkReplicaUserKeys(remembered.knownKeyIds, after)).ok, true);
+});
+
+test('v2: dòng chưa ký hay người làm đã xóa tài khoản thì chỉ đếm là không kiểm được', async () => {
+  const unsigned = await makeEvents(1, 1, ZERO_HASH);
+  const bundle = await makeBundleV2({ events: unsigned, currentJwk: userKey.jwk });
+  assert.deepEqual(await verifyReplicaUserSignatures(bundle), { ok: true, verified: 0, unverifiable: 1 });
+  const noUser = await makeBundleV2({ events: [signedFirst], currentJwk: userKey.jwk });
+  noUser.users = [];
+  assert.deepEqual(await verifyReplicaUserSignatures(noUser), { ok: true, verified: 0, unverifiable: 1 });
+});
+
+test('v2: danh sách file phải khớp file đính kèm của nhiệm vụ', async () => {
+  const missingEntry = await makeBundleV2({ events: [signedFirst], currentJwk: userKey.jwk, files: [] });
+  assert.equal((await verifyReplicaBundle(missingEntry)).reason, 'BAD_FILES');
+  const wrongHash = await makeBundleV2({
+    events: [signedFirst],
+    currentJwk: userKey.jwk,
+    files: [{ attachmentId: 'att-1', sha256: ZERO_HASH, status: 'OK', cid: 'bafk-file-1' }],
+  });
+  assert.equal((await verifyReplicaBundle(wrongHash)).reason, 'BAD_FILES');
+  // File mất trên đĩa server: kê với trạng thái MISSING, không có CID, vẫn là gói hợp lệ
+  const missingOnDisk = await makeBundleV2({
+    events: [signedFirst],
+    currentJwk: userKey.jwk,
+    files: [{ attachmentId: 'att-1', sha256: ATTACHMENT.sha256, status: 'MISSING', cid: null }],
+  });
+  assert.deepEqual(await verifyReplicaBundle(missingOnDisk), { ok: true });
+  // Thêm tài khoản vào gói sau khi ký: contentHash lộ ra
+  const tampered = await makeBundleV2({ events: [signedFirst], currentJwk: userKey.jwk });
+  tampered.users.push({ id: 'ke-gian', signing_public_key: null });
+  assert.equal((await verifyReplicaBundle(tampered)).reason, 'CONTENT_TAMPERED');
+});

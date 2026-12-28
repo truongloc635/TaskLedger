@@ -21,6 +21,9 @@ export function startReplicaJob(intervalMinutes = config.replica.intervalMinutes
         if (result.published) console.log(`[replica] ${result.message}`);
         const problem = result.published ? result.stoppedBy : result.reason === 'NOTHING_NEW' ? null : result;
         if (problem) console.error(`[replica] DỪNG ĐÓNG GÓI (${problem.reason}): ${problem.message}`);
+        for (const file of result.fileProblems ?? []) {
+          console.error(`[replica] File ${file.attachmentId} không đưa lên được (${file.status}).`);
+        }
       } catch (error) {
         console.error(
           `[replica] Lượt đóng gói lỗi, sẽ thử lại sau ${intervalMinutes} phút: ${error.message}`,

@@ -40,7 +40,7 @@
  * @property {(id: string) => Promise<UserRow|null>} findKeys
  * (và các hàm quản trị: listUsers, insertUser, updateRoleClearanceStatus, unlockUser, setTempPassword,
  *  retireUserKeys, listStaffForAssignment, findTaskMemberCandidate; danh bạ cho phần nhiệm vụ:
- *  findAccessProfile, findDisplayNames, findSigningKeyHistory)
+ *  findAccessProfile, findDisplayNames, findSigningKeyHistory, findReplicaProfiles)
  */
 
 /**

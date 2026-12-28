@@ -5,7 +5,10 @@
 // Một gói (xem shared/src/replicaBundle.js):
 //   phần đầu: seq, prevCid, fromEventId, lastEventId, eventCount, prevEntryHash, lastEntryHash,
 //             createdAt, keyId, contentHash, signature (khóa ký biên nhận của server, GĐ7)
-//   nội dung: events (các dòng nhật ký), tasks (ảnh chụp nhiệm vụ liên quan, vẫn ở dạng bản mã)
+//   nội dung: events (các dòng nhật ký), tasks (ảnh chụp nhiệm vụ liên quan, vẫn ở dạng bản mã),
+//             users, retiredKeys (phần CÔNG KHAI của những người có mặt trong đoạn, A GĐ2),
+//             files (CID của từng file đính kèm bản mã, đưa lên IPFS riêng từng file, A GĐ2)
+import { createHash } from 'node:crypto';
 import {
   canonicalJson,
   sha256Hex,
@@ -23,25 +26,97 @@ const LIST_LIMIT = 20; // trang quản trị chỉ hiện 20 gói mới nhất
 // đuổi kịp; giới hạn để một lượt không chạy quá lâu, phần còn lại để lượt sau.
 const MAX_BUNDLES_PER_RUN = 20;
 
+const sha256Of = bytes => '0x' + createHash('sha256').update(bytes).digest('hex');
+
+/** Date -> chuỗi ISO trong một dòng (danh bạ chạy chung tiến trình trả Date, chạy tách trả sẵn chuỗi). */
+const plainRow = row =>
+  Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [
+      column,
+      value instanceof Date ? value.toISOString() : value,
+    ]),
+  );
+
+/** Mọi tài khoản có mặt trong đoạn: người làm, Lãnh đạo, người nộp, thành viên, người gửi file... */
+function userIdsInSegment(segment) {
+  const userIds = new Set(segment.events.map(event => event.actorId));
+  for (const snapshot of segment.tasks) {
+    userIds.add(snapshot.task.leader_id).add(snapshot.task.submitter_id);
+    for (const member of snapshot.members) userIds.add(member.user_id);
+    for (const feedback of snapshot.feedbacks) userIds.add(feedback.user_id);
+    for (const submission of snapshot.submissions) userIds.add(submission.submitter_id);
+    for (const attachment of snapshot.attachments) userIds.add(attachment.owner_id);
+  }
+  return [...userIds].sort();
+}
+
 /**
  * @param {object} deps
  * @param {object} deps.replicas  infra/mysql/replicaRepository.js
  * @param {object} deps.ipfs      infra/ipfs/ipfsClient.js
  * @param {object} deps.signer    infra/security/serverSigningKey.js
  * @param {object} deps.taskEvents  infra/mysql/taskEventRepository.js (đầu chuỗi, cho trang quản trị)
+ * @param {object} deps.directory   port UserDirectory (findReplicaProfiles)
+ * @param {object} deps.files       port FileStorage (read)
  * @param {number} deps.maxEventsPerBundle
  */
-export function makeReplicaService({ replicas, ipfs, signer, taskEvents, maxEventsPerBundle }) {
+export function makeReplicaService({
+  replicas,
+  ipfs,
+  signer,
+  taskEvents,
+  directory,
+  files,
+  maxEventsPerBundle,
+}) {
   // Lượt đóng gói đang chạy (nếu có). Job định kỳ và nút "Đóng gói ngay" có thể chạy cùng lúc; cả hai
   // cùng đọc gói mới nhất rồi cùng ghi gói số tiếp theo thì lượt sau lỗi khóa chính. Người đến sau đợi
   // và nhận chung kết quả của lượt đang chạy (giống anchorNow của ledger).
   let runningPublish = null;
+
+  /**
+   * Đưa từng file đính kèm (bản mã) của các nhiệm vụ trong đoạn lên IPFS, mỗi file một CID.
+   * - Cùng nội dung thì cùng CID: file đã đưa lên ở gói trước được IPFS nhận lại mà không tốn chỗ.
+   * - File trên đĩa không còn, hay SHA-256 không khớp SHA-256 server ghi lúc nhận file: KHÔNG đưa lên
+   *   (bản sao phải là bản sạch), ghi rõ trạng thái để Quản trị viên và follower thấy.
+   */
+  async function replicateFiles(segment) {
+    const fileEntries = [];
+    for (const attachment of segment.tasks.flatMap(snapshot => snapshot.attachments)) {
+      const entry = {
+        attachmentId: attachment.id,
+        sha256: attachment.sha256,
+        sizeBytes: attachment.size_bytes,
+        status: 'OK',
+        cid: null,
+      };
+      let bytes = null;
+      try {
+        bytes = await files.read(attachment.storage_key);
+      } catch {
+        entry.status = 'MISSING';
+      }
+      if (bytes && sha256Of(bytes) !== attachment.sha256.toLowerCase()) entry.status = 'HASH_MISMATCH';
+      if (entry.status === 'OK') entry.cid = await ipfs.addAndPin(bytes);
+      fileEntries.push(entry);
+    }
+    return fileEntries;
+  }
 
   async function publishOneBundle() {
     const latestBundle = await replicas.readLatestBundle();
     const segment = await replicas.readSegmentAfter(latestBundle?.lastEventId ?? 0, maxEventsPerBundle);
     const plan = planReplicaBundle(latestBundle, segment);
     if (!plan.shouldPublish) return { published: false, reason: plan.reason, message: plan.message };
+
+    const { userRows, retiredRows } = await directory.findReplicaProfiles(userIdsInSegment(segment));
+    const content = {
+      events: segment.events,
+      tasks: segment.tasks,
+      users: userRows.map(plainRow),
+      retiredKeys: retiredRows.map(plainRow),
+      files: await replicateFiles(segment),
+    };
 
     const { keyId } = await signer.getServerSigningKey();
     const header = {
@@ -56,10 +131,10 @@ export function makeReplicaService({ replicas, ipfs, signer, taskEvents, maxEven
       lastEntryHash: segment.events.at(-1).entryHash,
       createdAt: new Date().toISOString(),
       keyId,
-      contentHash: await computeReplicaContentHash(segment),
+      contentHash: await computeReplicaContentHash({ v: REPLICA_BUNDLE_VERSION, ...content }),
     };
     const signature = await signer.signWithServerKey(buildReplicaStatement(header));
-    const bundle = { ...header, signature, events: segment.events, tasks: segment.tasks };
+    const bundle = { ...header, signature, ...content };
 
     // Tự kiểm gói bằng ĐÚNG phép kiểm follower sẽ chạy trước khi đưa đi. Chuỗi hash trong database đã
     // đứt (có dòng bị sửa) thì không đưa lên: follower sẽ từ chối, và bản sao bên ngoài phải là bản sạch.
@@ -92,17 +167,21 @@ export function makeReplicaService({ replicas, ipfs, signer, taskEvents, maxEven
     return {
       published: true,
       bundle: record,
+      // File mất hay bị sửa trên đĩa: gói vẫn đưa lên (nhật ký quan trọng hơn), nhưng phải báo ra
+      fileProblems: content.files.filter(file => file.status !== 'OK'),
       message: `Đã đưa gói số ${record.seq} lên IPFS: dòng #${record.fromEventId} tới #${record.lastEventId}, ${record.sizeBytes} byte.`,
     };
   }
 
   async function publishUntilCaughtUp() {
     const publishedBundles = [];
+    const fileProblems = [];
     let lastResult = null;
     for (let round = 0; round < MAX_BUNDLES_PER_RUN; round++) {
       lastResult = await publishOneBundle();
       if (!lastResult.published) break;
       publishedBundles.push(lastResult.bundle);
+      fileProblems.push(...lastResult.fileProblems);
     }
     if (publishedBundles.length === 0) return lastResult; // không có gì mới, REPLICA_FORK hay LOG_BROKEN
 
@@ -112,7 +191,7 @@ export function makeReplicaService({ replicas, ipfs, signer, taskEvents, maxEven
     if (lastResult.published) message += ' Còn dòng mới, lượt sau đóng tiếp.';
     // Dừng giữa chừng vì REPLICA_FORK hay REPLICA_LOG_BROKEN: các gói trước đã lên bình thường, vẫn phải báo
     const stoppedBy = !lastResult.published && lastResult.reason !== 'NOTHING_NEW' ? lastResult : null;
-    return { published: true, bundles: publishedBundles, stoppedBy, message };
+    return { published: true, bundles: publishedBundles, stoppedBy, fileProblems, message };
   }
 
   /** Đóng gói các dòng nhật ký mới (nếu có) cho tới khi đuổi kịp đầu chuỗi. */

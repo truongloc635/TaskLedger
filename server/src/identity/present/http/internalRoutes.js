@@ -8,6 +8,7 @@
 //   GET  /internal/directory/keys/:userId        findKeys
 //   POST /internal/directory/display-names       findDisplayNames      { userIds }
 //   POST /internal/directory/signing-keys        findSigningKeyHistory { userIds }
+//   POST /internal/directory/replica-profiles    findReplicaProfiles   { userIds } (A GĐ2 bản sao)
 //   POST /internal/access-log                    recordAccess          { event, who, client }
 //
 // Quy ước: mọi phản hồi là { result }. Map đổi thành mảng cặp [khóa, giá trị], Date thành chuỗi ISO
@@ -89,6 +90,15 @@ internalRouter.post(
   asyncHandler(async (req, res) => {
     const { userIds } = userIdsSchema.parse(req.body);
     res.json({ result: [...(await directoryService.findDisplayNames(userIds))] });
+  }),
+);
+
+// Date đi qua JSON thành chuỗi ISO, đúng dạng bản sao dùng (task đổi Date thành ISO trước khi đóng gói)
+internalRouter.post(
+  '/directory/replica-profiles',
+  asyncHandler(async (req, res) => {
+    const { userIds } = userIdsSchema.parse(req.body);
+    res.json({ result: await directoryService.findReplicaProfiles(userIds) });
   }),
 );
 

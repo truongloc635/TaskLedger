@@ -151,4 +151,8 @@ máy) thì không còn gì để khôi phục. Đề bài đòi **phi tập trun
   infra/mysql/replicaRepository.js, present/http/replicaRoutes.js, present/jobs/replicaJob.js}`,
   `database/09_replica.sql`, `scripts/replica-follow.mjs`, `deploy/ipfs/`, `deploy/replica-follower/`.
 - API: `GET /admin/replica`, `POST /admin/replica/publish` (ADMIN), `GET /replica/head` (khóa follower).
-- Còn lại: file đính kèm và dữ liệu identity (GĐ2), công cụ dựng lại database từ gói (GĐ3), giao diện (GĐ4).
+- A GĐ2 bản sao (gói v2): thêm phần CÔNG KHAI của tài khoản có mặt trong đoạn (identity trả qua
+  `findReplicaProfiles`, không bao giờ có mật khẩu hay bí mật 2FA) và CID của từng file đính kèm bản mã.
+  Follower kiểm thêm chữ ký người làm trên từng hành động, ghi nhớ khóa ký của từng người (khóa bị đổi
+  ngoài quy trình cấp lại khóa thì báo `USER_KEY_SWAPPED`), và SHA-256 của từng file.
+- Còn lại: công cụ dựng lại database từ gói (GĐ3), giao diện (GĐ4).

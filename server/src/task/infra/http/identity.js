@@ -39,6 +39,8 @@ export const userDirectory = {
       ]),
     );
   },
+  findReplicaProfiles: userIds =>
+    identityClient.post('/internal/directory/replica-profiles', { userIds: [...userIds] }),
   async findSigningPublicKey(userId) {
     const keys = await userDirectory.findKeys(userId);
     return keys?.signing_public_key ?? null;

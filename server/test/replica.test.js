@@ -29,6 +29,7 @@ const { makeReplicaService } = await import('../src/task/application/replicaServ
 
 const TASK_ID = '11111111-1111-4111-8111-111111111111';
 const ACTOR_ID = '22222222-2222-4222-8222-222222222222';
+const LEADER_ID = '44444444-4444-4444-8444-444444444444';
 
 // ---------- domain ----------
 
@@ -76,8 +77,8 @@ async function appendFakeEvents(events, count) {
 }
 const makeFakeLog = count => appendFakeEvents([], count);
 
-/** Repository giả: nhật ký trong mảng, sổ gói trong mảng. */
-function makeFakeReplicas(events) {
+/** Repository giả: nhật ký trong mảng, sổ gói trong mảng, file đính kèm của nhiệm vụ trong fakeAttachments. */
+function makeFakeReplicas(events, fakeAttachments = []) {
   const records = [];
   return {
     events,
@@ -89,7 +90,17 @@ function makeFakeReplicas(events) {
       const lastId = segmentEvents.at(-1)?.id ?? 0;
       return {
         events: segmentEvents,
-        tasks: segmentEvents.length ? [{ task: { id: TASK_ID, enc_title: { ct: 'AAA' } }, members: [] }] : [],
+        tasks: segmentEvents.length
+          ? [
+              {
+                task: { id: TASK_ID, leader_id: LEADER_ID, submitter_id: ACTOR_ID, enc_title: { ct: 'AAA' } },
+                members: [{ task_id: TASK_ID, user_id: ACTOR_ID }],
+                feedbacks: [],
+                submissions: [],
+                attachments: fakeAttachments,
+              },
+            ]
+          : [],
         eventCount: events.filter(event => event.id <= lastId).length,
       };
     },
@@ -138,17 +149,47 @@ const fakeTaskEvents = events => ({
   }),
 });
 
-function makeService(events, { maxEventsPerBundle = 500 } = {}) {
-  const replicas = makeFakeReplicas(events);
+/** Danh bạ giả: trả phần công khai của mọi id được hỏi, ghi lại các lần hỏi. */
+function makeFakeDirectory() {
+  return {
+    askedUserIds: [],
+    async findReplicaProfiles(userIds) {
+      this.askedUserIds.push(userIds);
+      return {
+        userRows: userIds.map(id => ({
+          id,
+          username: `u-${id.slice(0, 4)}`,
+          signing_public_key: null,
+          created_at: new Date(0),
+        })),
+        retiredRows: [],
+      };
+    },
+  };
+}
+
+/** Ổ đĩa giả: storage_key -> byte. Thiếu key thì báo lỗi như file không còn. */
+const makeFakeFiles = filesByKey => ({
+  read: async storageKey => {
+    if (!filesByKey.has(storageKey)) throw new Error('ENOENT');
+    return filesByKey.get(storageKey);
+  },
+});
+
+function makeService(events, { maxEventsPerBundle = 500, attachments = [], filesByKey = new Map() } = {}) {
+  const replicas = makeFakeReplicas(events, attachments);
   const ipfs = makeFakeIpfs();
+  const directory = makeFakeDirectory();
   const service = makeReplicaService({
     replicas,
     ipfs,
     signer: fakeSigner,
     taskEvents: fakeTaskEvents(events),
+    directory,
+    files: makeFakeFiles(filesByKey),
     maxEventsPerBundle,
   });
-  return { service, replicas, ipfs };
+  return { service, replicas, ipfs, directory };
 }
 
 /** Đọc lại gói từ IPFS giả như follower làm. */
@@ -208,6 +249,54 @@ test('replicaService: nhiều dòng thì chia nhiều gói, các gói móc nối
   const fourth = bundleAt(ipfs, replicas.records.at(-1).cid);
   assert.equal(fourth.seq, 4);
   assert.deepEqual(verifyReplicaContinuation(held, fourth), { ok: true });
+});
+
+test('replicaService (v2): gói kèm phần công khai của mọi người liên quan và CID từng file', async () => {
+  const { createHash } = await import('node:crypto');
+  const sha = bytes => '0x' + createHash('sha256').update(bytes).digest('hex');
+  const goodBytes = new TextEncoder().encode('ban-ma-file-1');
+  const attachments = [
+    {
+      id: 'att-ok',
+      storage_key: 'k-ok',
+      sha256: sha(goodBytes),
+      size_bytes: goodBytes.length,
+      owner_id: LEADER_ID,
+    },
+    { id: 'att-mat', storage_key: 'k-mat', sha256: sha(goodBytes), size_bytes: 13, owner_id: LEADER_ID },
+    { id: 'att-sua', storage_key: 'k-sua', sha256: sha(goodBytes), size_bytes: 13, owner_id: ACTOR_ID },
+  ];
+  const filesByKey = new Map([
+    ['k-ok', goodBytes],
+    ['k-sua', new TextEncoder().encode('bi-sua-tren-dia')],
+  ]);
+  const { service, replicas, ipfs, directory } = makeService(await makeFakeLog(2), {
+    attachments,
+    filesByKey,
+  });
+
+  const result = await service.publishNow();
+  assert.equal(result.published, true);
+  // File mất hay bị sửa trên đĩa: gói vẫn lên, nhưng báo ra và KHÔNG đưa bản hỏng lên IPFS
+  assert.deepEqual(
+    result.fileProblems.map(file => [file.attachmentId, file.status]),
+    [
+      ['att-mat', 'MISSING'],
+      ['att-sua', 'HASH_MISMATCH'],
+    ],
+  );
+  const bundle = bundleAt(ipfs, replicas.records[0].cid);
+  assert.equal(bundle.v, 2);
+  assert.deepEqual(await verifyReplicaBundle(bundle), { ok: true });
+  const okFile = bundle.files.find(file => file.attachmentId === 'att-ok');
+  assert.deepEqual(ipfs.stored.get(okFile.cid), goodBytes);
+  assert.equal(bundle.files.filter(file => file.cid).length, 1);
+
+  // Hỏi danh bạ một lần, đủ người làm, Lãnh đạo, thành viên; Date đã thành chuỗi ISO
+  assert.deepEqual(directory.askedUserIds, [[ACTOR_ID, LEADER_ID].sort()]);
+  assert.equal(bundle.users.length, 2);
+  assert.equal(bundle.users[0].created_at, new Date(0).toISOString());
+  assert.equal('password_hash' in bundle.users[0], false);
 });
 
 test('replicaService: job và nút bấm cùng lúc chỉ đóng MỘT gói', async () => {
@@ -372,6 +461,30 @@ test(
       .set('Authorization', `Bearer ${FOLLOWER_TOKEN}`);
     assert.equal(head.status, 200);
     assert.ok('head' in head.body && 'ipfsPeerId' in head.body);
+  },
+);
+
+test(
+  'findReplicaProfiles (MySQL thật): chỉ có cột công khai, không bao giờ có bí mật',
+  { skip: databaseSkipReason },
+  async () => {
+    const { userDirectory } = await import('../src/task/infra/identity.js');
+    const staffUser = await createLoggedInUser('STAFF', 2);
+    const { userRows, retiredRows } = await userDirectory.findReplicaProfiles([staffUser.id, staffUser.id]);
+    assert.equal(userRows.length, 1);
+    assert.deepEqual(Object.keys(userRows[0]).sort(), [
+      'clearance',
+      'created_at',
+      'display_name',
+      'id',
+      'public_key',
+      'role',
+      'signing_public_key',
+      'status',
+      'username',
+    ]);
+    assert.deepEqual(retiredRows, []);
+    assert.deepEqual(await userDirectory.findReplicaProfiles([]), { userRows: [], retiredRows: [] });
   },
 );
 

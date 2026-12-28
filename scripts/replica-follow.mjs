@@ -8,7 +8,10 @@
 //   3. Kiểm từng gói (cũ trước): nội dung và chuỗi hash bên trong (verifyReplicaBundle), chữ ký server
 //      bằng khóa đã ghi nhớ lần đầu (isReplicaSignedBy), nối tiếp đúng gói đang giữ
 //      (verifyReplicaContinuation).
-//   4. Đạt thì GHIM gói vào node của mình và ghi vào file trạng thái.
+//      Gói v2 (A GĐ2) kiểm thêm: chữ ký người làm trên từng hành động (verifyReplicaUserSignatures),
+//      khóa ký của từng người nối tiếp giữa các gói (checkReplicaUserKeys), và từng file đính kèm kéo
+//      về đúng SHA-256 server đã ghi.
+//   4. Đạt thì GHIM gói (và các file của nó) vào node của mình và ghi vào file trạng thái.
 //   5. Không đạt thì KHÔNG nhận, ghi cảnh báo vào file trạng thái và dừng nhận gói mới: các gói đã giữ
 //      là bằng chứng lịch sử trước khi bị viết lại.
 //
@@ -20,11 +23,14 @@
 //   npm run replica:follow             chạy mãi, mỗi REPLICA_FOLLOW_INTERVAL_SECONDS giây một lượt
 //   npm run replica:follow -- --once   chạy một lượt rồi thoát (mã thoát 2 nếu có cảnh báo)
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
   verifyReplicaBundle,
   verifyReplicaContinuation,
   isReplicaSignedBy,
+  verifyReplicaUserSignatures,
+  checkReplicaUserKeys,
   replicaHeaderOf,
   serverKeyIdFor,
 } from '@taskledger/shared';
@@ -61,11 +67,13 @@ if (!settings.serverUrl || !settings.token) {
 const log = message => console.log(`[follower ${new Date().toISOString()}] ${message}`);
 
 // ---------- file trạng thái ----------
-// { serverKey: { keyId, publicKey }, bundles: [phần đầu các gói đã ghim, kèm cid], alert: null | {...} }
+// { serverKey: { keyId, publicKey }, bundles: [phần đầu các gói đã ghim, kèm cid],
+//   userKeyIds: { userId: mã khóa ký đã ghi nhớ }, files: { cid: sha256 đã kiểm }, alert: null | {...} }
 
 function loadState() {
-  if (!existsSync(settings.stateFile)) return { serverKey: null, bundles: [], alert: null };
-  return JSON.parse(readFileSync(settings.stateFile, 'utf8'));
+  const empty = { serverKey: null, bundles: [], userKeyIds: {}, files: {}, alert: null };
+  if (!existsSync(settings.stateFile)) return empty;
+  return { ...empty, ...JSON.parse(readFileSync(settings.stateFile, 'utf8')) };
 }
 
 /** Ghi ra file tạm rồi đổi tên: máy tắt ngang lúc đang ghi thì vẫn còn bản cũ nguyên vẹn. */
@@ -108,6 +116,38 @@ function serverPeerAddress(peerId) {
   const host = settings.peerHost || new URL(settings.serverUrl).hostname;
   const protocol = /^\d+\.\d+\.\d+\.\d+$/.test(host) ? 'ip4' : 'dns4';
   return `/${protocol}/${host}/tcp/${settings.peerPort}/p2p/${peerId}`;
+}
+
+const sha256Of = bytes => '0x' + createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * Ghim các file đính kèm của một gói rồi đọc lại, so SHA-256 với SHA-256 server ghi lúc nhận file.
+ * CID đã đảm bảo nội dung không bị tráo giữa đường; so SHA-256 để chắc CID server khai đúng là file đó.
+ * File đã kiểm ở gói trước (cùng CID) thì bỏ qua.
+ * @returns {Promise<{ ok: true, pinned: number, problems: object[] } | { ok: false, message: string, cid: string }>}
+ */
+async function pinBundleFiles(state, bundle) {
+  let pinned = 0;
+  const problems = [];
+  for (const file of bundle.files ?? []) {
+    if (file.status !== 'OK') {
+      problems.push(file); // server báo file mất hay hỏng trên đĩa của nó: ghi nhận, không có gì để kéo
+      continue;
+    }
+    if (state.files[file.cid] === file.sha256.toLowerCase()) continue;
+    await callOwnIpfs('pin/add', { arg: file.cid }, 300_000);
+    const bytes = new Uint8Array(await (await callOwnIpfs('cat', { arg: file.cid }, 300_000)).arrayBuffer());
+    if (sha256Of(bytes) !== file.sha256.toLowerCase()) {
+      return {
+        ok: false,
+        cid: file.cid,
+        message: `File ${file.attachmentId}: nội dung không khớp SHA-256 ghi trong gói.`,
+      };
+    }
+    state.files[file.cid] = file.sha256.toLowerCase();
+    pinned++;
+  }
+  return { ok: true, pinned, problems };
 }
 
 /** Kéo một gói qua node kubo của mình (node tự tìm gói trong mạng riêng) rồi đọc JSON. */
@@ -215,8 +255,27 @@ async function followOnce() {
       raiseAlert(state, continuation.reason, continuation.message, bundleCid);
       return 'alert';
     }
+    const userSignatures = await verifyReplicaUserSignatures(bundle);
+    if (!userSignatures.ok) {
+      raiseAlert(state, userSignatures.reason, `Gói số ${bundle.seq}: ${userSignatures.message}`, bundleCid);
+      return 'alert';
+    }
+    const userKeys = await checkReplicaUserKeys(state.userKeyIds, bundle);
+    if (!userKeys.ok) {
+      raiseAlert(state, userKeys.reason, `Gói số ${bundle.seq}: ${userKeys.message}`, bundleCid);
+      return 'alert';
+    }
+    const fileResult = await pinBundleFiles(state, bundle);
+    if (!fileResult.ok) {
+      raiseAlert(state, 'FILE_MISMATCH', `Gói số ${bundle.seq}: ${fileResult.message}`, fileResult.cid);
+      return 'alert';
+    }
+    for (const file of fileResult.problems) {
+      log(`  Chú ý: server báo file ${file.attachmentId} ${file.status} (không có bản sao).`);
+    }
 
     await callOwnIpfs('pin/add', { arg: bundleCid }, 120_000);
+    state.userKeyIds = userKeys.knownKeyIds;
     const accepted = { ...replicaHeaderOf(bundle), cid: bundleCid };
     delete accepted.signature; // chữ ký nằm trong gói đã ghim, file trạng thái chỉ cần phần nối tiếp
     state.bundles.push(accepted);
@@ -225,6 +284,11 @@ async function followOnce() {
     log(
       `Đã kiểm và ghim gói số ${bundle.seq} (dòng #${bundle.fromEventId} tới #${bundle.lastEventId}): ${bundleCid}`,
     );
+    if (bundle.v >= 2) {
+      log(
+        `  ${userSignatures.verified} chữ ký người làm đúng, ${userSignatures.unverifiable} dòng không kiểm được (chưa ký hoặc tài khoản đã xóa), ${fileResult.pinned} file mới được ghim.`,
+      );
+    }
   }
   return 'ok';
 }

@@ -35,6 +35,13 @@ export function makeDirectoryService({ users }) {
      * @returns {Promise<Map<string, { current: object|null, retired: { signingPublicKey: object|null, retiredAt: Date }[] }>>}
      *          retired xếp theo thời điểm thôi dùng, cũ trước
      */
+    /**
+     * Phần công khai của nhiều tài khoản cho bản sao IPFS (A GĐ2 bản sao): không có bí mật nào (xem
+     * userRepository.findReplicaProfiles).
+     * @returns {Promise<{ userRows: object[], retiredRows: object[] }>}
+     */
+    findReplicaProfiles: userIds => users.findReplicaProfiles([...new Set(userIds)].sort()),
+
     async findSigningKeyHistory(userIds) {
       const { currentRows, retiredRows } = await users.findSigningKeyHistory([...new Set(userIds)]);
       const historyByUser = new Map(
