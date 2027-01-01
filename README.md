@@ -2,9 +2,9 @@
 
 Hệ thống Quản lý Nhiệm vụ Bí mật, **bản tập trung**: Node.js, React, MySQL 8, chat WebSocket mã hóa đầu-cuối. Đồ án môn học, kèm đề bài 20 (phát hiện và phòng chống tấn công WebSocket).
 
-Bản đầu của đồ án dùng blockchain (Hardhat, smart contract) làm sổ ghi lịch sử nhiệm vụ. Bản hiện tại bỏ blockchain khỏi luồng nghiệp vụ: lịch sử nằm trong bảng nhật ký `task_events` của MySQL, được bảo vệ bằng chuỗi hash, chữ ký của người làm và biên nhận do server ký (mục 5); lý do ở `docs/05 Thiet ke ban tap trung.md`. Bản blockchain cũ vẫn xem được ở tag `v1-blockchain`.
+Bản đầu của đồ án dùng blockchain (Hardhat, smart contract) làm sổ ghi lịch sử nhiệm vụ. Bản hiện tại bỏ blockchain khỏi luồng nghiệp vụ: lịch sử nằm trong bảng nhật ký `task_events` của MySQL, được bảo vệ bằng chuỗi hash, chữ ký của người làm và biên nhận do server ký (mục 5). Bản blockchain cũ vẫn xem được ở tag `v1-blockchain`.
 
-Server chia thành các service identity, task, ledger sau một gateway (`docs/06`). Chain Anvil quay lại nhưng **chỉ làm nhân chứng**: đầu chuỗi nhật ký được neo lên contract chỉ-thêm. Nhật ký được đóng gói lên mạng IPFS riêng để node follower của bên khác giữ bản sao, dựng lại được máy chủ khi mất dữ liệu (`docs/09`). Sơ đồ toàn hệ thống: `docs/08 So do kien truc.md`. Bản chạy thật: https://taskledger.tech (`docs/07`).
+Server chia thành các service identity, task, ledger sau một gateway. Chain Anvil quay lại nhưng **chỉ làm nhân chứng**: đầu chuỗi nhật ký được neo lên contract chỉ-thêm. Nhật ký được đóng gói lên mạng IPFS riêng để node follower của bên khác giữ bản sao, dựng lại được máy chủ khi mất dữ liệu. Sơ đồ toàn hệ thống: `docs/diagrams/TaskLedger-next-ai.drawio`. Bản chạy thật: https://taskledger.tech.
 
 Sau khi cài xong, trang https://localhost:5173/kiem-tra hiện 3 dòng kiểm tra (server, MySQL, mã hóa trình duyệt); đủ 3 dòng OK là môi trường đã sẵn sàng.
 
@@ -79,7 +79,7 @@ npm run dev       # server và client trong cùng một cửa sổ
 
 Kiểm tra nhanh bằng dòng lệnh: `curl -k https://localhost:8443/api/v1/health` phải trả `"ok":true,"db":true`.
 
-Ngoài ra có hai cách chạy theo service: `npm run dev:services` (gateway + 3 service, mỗi phần một tiến trình) và `npm run services:up` (cả hệ trong docker, giao diện ở https://localhost:8443). Xem `docs/06 Kien truc microservice.md`.
+Ngoài ra có hai cách chạy theo service: `npm run dev:services` (gateway + 3 service, mỗi phần một tiến trình) và `npm run services:up` (cả hệ trong docker, giao diện ở https://localhost:8443).
 
 Mở https://localhost:5173. Tài khoản đăng nhập web của dữ liệu mẫu đều có mật khẩu `Matkhau@123`. Lần đăng nhập đầu, mỗi người quét QR bằng Google Authenticator, rồi đặt mật khẩu khóa (từ 12 ký tự). Ở bước này trình duyệt sinh hai cặp khóa: khóa mã hóa (ECDH) và khóa ký (ECDSA), bọc chung bằng mật khẩu khóa. Không cần cài ví hay tiện ích nào.
 
@@ -105,8 +105,8 @@ Mỗi hành động (giao, nhận, phản hồi, nộp, làm lại, hoàn thành
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`                                             | Chạy toàn bộ hệ thống                                                                                                        |
 | `npm run dev:services`                                    | Chạy bản tách service (GĐ2): gateway HTTPS + identity, task, ledger mỗi phần một tiến trình (`server/src/gateway/README.md`) |
-| `npm run services:up` / `services:down` / `services:logs` | Chạy cả hệ trong docker (GĐ4): MySQL, Anvil, identity, task, ledger, gateway (`docs/06 Kien truc microservice.md`)           |
-| `npm run deploy:up` / `deploy:down` / `deploy:logs`       | Như services nhưng thêm Caddy (HTTPS thật) đứng trước gateway, dùng trên VPS (`docs/07 Deploy VPS.md`)                       |
+| `npm run services:up` / `services:down` / `services:logs` | Chạy cả hệ trong docker (GĐ4): MySQL, Anvil, identity, task, ledger, gateway                                                |
+| `npm run deploy:up` / `deploy:down` / `deploy:logs`       | Như services nhưng thêm Caddy (HTTPS thật) đứng trước gateway, dùng trên VPS                                                |
 | `npm run doctor`                                          | Kiểm tra công cụ và cổng                                                                                                     |
 | `npm run db:up` / `db:down`                               | Bật, tắt MySQL và chain Anvil                                                                                                |
 | `npm run db:reset`                                        | Xóa sạch database và tạo lại từ 5 file SQL (mất hết dữ liệu)                                                                 |
@@ -170,11 +170,7 @@ Mỗi thư mục con có `README.md` ghi gói nào làm phần đó.
 - `docs/02 Ban mau giao dien/index.html`: bản mẫu giao diện.
 - `docs/03 Goi viec/`: 11 tài liệu giao việc M01 đến M11. M03 (smart contract) và M04 (tích hợp blockchain) không còn dùng ở bản tập trung.
 - `docs/04 Co so du lieu MySQL/`: bản sao bộ SQL trong `database/`.
-- `docs/05 Thiet ke ban tap trung.md`: vì sao bỏ blockchain, cái gì thay cái gì, các điểm khác tài liệu `.docx`.
-- `docs/06 Kien truc microservice.md`: các service, cách gọi nhau, mỗi service một database, chạy trong docker, hỏi đáp vấn đáp.
-- `docs/07 Deploy VPS.md`: đưa lên VPS (Azure), Caddy lo HTTPS, xóa tài khoản demo, cập nhật, backup, sự cố hay gặp.
-- `docs/08 So do kien truc.md`: sơ đồ C4 (ngữ cảnh, container, thành phần, mã dùng chung) và sơ đồ tuần tự cho đăng nhập, mã hóa đầu cuối, chữ ký, chat, kiểm toàn vẹn, bản sao. Đọc trước tiên nếu mới vào dự án.
-- `docs/09 Ban sao phi tap trung.md`: bản sao nhật ký trên IPFS riêng, follower của bên khác, khôi phục máy chủ, hỏi đáp vấn đáp về "phi tập trung".
+- `docs/diagrams/TaskLedger-next-ai.drawio`: **tài liệu bảo trì chính**, mở bằng draw.io. C4 (ngữ cảnh, container, thành phần của task, identity, ledger, ứng dụng web, mã dùng chung), sơ đồ database, máy trạng thái nhiệm vụ, sơ đồ tuần tự SD-01 đến SD-09 (request, đăng nhập, khóa thiết bị, giao nhiệm vụ, nộp bài, chat, toàn vẹn và chain, bản sao, khôi phục). Đọc trước tiên nếu mới vào dự án; sửa code thì sửa sơ đồ cùng commit.
 - `deploy/replica-follower/README.md`: cài và chạy follower, xử lý cảnh báo.
 - https://localhost:5173/prototype.html: bản mẫu giao diện, chuẩn cho gói M07.
 

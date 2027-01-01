@@ -1,6 +1,6 @@
 # Follower bản sao IPFS
 
-Thiết kế, hỏi đáp vấn đáp: `docs/09 Ban sao phi tap trung.md`. Bật phía VPS: `docs/07` mục 11.
+Thiết kế: `docs/diagrams/TaskLedger-next-ai.drawio` (trang C4-2 Container, SD-08 Bản sao, SD-09 Khôi phục).
 
 Follower là **node của bên khác** giữ bản sao nhật ký nhiệm vụ của TaskLedger. Nó chạy trên một máy
 **không phải VPS** (máy của bạn, của một thành viên khác trong nhóm, của một đơn vị khác), gồm hai phần:
@@ -137,7 +137,7 @@ Không có `FOLLOWER_PROJECT` thì dùng tên cũ (`taskledger-follower`), nên 
 
 - Follower chỉ đồng bộ **lúc máy bật**. Server mất lúc máy follower đang tắt thì mất phần chưa kịp
   đồng bộ; phần cũ vẫn còn. Thêm follower thứ hai (máy khác) để giảm rủi ro.
-- Dựng lại database từ các gói: `npm run replica:restore` (docs/07 mục 12). Server báo file `MISSING` (mất trên đĩa) hay
+- Dựng lại database từ các gói: `npm run replica:restore` (trang SD-09 của sơ đồ). Server báo file `MISSING` (mất trên đĩa) hay
   `HASH_MISMATCH` (bị sửa trên đĩa) thì file đó không có bản sao: follower chỉ ghi nhận.
 - Không sao lưu mật khẩu, bí mật 2FA (cố ý): khôi phục xong, Quản trị viên cấp mật khẩu tạm mới, người
   dùng thiết lập lại 2FA. Khóa bí mật vẫn nằm trên thiết bị của từng người nên vẫn mở được nhiệm vụ.

@@ -27,7 +27,7 @@ Server đang được chia lại theo cách của chat-system, làm dần từng
 | 2a   | API nội bộ `/internal`, adapter `infra/http` song song `infra/inprocess` (xong)      |
 | 2b   | Tách tiến trình: gateway HTTPS + 3 service (`server/src/gateway`) (xong)             |
 | 2c   | Mỗi service một schema, một tài khoản MySQL (`database/08_split_schemas.sql`) (xong) |
-| 4    | Chạy cả hệ trong docker compose, tài liệu `docs/06 Kien truc microservice.md` (xong) |
+| 4    | Chạy cả hệ trong docker compose, sơ đồ C4-2 trong `docs/diagrams/TaskLedger-next-ai.drawio` (xong) |
 
 Mỗi phần (`identity/`, `task/`) có 4 lớp:
 

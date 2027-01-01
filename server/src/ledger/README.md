@@ -8,7 +8,7 @@ File mốc neo (GĐ7, `task/application/auditService.js`) chỉ có tác dụng 
 
 Sau đó, ai viết lại lịch sử trong MySQL (kể cả có root và đã tính lại cả chuỗi hash) thì hash của dòng đã neo sẽ lệch với mốc trên chain. Nút "Kiểm với chain" (trang "Toàn vẹn nhật ký") so **mọi** mốc với database.
 
-Chain chỉ làm **nhân chứng**. Nó không giữ luật nghiệp vụ, không có ví trong trình duyệt, không có trạng thái `PENDING_CHAIN` như bản v1 (`docs/05 Thiet ke ban tap trung.md` mục 1 giải thích vì sao bỏ cách đó). Chain tắt thì nhiệm vụ vẫn chạy bình thường, chỉ việc neo báo lỗi 503.
+Chain chỉ làm **nhân chứng**. Nó không giữ luật nghiệp vụ, không có ví trong trình duyệt, không có trạng thái `PENDING_CHAIN` như bản v1. Chain tắt thì nhiệm vụ vẫn chạy bình thường, chỉ việc neo báo lỗi 503.
 
 ## Các lớp
 
